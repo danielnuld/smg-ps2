@@ -39,6 +39,19 @@ build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode
   port meets ground / a wall the original passes (x speed 5.2 vs 9.9) and lands at g ~258 where the original falls
   on: 450-1150 apart for the rest. Bee Mario on HoneyBeeKingdom's honeycomb wall: not reached by a warp + input
   from the landing (the bee mushroom first); needs a put / player-mode hook on both sides (next).
+- Bee wall walk, Pull Stars, jump clips against Petari (fix/bee-pullstar-anim, 2026-11-29; **not run in PCSX2**: build
+  and host tests only). From the user's console report (Bee Mario's climb, Pull Stars "not fully", the clips).
+  Bee (MarioActorGravity.cpp, Mario.cpp:1622): updateBeeStickMode read the ground he stood on and a 160 probe for
+  mVerticalSpeed, so a jump on a Fur wall dropped him after 5 frames; now _45C (the shadow's face) and m_vspeed. A
+  jump into a Fur face sticks (entryWallWalkMode: it was left out). Wall / floor / ceiling sticks by checkWallCode,
+  getWallPos, mGroundPolygon, isCeiling + _4C8's code (collide_ceil_attr). On the wall: speed index <= 4, the creep
+  tracks with sFootStepBeeWallWalk. Pull Star (GCapture.cpp): up / downTractPower (+0.97 / -0.12), the binder 75 ->
+  130, Recapture (15) and Break (6, SE_OJ_GCAPTURE_RELEASE) nerves, the swing breaks, the capture cancelled out of
+  range, Mario's SpaceStruggle / SpaceWait / GCaptureBreak / Spin2nd / Fall, SE_OJ_LV_GCAPTURE_CAPTURE. tryJump
+  (MarioJump.cpp:138-420): Bee and Boo only the first jump; no squat / back / turn jump as Bee or on code 0x20; the
+  slip-face jump (腹ばいジャンプ, _430 3) and the slide jump (尻滑りジャンプ, carrying _16C); Rainbow Mario's
+  ダッシュジャンプ (_42A); decideWalkSpeed's caps (underwater 6, code 32 3). Left: the GCapture pose spin / gap fill,
+  _428 of the slide jump, スカイラブジャンプ (2P), the clips listed in the PR. To run: the replays in the PR.
 - Mario sinking into a point of BlueStarZone's star planet (#828, fix/star-tip, 2026-11-20; run in PCSX2). The
   console (ISO of main c790638), the end of EggStarGalaxy/2: walking on a point of the star he "glitched": its log has
   him grounded on the point's round wall (280 from its axis), "gravity turned 90 (grounded 1)", "89 (grounded 0)",

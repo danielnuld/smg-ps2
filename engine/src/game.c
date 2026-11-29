@@ -896,7 +896,7 @@ static int cur_idle = 1000;             /* frames since the pointer was last use
 #else
 static int cur_idle;                    /* test builds: always pointing */
 #endif
-static struct { int phase, t, target; V3 vel; float power; } gcap; /* GCapture (gcap_update) */
+static struct { int phase, t, target; V3 vel; float power, k; } gcap; /* GCapture (gcap_update); k: _128 the ribbon's reach */
 static int test_r2; /* test builds: R2 held */
 static int test_noclip; /* test builds: the walkers move though clipped (game_test_unclip) */
 static struct { int inst, cool, rev; u32 spin; V3 pt, vel, side, front; } jb = {.inst = -1}; /* JumpBranch (jbranch_update); rev mSwingReverse, spin its SE_PM_SPIN */
@@ -1320,6 +1320,7 @@ static int ground_inst = -1;     /* instance under the last collide_n's ground n
 static int ground_attr;          /* its face's codes (slice.py kcl_codes): Floor_code in bits 0-5, Sound_code 11-14 */
 static int ground_prism;         /* its prism (mGroundPolygon) */
 static int collide_ceil, collide_ceil_inst; /* collide_n pushed down off a face (isCeiling: _3A4), its instance */
+static int collide_ceil_attr = -1; /* _4C8's codes: the first ceiling a jump moved into (kept until the next) */
 #define KCL_SOUND(a) ((a) >> 11 & 0xF)
 #define KCL_WALL(a) ((a) >> 6 & 0xF) /* CollisionWallCode: 0 Normal .. 7 Fur, 8 NoAction (tools/slice.py kcl attributes) */
 enum { WALL_NORMAL = 0, WALL_FUR = 7 };
@@ -10254,8 +10255,12 @@ static int warp_update(Player *m)
  * towards it (power up to 1 in 30 frames), damped 0.99 (down to 0.75 inside 500 of it), rebounding off the map at
  * half speed; R2 let go (after 30 frames) leaves him in Hold: damped 0.99 until 180 frames or the map touches him,
  * then he falls free with that velocity (endBindAndPlayerWeakGravityLimitJump). R2 on a target again recaptures;
- * R1 (Wii Z) or coming within arg0 of the target breaks it. phase 0 none, 1 capture, 2 traction, 3 hold. ponytail:
- * no ribbon, no spin, power ramp guessed (sTractionPowerUpSpeed is not in the decompilation), railed targets stay */
+ * R1 (Wii Z), Square (the swing) or coming within arg0 of the target breaks it. phase 0 none, 1 capture, 2 traction,
+ * 3 hold, 4 recapture, 5 break (GCapture.cpp's nerves). Power as upTractPower / downTractPower (+0.97, -0.12 a frame);
+ * the binder 75 to 130 as the ribbon reaches (_128 from 0.1 by 1/30; 1 at a recapture). Mario's clips by
+ * startBckPlayer: SpaceStruggle (traction), SpaceWait (hold), GCaptureBreak (Z), Spin2nd (swing), Fall (released by
+ * the map or 180 frames). ponytail: no ribbon, no spin of his pose (_F0 / _BC), no gap fill (_124: his place eased onto
+ * the capture's over 20 frames), railed targets stay */
 static void cursor_ray(V3 *o, V3 *d);
 static void dome_bind(void);
 static int dome_hold(Player *m);
@@ -10442,7 +10447,7 @@ static int gcap_update(Player *m)
             /* GCaptureTarget::exeHitPointer: pointed (touch, "弱"), the hand open for it (requestStarPointerModeBlueStarReady) */
             if (t >= 0 && menu_pointer_touch(&insts[t], 1)) menu_pointer_request(SPM_BLUESTARREADY);
             if (trig && t < 0 && gcap_req >= 0) { Inst *q = row_inst(gcap_req); if (q && q->gcap == 1) t = (int)(q - insts); } /* tryCapture: mTarget (asked within the last 30 frames) */
-            if (trig && t >= 0 && mode_rush("GCapture")) { gcap.phase = 1; gcap.t = 0; gcap.target = t; gcap.power = 0; gcap_req = -1; printf("gcapture: target row %d" "\n", insts[t].row); }
+            if (trig && t >= 0 && mode_rush("GCapture")) { gcap.phase = 1; gcap.t = 0; gcap.target = t; gcap.power = 0; gcap.k = 0.1f; gcap_req = -1; printf("gcapture: target row %d" "\n", insts[t].row); }
         }
         return 0;
     }
@@ -10464,51 +10469,81 @@ static int gcap_update(Player *m)
         lv[1] = se_level(SE_OJ_LV_MAGIC_PNT_G_POINT, &tp.x, lv[1]);
     }
     if (gcap.phase == 1) { /* the ribbon on its way: Mario still free */
-        if (!a && gcap.t > 30) { gcap.phase = 0; return 0; }
+        float range = in->gcap > 1 ? 3400.0f : r->arg[1] > 0 ? (float)r->arg[1] : 2500.0f; /* getPointableRange */
+        if ((!a && gcap.t > 30) || vlen(vsub(tp, vadd(m->pos, vmul(m->up, BODY_RADIUS)))) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
         if (gcap.t >= 30 && in->gcap == 4) { gcap.phase = 0; dome_bind(); return 0; } /* AstroDomeBlueStar: its own bind */
         if (gcap.t >= 30) { gcap.phase = 2; gcap.t = 0; gcap.vel = v3(0, 0, 0); m->hip = 0; } /* requestBind: zeroVelocity */
         return 0;
     }
-    if (trig && gcap.phase == 3) { /* tryRecapture */
-        int t = gcap_pick();
-        if (t >= 0) {
-            if (t != gcap.target) se_start(SE_OJ_MAGIC_PNT_G_ON, &insts[t].m[12]); /* decidedTarget: exeActive first step */
-            gcap.target = t; gcap.phase = 2; gcap.t = 0; return 1;
+    V3 c = vadd(m->pos, vmul(m->up, BODY_RADIUS));
+    int step = gcap.t - 1; /* the nerve's step (0 its first frame) */
+    if (gcap.phase == 5) { /* exeBreak */
+        if (step == 0) se_start(SE_OJ_GCAPTURE_RELEASE, &c.x);
+        gcap.vel = vmul(gcap.vel, 0.99f);
+        if (step > 5) { gcap_release(m); return 0; }
+    } else {
+        const char *brk = pad_pressed(PAD_SQUARE) ? "spin2nd" : pad_pressed(PAD_R1) ? "gcapturebreak" : NULL; /* tryBreak: isPadSwing, Z */
+        int recap = -1;
+        if (trig) { recap = gcap_pick(); if (recap < 0 && gcap_req >= 0) { Inst *q = row_inst(gcap_req); if (q && q->gcap == 1) recap = (int)(q - insts); } }
+        if (gcap.phase == 2) { /* exeTraction */
+            if (step == 0 && mario_anim) mario_play("spacestruggle", 1.0f, 1);
+            V3 to = vsub(tp, c);
+            float dist = vlen(to), damp = dist < 500.0f ? 0.99f * dist / 500.0f + 0.75f * (1.0f - dist / 500.0f) : 0.99f;
+            if (gcap.k < 1.0f) { gcap.k += 0.033333335f; if (gcap.k > 1.0f) gcap.k = 1.0f; }
+            if (dist > 1e-6f) gcap.vel = vadd(gcap.vel, vmul(to, 0.7f * gcap.power / dist));
+            gcap.vel = vmul(gcap.vel, damp);
+            gcap.power = fminf(gcap.power + 0.97f, 1.0f); /* upTractPower */
+            if (!a && step > 30) { gcap.phase = 3; gcap.t = 0; } /* tryEndTraction */
+        } else if (gcap.phase == 3) { /* exeHold */
+            static u32 hold_lv;
+            if (step == 0 && mario_anim) mario_play("spacewait", 1.0f, 1);
+            hold_lv = se_level(SE_OJ_LV_GCAPTURE_CAPTURE, &c.x, hold_lv);
+            gcap.power = fmaxf(gcap.power - 0.12f, 0.0f); /* downTractPower */
+            gcap.vel = vmul(gcap.vel, 0.99f);
+        } else { /* exeRecapture */
+            if (step == 0) gcap.k = 1.0f;
+            gcap.power = fmaxf(gcap.power - 0.12f, 0.0f);
+            gcap.vel = vmul(gcap.vel, 0.99f);
+        }
+        if (gcap.phase != 3 || gcap.t) { /* (the hold's switch above starts its nerve next frame) */
+            if (recap >= 0) { /* tryRecapture: decideTractTarget */
+                if (recap != gcap.target) se_start(SE_OJ_MAGIC_PNT_G_ON, &insts[recap].m[12]);
+                gcap.target = recap; gcap.phase = 4; gcap.t = 0;
+            } else if (gcap.phase == 4 && step > 15) { gcap.phase = 2; gcap.t = 0; } /* tryRetraction */
+            else if (brk || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, c)) <= r->arg[0])) { /* tryBreak (releaseDistance) */
+                if (brk && mario_anim) mario_play(brk, 1.0f, 0);
+                gcap.phase = 5; gcap.t = 0;
+            }
         }
     }
-    if (pad_pressed(PAD_R1) || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, m->pos)) <= r->arg[0])) { gcap_release(m); return 0; }
-    V3 c = vadd(m->pos, vmul(m->up, BODY_RADIUS));
-    if (gcap.phase == 2) {
-        V3 to = vsub(tp, c);
-        float dist = vlen(to), damp = dist < 500.0f ? 0.99f * dist / 500.0f + 0.75f * (1.0f - dist / 500.0f) : 0.99f;
-        gcap.power = gcap.power + 1.0f / 30.0f > 1.0f ? 1.0f : gcap.power + 1.0f / 30.0f;
-        gcap.vel = vmul(vadd(gcap.vel, vmul(vnorm(to), 0.7f * gcap.power)), damp);
-        if (!a && gcap.t > 30) { gcap.phase = 3; gcap.t = 0; }
-    } else
-        gcap.vel = vmul(gcap.vel, 0.99f);
     V3 moved = vadd(c, gcap.vel), pushed = moved;
     V3 wn = v3(0, 0, 0);
-    int wall = 0, ground = collide_n(&pushed, m->up, BODY_RADIUS, NULL, &wn, &wall), nobreak = 0;
+    int wall = 0, ground = collide_n(&pushed, m->up, 75.0f * (1.0f - gcap.k) + 130.0f * gcap.k, NULL, &wn, &wall), nobreak = 0, reflect = 0;
     gcap_touch = -1;
     if (ground || wall) { /* reboundVelocityFromCollision 0.5: the pushed-out part reflected */
         V3 n = vnorm(vsub(pushed, moved));
         int gi = ground ? ground_inst : -1, wi = wall ? wall_inst : -1;
         if (vlen(n) > 0.5f && vdot(gcap.vel, n) < 0) gcap.vel = vsub(gcap.vel, vmul(n, 1.5f * vdot(gcap.vel, n)));
-        /* tryAddVelocityReflectJumpCollision: the binded sensor's host answers ACTMES_IS_REFLECTION_G_CAPTURE
+        /* tryAddVelocityReflectJumpCollision (traction, hold): the binded sensor's host answers ACTMES_IS_REFLECTION_G_CAPTURE
          * (AnmModelBindMove: its Move starts, isOnStartAnmTrigger): 25 along the collision's normal, 25 at most */
-        if (gi >= 0 && insts[gi].anmmodel == 4) gcap_touch = gi;
-        else if (wi >= 0 && insts[wi].anmmodel == 4) gcap_touch = wi;
+        if (gcap.phase == 2 || gcap.phase == 3) {
+            if (gi >= 0 && insts[gi].anmmodel == 4) gcap_touch = gi;
+            else if (wi >= 0 && insts[wi].anmmodel == 4) gcap_touch = wi;
+        }
         if (gcap_touch >= 0 && vlen(n) > 0.5f) {
+            reflect = 1;
             gcap.vel = vadd(gcap.vel, vmul(n, 25.0f));
             float l = vlen(gcap.vel);
             if (l > 25.0f) gcap.vel = vmul(gcap.vel, 25.0f / l);
         }
         nobreak = gcap_nobreak(gi) || gcap_nobreak(wi); /* tryRelease: sendMsgToBindedSensor(ACTMES_IS_NO_BREAK_G_CAPTURE) */
-        if (gcap.phase == 3 && gcap_touch < 0 && !nobreak) { m->pos = vsub(pushed, vmul(m->up, BODY_RADIUS)); gcap_release(m); return 0; }
     }
     m->pos = vsub(pushed, vmul(m->up, BODY_RADIUS));
     m->hvel = v3(0, 0, 0); m->vup = 0; m->grounded = 0;
-    if (gcap.phase == 3 && gcap.t > 180 && gcap_touch < 0 && !nobreak) { gcap_release(m); return 0; }
+    if (gcap.phase == 3 && gcap.t && !reflect && (gcap.t - 1 > 180 || ground || wall) && !nobreak) { /* tryRelease */
+        if (mario_anim) mario_play("fall", 1.0f, 1);
+        gcap.phase = 5; gcap.t = 0;
+    }
     return 1;
 }
 
@@ -17519,6 +17554,8 @@ static void m_update_walk_speed(Player *m) /* updateWalkSpeed */
     m->walk = m->walk * in + t * (1.0f - in);
 }
 
+static int m_wade_under(void);
+static float m_w[4]; /* (MarioAnimator's weights: below) */
 static void m_decide_walk_speed(Player *m) /* decideWalkSpeed: the stick picks mTargetWalkSpeedIndex */
 {
     static const float a[7] = {0.15f, 0.3f, 0.45f, 0.6f, 0.7f, 0.85f, 0.99f}, b[7] = {0.02f, 0.2f, 0.4f, 0.5f, 0.65f, 0.75f, 0.98f};
@@ -17527,6 +17564,9 @@ static void m_decide_walk_speed(Player *m) /* decideWalkSpeed: the stick picks m
     if (m->tsi <= i || dec) m->tsi = i;
     int n = kari_cling > 5 ? 5 : kari_cling;
     if (n && m->tsi > 5 - n) m->tsi = 5 - n;
+    if (m_wade_under() && m->tsi > 6) m->tsi = 6;     /* mDrawStates.mIsUnderwater */
+    if (m->bee_wall && m->tsi > 4) m->tsi = 4;         /* mBeeWallWalk */
+    if (m->floor == 32 && m->tsi > 3) m->tsi = 3;      /* _960 32 */
 }
 
 /* doBrakingAnimation / updateBrakeAnimation: 歩行制動ブレーキ (RunEnd) after a run let go; its end stops the walk */
@@ -17598,6 +17638,7 @@ static void m_stop_wait(void) /* stopWaitAnimation */
  * cleared with mDrawStates each frame (swim_update: updateAndClearStrideParameter) */
 static struct { int under, deep, over; float ripple_h; V3 n; } m_wade;
 static int m_wading(void) { return m_wade.under || m_wade.deep; }
+static int m_wade_under(void) { return m_wade.under; }
 static float frand(float a, float b);
 static void mario_named_fx(const char *name, void *key);
 static float m_prev_frame; /* mPrevAnimFrame */
@@ -17642,16 +17683,22 @@ static int sw_dive_ready(void); /* MarioSwim::_1B2 */
 static void m_anim_ip(const char *jp, int interp);
 static void m_decide_walk_anim(Player *m)
 {
-    if (player_mode == PM_BEE && m->bee_wall && !m->jumping) { /* the walk tracks on a wall: creeping */
-        if (m->walk > 0.0f) m_anim("ハチ匍匐前進"); else m_anim("ハチ匍匐ウエイト");
-        return;
-    }
+    /* on a Fur wall (MarioActorParts.cpp, Bee: mBeeWallWalk, not jumping, the default running) the 基本 group's tracks are
+     * changeTrackAnimation'd to ハチ匍匐前進 x 3 and ハチ匍匐ウエイト, weighted and timed as the walk (sFootStepBeeWallWalk).
+     * ponytail: the swap restarts the group (6 frames' blend), Petari's changes the tracks in place */
+    static const char *const creep_c[4] = {"beecreepwalk", "beecreepwalk", "beecreepwalk", "beecreepwait"};
+    int creep = player_mode == PM_BEE && m->bee_wall && !m->jumping;
     static const float W[8][4] = {{0, 0, 0, 1}, {1, 0, 0, 0}, {0.75f, 0.25f, 0, 0}, {0.25f, 0.75f, 0, 0},
                                   {0, 1, 0, 0}, {0, 0.75f, 0.25f, 0}, {0, 0.25f, 0.75f, 0}, {0, 0, 1, 0}}; /* sWeightTable */
-    static const float step[4] = {1.2f, 1.5f, 1.3f, 0.0f}, tt[8] = {0.0f, 0.15f, 0.25f, 0.4f, 0.5f, 0.6f, 0.8f, 1.0f};
+    static const float step_n[4] = {1.2f, 1.5f, 1.3f, 0.0f}, step_bee[4] = {0.5f, 0.5f, 0.5f, 0.0f}, tt[8] = {0.0f, 0.15f, 0.25f, 0.4f, 0.5f, 0.6f, 0.8f, 1.0f};
     int blend_wait = m->tsi == 0 && m->walk < 0.2f && angle_d(m, m->ground_n) > 8.0f; /* isBlendWaitGround */
     if (!blend_wait && m->tsi == 0 && sw_dive_ready() && player_mode != PM_BEE) { m_anim_ip("飛び込み準備", 4); return; }
-    m_group("基本", -1); /* (the default: changeAnimation(nullptr, 基本); stopAnimation("飛び込み準備", 4)) */
+    const float *step = m->bee_wall ? step_bee : step_n; /* sFootStep / sFootStepBeeWallWalk */
+    if (!creep) m_group("基本", -1); /* (the default: changeAnimation(nullptr, 基本); stopAnimation("飛び込み準備", 4)) */
+    else if (mario_anim && !(mario_anim->ntrack == 4 && m_clip_is("beecreepwalk"))) {
+        m_jp = NULL;
+        anim_group(mario_anim, creep_c, 4, m_w, 1.0f, 6);
+    }
     if (blend_wait) m_control_wait(m);
     else if (!m->sink) {
         if (m->tsi != 0) m_stop_wait(); /* stopWaitAnimation */
@@ -17689,7 +17736,8 @@ static void m_decide_walk_anim(Player *m)
         if (mario_anim) mario_anim->speed = sp; /* changeSpeed */
     }
     m_wade_steps(m, 0);
-    if (m->tsi == 0 && life == 1 && max_life > 2) anim_track(mario_anim, 3, "damagewait"); /* ダメージウエイト */
+    if (creep) ;
+    else if (m->tsi == 0 && life == 1 && max_life > 2) anim_track(mario_anim, 3, "damagewait"); /* ダメージウエイト */
     else if (life > 1) anim_track(mario_anim, 3, "wait"); /* incLife: ノーマルウエイト */
     m_check_wall_push(m); /* checkWallPush */
     if (m->tsi > 5 && m->walk > (gd_player_luigi() ? 0.3f : 0.9f) && !m->turn_brake && !m->slip_floor) m->brake1 = MC.mBrakeFirstTimer;
@@ -18359,83 +18407,92 @@ static int bee_on_air(Player *m)
  * wall walk at once; no placed class has that name. (Its _33C / _354 / _360 feed the camera.) */
 static void bee_sync_jump(Player *m) { (void)m; }
 
-/* MarioActor::entryWallWalkMode: stuck to a Fur face at pos (its normal n): his gravity -n, held there, his front kept */
+/* MarioActor::entryWallWalkMode (MarioBee.cpp): stuck to a Fur face at pos (its normal n): his gravity -n (_240 too: no
+ * blend), held there, his front kept along his old head */
 static void m_try_jump(Player *m);
+static float m_vspeed(const Player *m);
+static int m_check_wall_code(int code, int front_back);
+static V3 m_wall_norm(const Player *m), m_wall_pos(const Player *m);
+static int m_shadow_floor(void), m_shadow_wall_code(int code), m_ground_wall_code(int code), m_ceil_fur(void), m_front_wall_on(void), m_shadow_on(void);
+static V3 m_shadow_norm(void);
 static float m_dist_to_ceil(Player *m);
-static void bee_entry_wall_walk(Player *m, V3 pos, V3 n)
+static int slip_polygon(const Player *m, int code, V3 n);
+static int bee_entry_wall_walk(Player *m, V3 pos, V3 n)
 {
-    if (m->bee_wall || m->s9F2) return;
+    if (m->bee_wall || m->s9F2) return 0;
     m->bee_wall = 5;
-    V3 front = m->up; /* mHeadVec */
+    V3 front = m_headv; /* mHeadVec */
     m->pos = pos;
     m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; /* stopJump */
     m_stop_walk(m);
-    m->up = vnorm(n); /* setGravityVec(-n), setHeadVec(n) */
+    m->up = m_headv = vnorm(n); /* setGravityVec(-n), setHeadVec(n) */
     m_front(m, front);
-    m->grounded = 1;
+    return 1;
 }
-/* MarioActor::updateBeeModeGravity (checkBeeCeilStick / WallStick / FloorStick, updateBeeStickMode): a Fur face (wall
- * code) under, beside or over him takes his gravity (blended 0.1, then 0.3 a frame); off it, past mBeeWallWalkCancelRadius
- * (1000; in a BeeWallShortDistArea mBeeWallWalkCancelRadiusShort, 300) over the ground, a Normal wall touched in the air or the ground left,
- * 5 frames count it down; at 0 he jumps off (_408 mBeeGravityPowerTime, his air time inhibit - 5, 100 pushed from it,
- * the old gravity's part of the jump cut) and 60 frames pass before it sticks again */
+/* MarioActor::updateBeeModeGravity (MarioActorGravity.cpp: checkBeeCeilStick / WallStick / FloorStick, updateBeeStickMode):
+ * a Fur ceiling hit (_4C8), front / back / side wall (checkWallCode) or ground takes his gravity (blended 0.1 from the last
+ * one, then 0.3 a frame); stuck, the face under his shadow (_45C) is his ground: off Fur, over mBeeWallWalkCancelRadius
+ * (1000; in a BeeWallShortDistArea mBeeWallWalkCancelRadiusShort, 300) above it (mVerticalSpeed), a Normal wall met in a
+ * jump or (not jumping) at once, 5 frames count it down; at 0 he jumps off (_408 mBeeGravityPowerTime, his air time
+ * inhibit - 5, 100 pushed along _45C's normal, the field gravity's part of the jump cut) and 60 frames pass before it
+ * sticks again. ponytail: mDrawStates._15 / _19 (their setters are not in Petari) read as off */
 static void bee_mode_gravity(Player *m, V3 up0)
 {
-    V3 g = vmul(m->up, -1.0f), g0 = vmul(up0, -1.0f);
+    V3 field = m->up, g = vmul(m->up, -1.0f), g0 = vmul(up0, -1.0f);
     int alpha = m->bee_wall, stuck = 0;
     if (m->s9F2) m->s9F2--;
     if (!m->s9F2) {
-        if (!m->bee_wall) { /* checkBeeCeilStick: a Fur ceiling within 160 (calcDistToCeil, _4C8) */
+        if (!m->bee_wall && m_ceil_fur()) { /* checkBeeCeilStick: isCeiling, _4C8 Fur (returns false) */
             V3 hp, n;
             int ci;
-            if (m_dist_to_ceil(m) < 160.0f && map_line(m->pos, vmul(m->up, 200.0f), &hp, &n, &ci) && KCL_WALL(map_line_attr) == WALL_FUR)
-                bee_entry_wall_walk(m, hp, n); /* (returns false) */
+            if (map_line(m->pos, vmul(up0, 200.0f), &hp, &n, &ci) && bee_entry_wall_walk(m, hp, n)) g0 = vmul(n, -1.0f);
         }
-        if (!m->bee_wall && m->wall && KCL_WALL(wall_attr) == WALL_FUR) { /* checkBeeWallStick */
-            V3 wpos = vsub(vadd(m->pos, vmul(m->up, BODY_RADIUS)), vmul(m->wall_n, BODY_RADIUS)); /* getWallPos */
-            V3 head = m->up;
+        if (!m->bee_wall && m_front_wall_on() && m_check_wall_code(WALL_FUR, 0)) { /* checkBeeWallStick */
+            V3 wn = m_wall_norm(m), head = m_headv;
             m->bee_wall = 5;
-            g = vmul(m->wall_n, -1.0f);
-            m->pos = wpos;
+            g = vmul(wn, -1.0f);
+            m->pos = m_wall_pos(m); /* getWallPos */
             m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; /* stopJump, stopAnimation, stopWalk */
             m_stop_walk(m);
             g0 = g; /* _240 = rVec */
-            m->up = m->wall_n;
+            m->up = m_headv = wn; /* setGravityVec, setHeadVec(-rVec) */
             m_front(m, head); /* setFrontVecKeepUp(head, 1) */
             stuck = 1;
-        } else if (!m->bee_wall && m->grounded && KCL_WALL(ground_attr) == WALL_FUR) { /* checkBeeFloorStick */
+        } else if (!m->bee_wall && m->grounded && m_ground_wall_code(WALL_FUR)) { /* checkBeeFloorStick: mGroundPolygon */
             m->bee_wall = 5;
-            g = vmul(m->ground_n, -1.0f);
+            g = vmul(m->ground_n, -1.0f); /* -_368 */
             stuck = 1;
         }
     }
     if (!stuck && m->bee_wall) { /* updateBeeStickMode */
-        int detach = 0, fur = m->grounded && KCL_WALL(ground_attr) == WALL_FUR;
+        int detach = 0, fur = m_shadow_wall_code(WALL_FUR);
         float cancel = area_obj("BeeWallShortDistAreaCube", m->pos) >= 0 ? MC.mBeeWallWalkCancelRadiusShort : MC.mBeeWallWalkCancelRadius;
+        float vs = m_vspeed(m); /* mVerticalSpeed */
         if (fur && !m->s9F2) {
-            if (m->height > cancel) detach = 1;
-            else if (m->jumping && m->wall && KCL_WALL(wall_attr) == WALL_NORMAL) detach = 1;
+            if (vs > cancel) detach = 1;
+            else if (m->jumping && m_check_wall_code(WALL_NORMAL, 0)) detach = 1;
             else m->bee_wall = 5;
             if (m->jumping && swing_perm && pad_pressed(PAD_SQUARE)) m->bee_wall = 0; /* isRequestRush */
         } else if (m->jumping) {
-            if (m->height < 100.0f) m->bee_wall--;
-            if (m->wall && KCL_WALL(wall_attr) == WALL_NORMAL) detach = 1;
-            if (m->height > cancel) detach = 1;
+            if (vs < 100.0f) m->bee_wall--;
+            if (m_check_wall_code(WALL_NORMAL, 0)) detach = 1;
+            if (vs > cancel) detach = 1;
         } else {
             if (m->hip) m->hip = 0;
             detach = 1;
         }
         if (detach && m->bee_wall) m->bee_wall--;
+        V3 sn = m_shadow_on() ? m_shadow_norm() : m->ground_n; /* _45C's normal */
         if (!m->bee_wall) { /* off the wall: a jump */
             m_stop_walk(m);
             m->grounded = 1; m->jumping = 0;
             m_try_jump(m);
             m->s408 = MC.mBeeGravityPowerTime;
             m->air_timer = MC.mBeeAirWalkInhibitTime - 5;
-            m->pos = vadd(m->pos, vmul(m->ground_n, 100.0f)); /* push(groundNormal x 100) */
+            m->pos = vadd(m->pos, vmul(sn, 100.0f)); /* push(_45C's normal x 100) */
             V3 jv = m_jv(m);
-            m_set_jv(m, vsub(jv, vmul(up0, -vdot(jv, vmul(up0, -1.0f))))); /* cutVecElementFromJumpVec(_24C) */
-        } else g = vmul(m->ground_n, -1.0f);
+            m_set_jv(m, vsub(jv, vmul(field, vdot(jv, field)))); /* cutVecElementFromJumpVec(_24C) */
+        } else g = vmul(sn, -1.0f);
     }
     if (m->bee_wall == 5) { V3 o; if (blend_sphere(g0, g, &o, 0.1f)) g = o; }
     else if (m->bee_wall) { V3 o; if (blend_sphere(g0, g, &o, 0.3f)) g = o; }
@@ -18578,20 +18635,47 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     else m->jump_kind = m->jump_kind + 1;
     if (m->jump_kind > 2) m->jump_kind = 0;
     if (m->jump_kind == 2 && m->walk < MC.mJumpConnectSpeed) m->jump_kind = 0;
-    if (m->turn_brake || (m->turn_ready && m_stick_front_back(m) == 2)) {
+    if (player_mode == PM_BEE || player_mode == PM_TERESA) m->jump_kind = 0; /* getPlayerMode 4 / 6: the first jump only */
+    int dash = player_mode == PM_INVINCIBLE && m->walk > 1.0f; /* _42A: the second jump's height, the third's clip */
+    if (dash) m->jump_kind = 1;
+    if (!near0(vadd(m_v190, m_v19C)) && m->sink) { m->jump_kind = 0; m->turn_brake = 0; m->turn_ready = 0; } /* stickTotal, mSinkTimer */
+    if (m->floor != 0x20 && player_mode != PM_BEE && (m->turn_brake || (m->turn_ready && m_stick_front_back(m) == 2))) {
         if (MC.mTurnSlipTime - m->turn_slip >= MC.mTurnJumpInhibitTime) { m_try_turn_jump(m); return; }
         m->turn_slip = 0; m->turn_brake = 0;
     }
     m->slip_front = !m->wall; /* checkWallRiseAndSlipFront */
     if (m->wall) m->walk = 0;
     int mud = 0; /* isMudFloorJump: off a Sink floor (17) the 埋まり脱出ジャンプ, _430 3 at half his walk speed */
-    if (player_mode != PM_TERESA && !m_flip1A && m_floor_severe(m, 17)) { mud = 1; m->jump_kind = 3; m->walk *= 0.5f; }
-    if (m->jump_kind != 3) {
+    /* sliding (_23 with _8F8) the 尻滑りジャンプ carrying his last move; on a slip face (mDrawStates._C, _45C) facing up it,
+     * the stick up it, moving across it or squatting: facing down with the stick up the first jump, else half his
+     * speed and (not Bee) the 腹ばいジャンプ (_430 3, _402 0) */
+    int stick_anim = !near0(m->s8F8) && m->s23;
+    if (angle_d(m, tri_n(&m_gtri)) < 15.0f) { m->s23 = 0; m->s8F8 = v3(0, 0, 0); }
+    if (player_mode != PM_TERESA && !m_flip1A) {
+        if (m->slip_poly && m_shadow_on() && slip_polygon(m, m_shadow_floor(), m_shadow_norm())) {
+            int front = vdot(m->face, m->ground_n) < 0.0f, pad = vdot(m_pad, m->ground_n) <= 0.0f;
+            int across = ang_abs_h(m->prev_vel, m->ground_n, m->up) > 1.5707964f;
+            if (front || pad || across || m->squat) {
+                if (front && !pad) { m->spin_lock = 1; m->jump_kind = 0; }
+                else {
+                    m->walk *= 0.5f;
+                    if (player_mode != PM_BEE) { m->air_spin = 0; m->jump_kind = 3; m->spin_lock = 1; }
+                    stick_anim = 0;
+                }
+            }
+        } else m->s23 = 0;
+        if (m_floor_severe(m, 17)) { mud = 1; m->jump_kind = 3; m->walk *= 0.5f; }
+    }
+    if (m->floor != 0x20 && player_mode != PM_BEE && m->jump_kind != 3 && !m->s23) {
         if (squat && m->walk > 0.3f) { m_try_squat_jump(m); return; }
         if (m->squat) { m_try_back_jump(m); return; }
     }
     if (m_flip1A) m->jump_kind = 0; /* _10._1A: _430 0 */
-    m_set_jv(m, vadd(vmul(m->face, m->walk * MC.mJumpFrontSpeed), vmul(m->up, MC.mJumpHeight[m->jump_kind])));
+    {
+        V3 f = vmul(m->face, m->walk * MC.mJumpFrontSpeed);
+        if (stick_anim) f = vtangent(vadd(f, m->prev_vel), m->up); /* += _16C, cutGravityElementFromJumpVec */
+        m_set_jv(m, vadd(f, vmul(m->up, MC.mJumpHeight[m->jump_kind])));
+    }
     { /* stickTotal (_190 + _19C): off his velocity, its part across gravity into the jump (half against it) */
         V3 st = vadd(m_v190, m_v19C);
         if (!near0(st)) {
@@ -18606,8 +18690,13 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     m_proc_jump(m, 1);
     m->jumping = 1;
     static const char *clips[4] = {"jump", "jump2", "jumproll", "walkburyjumphi"};
-    if (m->jump_kind == 3) { if (mud) m_anim("埋まり脱出ジャンプ"); } /* (changeAnimation(.., 落下); no sound) */
+    if (dash) m->jump_kind = 2;
+    if (m->jump_kind == 3) { /* (changeAnimation(.., 落下)) */
+        if (mud) m_anim("埋まり脱出ジャンプ");
+        else { m_anim("腹ばいジャンプ"); mario_sound("声小ジャンプ"); mario_sound("ジャンプ踏切"); }
+    } else if (m->jump_kind == 2 && dash) m_anim("ダッシュジャンプ");
     else mario_play(clips[m->jump_kind], 1.0f, 0);
+    if (m->jump_kind == 0 && stick_anim) m_anim("尻滑りジャンプ"); /* (_428 30 not kept) */
     if (m->jump_kind == 3) ;
     else if (m->jump_kind == 0) {
         mario_sound(m->bee_wall ? "ハチ壁ジャンプ" : "小ジャンプ");
@@ -18623,6 +18712,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
         mario_sound("声高飛び込み"); mario_sound("ジャンプ踏切");
         m_set_jv(m, vadd(m_jv(m), vmul(m->face, 5.0f))); /* (mStickPos.z < 0.1) */
     }
+    if (dash) m->jump_kind = 1;
     m->connect = 1;
 #ifdef BENCH
     printf("jump %s\n", clips[m->jump_kind]);
@@ -20723,6 +20813,19 @@ static int m_wall_met(void) { return mw.w8 || mw.w32; }
 static V3 m_side_wall_norm(void) { return mw.w1A ? tri_n(&mw.side) : v3(0, 0, 0); } /* getSideWallNorm */
 static int m_wall_code_is(const Tri *t, int code) { return t->prism && KCL_WALL(tri_attr(t)) == code; } /* getWallCodeString == */
 enum { WALLC_NOTGRAB = 3, WALLC_NOACTION = 8 }; /* CollisionCode::createWallTable */
+static V3 m_wall_pos(const Player *m) /* getWallPos */
+{
+    if (mw.w8) return mw.p4E8;
+    if (mw.w19) return mw.p4F4;
+    if (mw.w1A) return mw.p500;
+    return mw.c;
+}
+static int m_front_wall_on(void) { return mw.w8; }  /* mMovementStates._8 */
+static int m_shadow_on(void) { return mw.s2; }      /* _45C->isValid() */
+static int m_shadow_wall_code(int code) { return mw.s2 && m_wall_code_is(&mw.shadow, code); } /* getWallCodeString(_45C) == */
+static int m_ground_wall_code(int code) { return m_wall_code_is(&m_gtri, code); }            /* (mGroundPolygon) */
+static int m_shadow_floor(void) { return tri_attr(&mw.shadow) & 0x3F; }
+static int m_ceil_fur(void) { return mw.ceil && collide_ceil_attr >= 0 && KCL_WALL(collide_ceil_attr) == WALL_FUR; } /* isCeiling, _4C8 */
 static int m_check_wall_code(int code, int front_back) /* checkWallCode */
 {
     if (mw.w19 && m_wall_code_is(&mw.back, code)) return 1;
@@ -24754,7 +24857,7 @@ static void bh_update(Player *m)
  * degrees within 80 of him along the gravity, an edge hit within 45 degrees of his jump left out. ponytail: no
  * selectPushOff (MarioActor _FC4's bit 17: the actor table's data is not in the port) */
 static V3 at_nrm[32];
-static int at_inst[32];
+static int at_inst[32], at_attr[32];
 static int at_n;
 static void m_create_at_field(Player *m)
 {
@@ -24786,6 +24889,7 @@ static void m_create_at_field(Player *m)
                 if (angle_d(m, h[j].n) < a) continue;
             }
             at_inst[at_n] = h[j].inst;
+            at_attr[at_n] = h[j].attr;
             at_nrm[at_n++] = h[j].n;
         }
     }
@@ -24794,7 +24898,8 @@ static void m_create_at_field(Player *m)
 /* writeBackPhyisicalVector's jump part (Mario.cpp:1579-1638): unless the gravity is held (MarioActor _334) or walls leave
  * it alone (_22), each field face he moves into takes his velocity's part into it, and his jump's part into it halves
  * (_1C._D, the binder's edge push, is not ported: never set); rising, a face looking down (normal . gravity over 0.707)
- * gets sendMsgUpperPunch. ponytail: no Fur face's entryWallWalkMode from here (the Bee's stick checks do it) */
+ * gets sendMsgUpperPunch; as Bee off a wall, a Fur face: the first face 300 into it from his centre (_2A0), Fur too,
+ * takes him (entryWallWalkMode) */
 static void m_at_field_jump(Player *m)
 {
     int rising = m->vup > 0.0f, punch[32], np = 0;
@@ -24813,6 +24918,11 @@ static void m_at_field_jump(Player *m)
         float f = vdot(jv, n);
         if (f <= 0.0f) m_set_jv(m, vsub(jv, vmul(n, f * 0.5f)));
         if (rising && -vdot(n, m->up) > 0.707f) punch[np++] = at_inst[i];
+        if (player_mode == PM_BEE && !m->bee_wall && KCL_WALL(at_attr[i]) == WALL_FUR) {
+            V3 hp, hn;
+            int ci;
+            if (map_line(mw.c, vmul(n, -300.0f), &hp, &hn, &ci) && KCL_WALL(map_line_attr) == WALL_FUR) bee_entry_wall_walk(m, hp, hn);
+        }
     }
     for (int i = 0; i < np; i++) m_upper_punch(m, punch[i]); /* (after the loop: a break rebinds the parts) */
 }
@@ -25524,6 +25634,7 @@ static void update_mario_(void)
                     m_pad_vib(0);
                     first_ceil = 0;
                     collide_ceil_inst = b_tri[i].inst;
+                    collide_ceil_attr = tri_attr(&b_tri[i]); /* *_4C8 = *triangle */
                 }
                 collide_ceil = 1;
                 if (first_ceil) collide_ceil_inst = b_tri[i].inst;
