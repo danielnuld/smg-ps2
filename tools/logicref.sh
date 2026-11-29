@@ -6,7 +6,8 @@
 #   tools/logicref.sh ps2    <name> <Galaxy/n>  <play.json> [seconds, 150]  build replay + MLOG, run, -> ps2.log
 #   tools/logicref.sh native <name> <Stage:n>   <play.json>                  warp run of the ref ELF -> native.log
 #   tools/logicref.sh diff   <name> [logicdiff.py options]
-# PXF='-D...': more defines for the port's build.
+# PXF='-D...': more defines for the port's build; NEXTRA='NAME=V': one more variable for smg-native. Mario put at g with a
+# player mode on both: NEXTRA=SMG_ORACLE_PUT=g:x,y,z:mode with PXF='-DMLOG_PUT_G=g -DMLOG_PUT_POS=x,y,z -DMLOG_PUT_MODE=mode'.
 #
 # Results: out/logicref/<name>/. The port's ELF reads packs from D:/smg-ps2/out (its host folder) and its pad from
 # host:wt-logicref.bin there. The native ELF: ~/smg-native/build-ref-ee (branch struct-ref of smg-native, its
@@ -47,6 +48,7 @@ native)
     python "$S/tools/replay.py" native "$PLAY" "$NW/scratch/logicref-$NAME.txt" || exit 1
     FR=$(python -c "import json,sys; print(max(e['g'] for e in json.load(open(sys.argv[1]))))" "$PLAY")
     EXTRA=$(printf 'SMG_WAVE_CACHE=2048\nSMG_HEAP_AramBlock=0\nSMG_ORACLE_BOOT_LIMIT=1800\nSMG_PAD_SCRIPT=0:;2:L3;4:\nSMG_ORACLE_MARIO=host:mario.log')
+    [ -n "${NEXTRA:-}" ] && EXTRA="$EXTRA"$'\n'"$NEXTRA"
     lock
     rm -f "$NW/ee-root-int-stg/mario.log"
     (cd $NW && SLOT=stg ELF=${NELF:-/root/smg-native/build-ref-ee/smg-ee-int.elf} STAGE=$STAGE FRAMES=$FR \
