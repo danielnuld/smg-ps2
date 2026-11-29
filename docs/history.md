@@ -11,6 +11,15 @@ Four agents in worktrees D:/smg-ps2-wt/{perf,release,goodegg,gaps} (branches age
 build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode>.elf, take PCSX2 in turns through
 `mkdir D:/smg-ps2-wt/pcsx2.lock`; only the release agent writes out/packs). From Git Bash call WSL as
 `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/d/...` (else the /mnt path is rewritten: E_INVALIDARG). Merged:
+- MLOG: every MarioStatus, the jump kind, the rush host and the held object (mario-todo 1, 2026-11-29; code only, not
+  run). game.c mlog_status: the status on top of the original's stack from the port's flags (talk: TalkDirector _59,
+  td.demo; dark damage; dmg.st's Damage .. Flow; recovery / warp / point warp 0x13; step; sukekiyo / bury; first
+  person; wait; then the ten logged before). mlog_rush: MarioActor _924 as update_mario_'s bind chain holds him (its
+  class; JumpStand's 5-step hold not told); mlog_held: _424 / getCarrySensor (BombHei, Kameck's and the JetTurtle
+  shell). The line's tail: `pm <mode> jk <_430> rh <host> ho <held>` before the seed; smg-native's SMG_ORACLE_MARIO
+  prints the same keys (ref-wt port/lean/oracle_mario.cpp: the hosts' mName, spaces as _). tools/logicdiff.py: the
+  full MarioStatus names; pm / jk compared by value, rh / ho by presence, when both logs carry them. engine/test
+  test_me links again (mr_random_i stubbed: me.c draws since #830).
 - Mario against the original with the #830 reference (#832, fix/832-mario-reference, 2026-11-29; run in PCSX2 and
   smg-native, EggStarGalaxy/1 egg-walk replay; fix/bee-pullstar-anim merged first). Fixed, each rerun:
   (1) ScenarioStarter's end carries the path's last step into the power jump (endRush mode 3; the zeroed step and

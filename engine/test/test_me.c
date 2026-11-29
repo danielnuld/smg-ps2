@@ -19,6 +19,7 @@ u32 se_note(int bank, int prog, int key, int vel, const u8 *adsr, u16 release)
 void se_note_off(u32 h, u16 dr) { (void)h; (void)dr; offs++; }
 int se_note_alive(u32 h) { (void)h; return 1; }
 void se_note_params(u32 h, float vol, float pitch, float pan, float oct) { (void)h; (void)vol; (void)pitch; (void)pan; (void)oct; }
+int mr_random_i(int a, int b) { (void)b; return a; } /* game.c's MR::getRandom(s32, s32): me_start_random only */
 
 static void be32(u8 *p, u32 v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 static void be16(u8 *p, u32 v) { p[0] = v >> 8; p[1] = v; }
