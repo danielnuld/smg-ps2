@@ -6,6 +6,8 @@
 #   tools/logicref.sh ps2    <name> <Galaxy/n>  <play.json> [seconds, 150]  build replay + MLOG, run, -> ps2.log
 #   tools/logicref.sh native <name> <Stage:n>   <play.json>                  warp run of the ref ELF -> native.log
 #   tools/logicref.sh diff   <name> [logicdiff.py options]
+# PXF='-D...': more defines for the port's build; NEXTRA='NAME=V': one more variable for smg-native. Mario put at g with a
+# player mode on both: NEXTRA=SMG_ORACLE_PUT=g:x,y,z:mode with PXF='-DMLOG_PUT_G=g -DMLOG_PUT_POS=x,y,z -DMLOG_PUT_MODE=mode'.
 #
 # Results: out/logicref/<name>/. The port's ELF reads packs from D:/smg-ps2/out (its host folder) and its pad from
 # host:wt-logicref.bin there. The native ELF: ~/smg-native/build-ref-ee (branch struct-ref of smg-native, its
@@ -27,7 +29,7 @@ ps2)
     python "$S/tools/replay.py" bin "$PLAY" /d/smg-ps2/out/wt-logicref.bin || exit 1
     LAST=$(python -c "import json,sys; print(max(e['g'] for e in json.load(open(sys.argv[1]))))" "$PLAY")
     WS=/mnt/${S:1:1}${S:2}
-    MSYS_NO_PATHCONV=1 wsl.exe -e bash -c "cd $WS && XF='-DMLOG -DREPLAY_NAME=wt-logicref' bash engine/build.sh replay /mnt/d/smg-ps2/out/slice/hd2.bin $GAL > /tmp/logicref-build.log 2>&1; tail -2 /tmp/logicref-build.log"
+    MSYS_NO_PATHCONV=1 wsl.exe -e bash -c "cd $WS && XF='-DMLOG -DREPLAY_NAME=wt-logicref ${PXF:-}' bash engine/build.sh replay /mnt/d/smg-ps2/out/slice/hd2.bin $GAL > /tmp/logicref-build.log 2>&1; tail -2 /tmp/logicref-build.log"
     cp "$S/out/slice-packs-replay.elf" /d/smg-ps2/out/wt-logicref-replay.elf || exit 1
     lock
     LOG=$(cygpath -u "$USERPROFILE")/Documents/PCSX2/logs/emulog.txt
@@ -46,6 +48,7 @@ native)
     python "$S/tools/replay.py" native "$PLAY" "$NW/scratch/logicref-$NAME.txt" || exit 1
     FR=$(python -c "import json,sys; print(max(e['g'] for e in json.load(open(sys.argv[1]))))" "$PLAY")
     EXTRA=$(printf 'SMG_WAVE_CACHE=2048\nSMG_HEAP_AramBlock=0\nSMG_ORACLE_BOOT_LIMIT=1800\nSMG_PAD_SCRIPT=0:;2:L3;4:\nSMG_ORACLE_MARIO=host:mario.log')
+    [ -n "${NEXTRA:-}" ] && EXTRA="$EXTRA"$'\n'"$NEXTRA"
     lock
     rm -f "$NW/ee-root-int-stg/mario.log"
     (cd $NW && SLOT=stg ELF=${NELF:-/root/smg-native/build-ref-ee/smg-ee-int.elf} STAGE=$STAGE FRAMES=$FR \
