@@ -2759,23 +2759,27 @@ static unsigned game_frame, m_984_frame;
 static int m_rush_end; /* the frame a ScenarioStarter's rush ended: endRush set _2C4 (m_upd_2C4 leaves it once) */
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
 static int near0(V3 v);
+static int v_near0(V3 v, float t);
 static void m_upd_2C4(const Player *m)
 {
     V3 old = m_2C4;
-    if (m_rush_end) { /* still in the rush for updateBindRatio (_934: its else, -0.01) */
+    if (m_rush_end) { /* the rush's end and smg-native's next frame (its g 0) in one: not in the rush (_934 off), the
+                       * flight's last step against no asked move (+0.1), then the carried step against itself (-0.01) */
+        V3 lm = vsub(m->pos, m_270);
         m_rush_end = 0; m_984_frame = game_frame; m_270 = m->pos;
-        if (!near0(m_978)) m_984 = fmaxf(m_984 - 0.01f, 0.0f);
+        if (!v_near0(lm, 0.001f)) m_984 += 0.1f;
+        m_984 = fminf(fmaxf(m_984 - 0.01f, 0.0f), 1.0f);
         return;
     }
     /* MarioActor::updateBindRatio (updateBehavior, once a frame before the move): last frame's asked move (_978) against
      * mLastMove (his place's change since _270): up 0.1 while half of it or more was held back, down 0.01 else; not in a
-     * rush (_934) */
+     * rush (_934); isNearZero's 0.001 a component: the binder's creep after a landing (0.001 a frame) leaves it */
     if (m_984_frame != game_frame) {
         m_984_frame = game_frame;
         V3 lm = vsub(m->pos, m_270), held = vsub(m_978, lm);
         m_270 = m->pos;
-        if (m->launch < 0 && !near0(held)) m_984 += vlen(m_978) / vlen(held) < 2.0f ? 0.1f : -0.01f;
-        else if (!near0(m_978)) m_984 -= 0.01f;
+        if (m->launch < 0 && !v_near0(held, 0.001f)) m_984 += vlen(m_978) / vlen(held) < 2.0f ? 0.1f : -0.01f;
+        else if (!v_near0(m_978, 0.001f)) m_984 -= 0.01f;
         m_984 = fminf(fmaxf(m_984, 0.0f), 1.0f);
     }
     /* updateGravityVec: on the ground x 70 along mHeadVec blended by _984 to the ground's normal (_368), or by half of
@@ -17331,12 +17335,28 @@ static V3 m_pad;               /* mWorldPadDir */
 static int m_req_jump;         /* isRequestJump: A this frame */
 static int m_draw_d;           /* mDrawStates._D: the stick held still (retainMoveDir) */
 
+/* MR::acosEx: JMAAcosRadian's table (sAsinAcosTable, asin(i / 1024), indexed by x * 1023.5) under 0.98, gAcosTable's
+ * 256 rows of acos over 0.98..1 above it: an x just under 1 is still 0.0125 (so a head step under mHeadAngleFixMargin
+ * is kept unless its dot rounds to 1) */
+static float acos_ex(float x)
+{
+    static float asn[1024], acs[256];
+    if (!acs[0]) {
+        for (int i = 0; i < 1024; i++) asn[i] = (float)asin((double)i / 1024);
+        for (int i = 0; i < 256; i++) acs[i] = (float)acos(fmin(i / 255.0 * (1.0 - 0.98) + 0.98, 1.0));
+    }
+    float ax = fabsf(x);
+    if (ax < 0.98f) return x < 0.0f ? asn[(unsigned)(-x * 1023.5f)] + 1.5707964f : 1.5707964f - asn[(unsigned)(x * 1023.5f)];
+    float t = acs[(unsigned)((ax - 0.98f) * 50.0f * 255.0f)];
+    return x < 0.0f ? 3.1415927f - t : t;
+}
+
 static float ang_abs(V3 a, V3 b) /* MR::diffAngleAbs */
 {
     float la = vlen(a), lb = vlen(b);
     if (la == 0 || lb == 0) return 0;
     float x = vdot(a, b) / (la * lb);
-    return x >= 1.0f ? 0.0f : x <= -1.0f ? 3.14159265f : acosf(x);
+    return x >= 1.0f ? 0.0f : x <= -1.0f ? 3.14159265f : acos_ex(x);
 }
 
 static float ang_abs_h(V3 a, V3 b, V3 up) { return ang_abs(vtangent(a, up), vtangent(b, up)); } /* diffAngleAbsHorizontal */
@@ -17418,9 +17438,9 @@ static V3 m_shadow(const Player *m, V3 v) /* calcShadowDir: v on the plane under
     return vnorm(vcross(vcross(n, d), n));
 }
 
-static void m_front(Player *m, V3 v) /* setFrontVecKeepUp */
+static void m_front(Player *m, V3 v) /* setFrontVecKeepUp: square to mHeadVec (not the gravity: the head eases) */
 {
-    V3 f = vtangent(m2_front(v), m->up);
+    V3 f = vtangent(m2_front(v), vlen(m_headv) > 0.5f ? m_headv : m->up);
     if (vlen(f) > 1e-4f) m->face = m2_front(vnorm(f));
     m->sd = m->face;
 }
@@ -22463,6 +22483,24 @@ static void m_power_moves(Player *m)
         m->vel = vadd(m->vel, m_v19C);
     }
 }
+/* Mario::checkForceGrounding (after addVelocity, before checkStep): on the ground the move's part along the gravity
+ * (or along -_368 on a ground steeper than 0.99) is taken out, then given back up to his height over last frame's
+ * shadow (within 30): the walk keeps last frame's ground instead of sliding along this frame's normal (smg-native,
+ * EggStar 1 g 176: +0.19 up where the new face asked -0.89). ponytail: 2D (mDrawStates._0) and _15 not kept; the
+ * front / side / back wall flags (_8 / _19 / _1A) are m->wall */
+static void m_force_ground(Player *m)
+{
+    if (m->wall || m2.on || m2.circ || m->s23 || !m->grounded) return;
+    V3 g = vmul(m->up, -1.0f), v;
+    float dot = vdot(g, vmul(m->ground_n, -1.0f));
+    v = dot > 0.99f ? g : vmul(m->ground_n, -1.0f);
+    float d2 = vdot(vadd(m->vel, m->vel_after), v); /* vecKillElement(mVelocity, vec) */
+    m->vel = vsub(m->vel, vmul(v, d2));
+    dot *= vdot(vsub(m_shadow_pos(), m->pos), v);
+    if (fabsf(dot) <= 0.001f || !(fabsf(dot) < 30.0f)) return;
+    if (d2 > dot) d2 = dot;
+    m->vel = vadd(m->vel, vmul(v, d2));
+}
 static void m_check_step(Player *m) /* checkStep */
 {
     if (m->jumping || m->squat || !m->grounded) return; /* jumping, _A, !_1 */
@@ -25118,7 +25156,11 @@ static void m_gravity_turn(Player *m, V3 up0, int zero)
                  : c < 0.99f ? MC.mRotateHeadVecSpeedByGravityM : MC.mRotateHeadVecSpeedByGravityS;
         V3 nh;
         if (!blend_sphere(m_headv, m->up, &nh, sp)) nh = rot_toward(m_headv, m->up, m->face, sp); /* vecRotAxis about mFrontVec */
-        m_headv = vlen(nh) > 1e-3f ? vnorm(nh) : m->up;
+        nh = vlen(nh) > 1e-3f ? vnorm(nh) : m->up;
+        /* mHeadAngleFixMargin: a step under it is undone, but diffAngleAbs's acosEx reads any dot under 1 as 0.0125 or
+         * more: the head stops only when the step's dot rounds to 1 (smg-native: EggStar 1 g 153, 2.27 degrees off).
+         * ponytail: the _60D branch (camera turned 45 with the stick on: no margin) not told apart */
+        if (ang_abs(nh, m_headv) >= MC.mHeadAngleFixMargin) m_headv = nh;
     }
 }
 /* Mario::tryFreeJump(v, true): the jump kind 0, digital, his jump vector v */
@@ -25209,8 +25251,10 @@ static void update_mario_(void)
     }
     m_gravity_turn(m, up0, zero | zero_prev << 1);
     zero_prev = zero;
-    if (!m->grounded && m->jump_kind != 13 && vdot(up0, m->up) < 0.999f) { /* in the air his velocity is a world vector
-                                                      * (mJumpVec): a new gravity keeps it, not his rise along the old up.
+    if (!m->grounded && m->jump_kind != 13 && vdot(up0, m->up) < 1.0f) { /* in the air his velocity is a world vector
+                                                      * (mJumpVec): a new gravity keeps it, not his rise along the old up,
+                                                      * however little it turns (a turn under 2.6 degrees a frame rotated
+                                                      * it: EggStar 1 g 241, x speed 9.3 for 11.9 at the planet's edge).
                                                       * ponytail: not after a launch star (kind 13): our flights' ends were
                                                       * tuned with the rise kept along his up (coverage: Phantom 4,
                                                       * ReverseKingdom 2, HellProminence 3 landed off their planets) */
@@ -25652,6 +25696,7 @@ static void update_mario_(void)
     }
     m->s350 = v3(0, 0, 0);
     m_power_moves(m); /* powerAreaMove, powerRailMove */
+    m_force_ground(m); /* checkForceGrounding */
     m_check_step(m); /* checkStep (ponytail: checkBump not ported) */
 
     /* MarioActor's Binder (initBinder 60, setBinderOffsetVec _2C4): radius 60 round his place + _2C4, up x 70 on the
