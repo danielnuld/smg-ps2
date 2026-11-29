@@ -55056,9 +55056,11 @@ static void dm_bluestar_update(void)
             dm.invalid = 0; dm.selected = dm.pointing = 0;
             dome_layout_off = 1;
         }
-        {
-            Mx fm = mx_up_front(dm_cam_y(), dm_cam_z(), dm.bs_home); /* ponytail: no slerp from the bind start */
-            dm.host = fm;
+        { /* blendMtxRotateSlerp(mBindStartMtx, the camera's up / front, calcNerveRate(getConfirmStartCancelFrame 45)) */
+            Mx fm = mx_up_front(dm_cam_y(), dm_cam_z(), dm.bs_home);
+            Quat q = q_slerp(q_from_axes(dm.bs_start.x, dm.bs_start.y, dm.bs_start.z), q_from_axes(fm.x, fm.y, fm.z), rate_n(dm.bs.step, 45));
+            q_axes(q, &dm.host.x, &dm.host.y, &dm.host.z);
+            dm.host.p = dm.bs_home; /* setTrans(mPosition) */
         }
         if (dm.bs.step == 45) dn_set(&dm.bs, BS_SELECT);
         break;
