@@ -1,0 +1,103 @@
+# Mario: what is left, as code work (no emulator)
+
+Made 2026-11-29 from `study/mario-coverage.md` (129 original actions: 51 line-ported, 64 with shortcuts, 4 partial,
+10 missing; 10 % verified against smg-native). This file is the queue for sessions that only write code: every item
+is a port from Petari (`build-native-game/sjis/src/Game/Player/...` in smg-native's tree, or the Petari repo) checked
+by the host tests and a build, NOT by a PCSX2 run. Each item names its row in `study/mario-coverage.md` (section 1)
+for the original function and the gap. When an item is done: tick it here, add its `docs/history.md` note, and add one
+line to the "to run" list at the end (what to run with `tools/logicref.sh` later, see #830 / #832 in history.md).
+
+Rules for these sessions: port the original's behaviour exactly (no new `ponytail:` shortcuts that move Mario
+differently; a shortcut that stays is named in its row); one issue + PR per item or per small group; keep bss and the
+image size in mind (memcheck); describe the original, do not paste it.
+
+## 1. Harness groundwork that is only code (phase 0)
+
+- [ ] Port's MLOG: write MarioStatus for every status (today only 10; damage, step, flow, warp, recovery, bury, talk,
+      first-person and wait print 0), plus player mode, jump kind (`_430`), rush host and held object, so every later
+      comparison can align on them.
+- [ ] `MLOG_FIND`: every suit item (Bee/Boo/Fire/Ice/Spring/Rainbow/Flying), rush host (launch/sling/pull star, pods,
+      cannon, pipe, poles, ropes), ledge candidates and floor/wall codes per galaxy, printed from the packs.
+- [ ] `tools/logicdiff.py`: an align-on-event option (compare from the first frame both sides enter a status).
+
+## 2. Missing actions (M)
+
+- [ ] B9 Slip-up off a wall while rising (decideSlipUp / trySlipUpJump, mSlipUpContinueHeight, NotWallSlip / NoAction
+      codes).
+- [ ] C5 Hip-drop / jump-drop slide off an actor's top (startHipDropSlide / startJumpDropSlide: landing on an
+      unpushable sender).
+- [ ] D2 Ice Mario on frozen waterfalls: the body sensor's ATYPE_ICEJUMP_WALL attack (statics.inc:862) and the stick +
+      wall jump (HeavenlyBeachGalaxy's ColdTwinFallZone star).
+- [ ] E9 Climb out of water onto a slope (MarioClimb 0x1D: 15 frames walking at 6, not the snap to the ground).
+- [ ] J5 Bee: stick to a flower (MarioStick 0x16, ATYPE_BEE_FLOWER).
+- [ ] L5 Gravity and areas following moving parts (the ~16 follower kinds; the converter's FollowId link): today only
+      TripodBoss's.
+- [ ] A7 / A8 Front step (MarioFrontStep 0x20) and bump (MarioBump 0x1E): check in the original's callers whether they
+      can fire; port if yes, else mark U with the reason.
+- (2P only, leave for last: B15 sky-lab jump, O2 co-star freeze / bind / assist, H18's pointer bind.)
+
+## 3. Partial actions (P): the ones a player meets most
+
+- [ ] A16 Mario's body hit sensor: one sphere r 70 at 80 up (`HIT_BODY_R/H`, ~185 uses) -> the original's body r 100 at
+      `_2A0` moved by the jump vector, 60 while hanging, and the eye sensors. Touch, pickup, stomp and hurt ranges all
+      depend on it: port the sensor set, then go through the uses.
+- [ ] A9 Walking off an edge: WKFALL nudges, `_414`, draw states `_10._22`, `_1C._13/_14`, the Fur case.
+- [ ] E2 Ledge climb up / drop / slip-up: tryDrop's wall branches; the hang camera (E1).
+- [ ] H15 Tornado (TwisterSan / SunakazeKun): centering on the tornado, its actor camera.
+
+## 4. Shortcuts (S) that change how Mario moves (visual-only ones left out)
+
+Ground and walls:
+- [ ] A2 walk/run: `_34` ice inertia (find the setter outside the decomp's Player files); the quad walk blend.
+- [ ] A5 side step: forceSetHeadVecKeepSide.
+- [ ] A6 stair step: `_4C8` and MarioActor `_3E5`.
+- [ ] A10 floors: `_34` ice; sand / poison / shallow water / sink details.
+- [ ] A11 riding moving ground: ExCollisionParts, the part reaction (`_7C`), real "moving" flags for leaves / Move joints.
+- [ ] A12 rail / area push: rail speed for PATH entries lacking arg3; `_EA4`; rush hosts besides launch star / Tamakoro.
+- [ ] A14 ceiling checks: Fur ceiling flag (`_15`); Wait vs Bury.
+- [ ] C1 slope walk: the wall-slope push. C2 slope dash: `_A`, `_1E`.
+- [ ] D1 wall stick / slide: isInhibitWall bits, CubeCamera arg1 1 / 2 draw states. D3 / B8: sendPunch to the wall's
+      sensor.
+Jumps:
+- [ ] B10 forced jumps 0xC / 0xD with their delays; endBind variants (not all m_power_jump; also H14).
+- [ ] B13 the slide jump's `_428`. B16 consecutive-stomp counter (SE, 1-ups), KoopaJrShip shell count.
+Ledges, poles, ropes:
+- [ ] E1 hang: `_380`, `_F` / `_17`, checkStrikePointToMap, ThroughWall, `_400`, Teresa's thick ball.
+- [ ] E3 / E5 isMsgRushCancel; NoModel poles' collision. E4 / E5 rails cut at 7600 / 4750. E7 items by the trapeze's
+      sensor. E8 the branch jump's world Y.
+Swimming / shell / carry:
+- [ ] F4 / M1 shell: sendPunch / tryJetAttack on walls, thrown shell homing, rebound off walls, gravity in flight.
+Spin / attack:
+- [ ] G1 / G2 spin hit through the new body sensor (A16); homing target at the sensor's place. G5 bury from all landing
+      types, not only doLanding's type 1.
+Transport:
+- [ ] H1 / H2 launch / sling star: anything beyond visuals the port skips (check). H3 Pull Star: Mario's pose spin and the
+      gap fill onto the capture point; IS_NO_BREAK walls. H8 spring stand turned to the stick. H10 recovery: `_96A`
+      setNotSafetyTimer (respawn point). H12 bubble: enemy attacks, goal / switch areas. H17 Screw joint collision.
+      H21 dome star slerp from the bind start.
+Suits:
+- [ ] J3 Bee on Fur walls: `_15` / `_19` (the merged fix/bee-pullstar-anim reads them as off), Mario.cpp's getGravityVec
+      override on a bee wall.
+- [ ] J6 Boo: per-enemy answers to Teresa Mario. J8 / J10 Ice skate and Spring: the old 50 sphere and its ground (port
+      their sensors as the original's). J13 tornado countdown `_544`.
+Damage / gravity / views:
+- [ ] K12 BlackHoleCamera for holes without their own; K15 CometRetryButton and the star-pointer death mode.
+- [ ] L3 2D planes: `_628` kept.
+
+## 5. Open divergences of the Good Egg reference runs (from #832; code reading first)
+
+- [ ] g 0: the original has one more frame carrying the flight's last step; the binder's -5 push lands a frame earlier
+      in the port (also at the g 125 landing).
+- [ ] The head's stop angle: 2.9 deg (port) vs 2.27 (original), float rounding (smg-native is built IEEE-exact): check
+      whether the port's acosEx / JMASinRadian table reads round as the original's.
+- [ ] Random parity: Kuribo's wander decides at g 116 vs 127; StarPiece::launch's source of the g 197 / 202 draws; a
+      ShootingStar burst at g 452 the original lacks; seeds differ at g 0.
+
+## To run later (when an emulator session comes)
+
+One line per finished item: replay name, galaxy/scenario, what must match. Known scenarios:
+- Bee wall: HoneyBeeExGalaxy/1 (WallClimbEXAZone): bee mushroom (-15750, 12400, -1050) in a box (spin it open), Fur face
+  (-16729.8, 48483.3, -16923.8) normal (-0.707, 0, -0.707). Suits only by picking the item up: changing the player mode
+  through the put hook crashes the original.
+- Pull Star: StarDustGalaxy/1, first GCaptureTarget at (-1603, -20936, -19707).
+- Good Egg egg-walk / egg-slope: tools/logicref/egg-walk.json, egg-slope.json.
