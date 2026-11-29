@@ -38,7 +38,10 @@ build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode
   stage's bee mushroom. Places: HoneyBeeExGalaxy/1 (WallClimbEXAZone) bee mushroom (-15750, 12400, -1050), Fur faces
   of BeeWallClimbPartsA e.g. (-16729.8, 48483.3, -16923.8) n (-0.707, 0, -0.707); StarDustGalaxy/1 first
   GCaptureTarget (-1603, -20936, -19707). Fur is in BeeWallClimbPlanetA-C / PartsA, HoneyQueen(Planet),
-  ForestBossPlanet; none in HoneyBeeKingdomGalaxy/1's loaded zones.
+  ForestBossPlanet; none in HoneyBeeKingdomGalaxy/1's loaded zones. Scenario A not reached: put on the mushroom's row (50 up)
+  neither side turns Bee (pm 0: it sits in its box), and there the grounds differ (the original slides 174, the port
+  stays); put by a Fur face as normal Mario both fall within 6.2 of each other for 60 frames, then part at the parts'
+  wall (the original touches it from g 103). B-D not run.
 - The original's random stream and a frame-by-frame Mario reference against smg-native (#830,
   feat/830-logic-reference, 2026-11-29; run in PCSX2). RNG: game.c `mr_random*` is GameSystemObjHolder's
   JMath::TRandom_fast_ (seed x 0x19660d + 0x3c6ef35f, MR::getRandom = bits 9+ as a float in [0, 1)), seeded at every
