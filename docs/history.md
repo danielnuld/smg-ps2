@@ -11,6 +11,24 @@ Four agents in worktrees D:/smg-ps2-wt/{perf,release,goodegg,gaps} (branches age
 build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode>.elf, take PCSX2 in turns through
 `mkdir D:/smg-ps2-wt/pcsx2.lock`; only the release agent writes out/packs). From Git Bash call WSL as
 `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/d/...` (else the /mnt path is rewritten: E_INVALIDARG). Merged:
+- Mario against the original with the #830 reference (#832, fix/832-mario-reference, 2026-11-29; run in PCSX2 and
+  smg-native, EggStarGalaxy/1 egg-walk replay). Merged fix/bee-pullstar-anim first. Fixed: (1) ScenarioStarter's end
+  carries the path's last step into the power jump (endRush mode 3), no 100-up restart: g 0 within 1.8 of the
+  original (was 6.6); the 1.4 / 0.5 the original moves at g 0 and its wall push at g 2 (it touches a wall at g 1, the
+  port none) are left: 2.6 / 1.5 in x / z carried on. (2) The g 89 `run` was the log: the port's lead track of 基本
+  against the original's group BCK; animations are now compared by their Xanime name (基本 on both from g 89).
+  (5) MarioActor::endRush sets mHeadVec to the flight pose's up and Mario.cpp eases it back; mFrontVec is square to it
+  and tryJump's front part leaves along it: the walk jump 21.831 up (original 21.694, port 22.0 before). Not fixed:
+  (3) past the jump's BCK the original keeps ジャンプ current (frame 0, runDefaultAnimation not called in the air)
+  while the port plays fall: not shown to be a visible difference; (4) the landing at g 125: the original's
+  checkGround hits with a forward sensor on the slope (the 5 a frame move to the shadow, then the gravity snap), the
+  port the next frame: its place is 2.7 / 1.5 off from (1); (6) g ~245 (5.2 vs 9.9 x speed) follows from the drift;
+  (7) random calls 0.06 vs 0.04 a frame: not traced to a site. The head eases a little faster than the original's
+  (1.29 against 1.42 degrees at g 200): the _60D branch and the fix margin (Mario.cpp:683, 777) not kept.
+  Hook: SMG_ORACLE_PUT=g:x,y,z:mode (smg-native struct-ref) and XF -DMLOG_PUT_G / _POS / _MODE (the port): Mario put
+  with a player mode at g (tools/logicref.sh NEXTRA / PXF). Tried as Bee (mode 4) at g 30 in EggStarGalaxy/1: the
+  original ends in TLB misses at pc 0 the frame after (the Bee model / its resources are made only in a stage that
+  places a bee mushroom): Bee runs need HoneyBeeKingdomGalaxy; no Fur wall's place found yet for scenario A.
 - The original's random stream and a frame-by-frame Mario reference against smg-native (#830,
   feat/830-logic-reference, 2026-11-29; run in PCSX2). RNG: game.c `mr_random*` is GameSystemObjHolder's
   JMath::TRandom_fast_ (seed x 0x19660d + 0x3c6ef35f, MR::getRandom = bits 9+ as a float in [0, 1)), seeded at every

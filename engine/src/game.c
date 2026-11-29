@@ -61466,6 +61466,18 @@ void game_update(void)
         printf("replay: control at game frame %d\n", game_frame);
     }
 #ifdef MLOG /* the frame-by-frame line against smg-native's SMG_ORACLE_MARIO (tools/logicdiff.py; same fields, same order) */
+#ifdef MLOG_PUT_G /* smg-native's SMG_ORACLE_PUT: at g Mario put there (setPlayerPos) with that player mode (PM_*, its numbers) */
+    if (replay_g == MLOG_PUT_G) {
+#ifdef MLOG_PUT_POS
+        static const float pp[3] = {MLOG_PUT_POS};
+        mario->pos = v3(pp[0], pp[1], pp[2]); mario->hvel = v3(0, 0, 0); mario->vup = 0.0f;
+#endif
+#ifdef MLOG_PUT_MODE
+        set_player_mode(MLOG_PUT_MODE, 1);
+#endif
+        printf("mlog: put at g %d\n", replay_g);
+    }
+#endif
     if (replay_g >= 0) {
         int st = hg.on ? 5 : mario->walling ? 1 : swimming ? 6 : mario->slider ? 7 : mario->side_step ? 0x15 :
                  mario->skate ? 0x1F : mario->rabbit ? 0x17 : foo_active() ? 0x18 : mario->teresa ? 0x21 :
