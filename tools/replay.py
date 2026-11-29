@@ -3,6 +3,7 @@
   python tools/replay.py dtm  play.json out.dtm    -> Dolphin movie: boot, title, file 1, the Gecko warp
                                                       (tools/dolphin/RMGE01.ini), then the gameplay from control
   python tools/replay.py bin  play.json out/replay.bin -> the PS2 port's `replay` build (engine/src/pad.c)
+  python tools/replay.py native play.json input.txt   -> smg-native's SMG_INPUT_SCRIPT_FREE (tools/logicref.sh)
 
 play.json: [{"g": frame, ...state}, ...], g counted at 60 Hz from the first frame Mario is free (both games);
 state keys persist until changed: stick [x, y] (-1..1, y up), a, b, z (bools), shake (bool: held = shaking),
@@ -79,6 +80,21 @@ def to_bin(play):
     return bytes(out)
 
 
+def to_native(play):
+    """smg-native's SMG_INPUT_SCRIPT_FREE timeline ("g:TOKENS;..." from its own "Mario free"): the Wii's buttons and
+    stick as the original sees them; a shake is the Wii's own (its detection delay is the game's: no SHAKE_DELAY)"""
+    out, prev = [], None
+    for g, s in enumerate(states(play)):
+        t = [k.upper() for k in ("a", "b", "z", "shake") if s[k]] + list(s["dpad"])
+        t += [f"SX{s['stick'][0]:g}"] if s["stick"][0] else []
+        t += [f"SY{s['stick'][1]:g}"] if s["stick"][1] else []
+        e = "+".join(t)
+        if e != prev:
+            out.append(f"{g}:{e}")
+            prev = e
+    return ";".join(out) + "\n"
+
+
 def _selfcheck():
     play = [{"g": 0, "stick": [0, 1]}, {"g": 10, "a": True}, {"g": 12, "a": False}, {"g": 20, "shake": True},
             {"g": 26, "shake": False, "stick": [0, 0]}]
@@ -88,6 +104,7 @@ def _selfcheck():
     assert struct.unpack_from("<H", b, 6 * (20 + SHAKE_DELAY))[0] == 0x8000 and struct.unpack_from("<bb", b, 6 * 26 + 2) == (0, 0)
     m = to_dtm(play)
     assert m[:4] == b"DTM\x1a"
+    assert to_native(play) == "0:SY1;10:A+SY1;12:SY1;20:SHAKE+SY1;26:\n", to_native(play)
     print("ok")
 
 
@@ -95,6 +112,9 @@ if __name__ == "__main__":
     if len(sys.argv) in (4, 5):  # dtm play out [tail frames, 120]
         play = json.load(open(sys.argv[2]))
         tail = int(sys.argv[4]) if len(sys.argv) == 5 else 120
-        Path(sys.argv[3]).write_bytes(to_dtm(play, tail) if sys.argv[1] == "dtm" else to_bin(play))
+        if sys.argv[1] == "native":
+            Path(sys.argv[3]).write_text(to_native(play), newline="\n")
+        else:
+            Path(sys.argv[3]).write_bytes(to_dtm(play, tail) if sys.argv[1] == "dtm" else to_bin(play))
     else:
         _selfcheck()

@@ -420,7 +420,7 @@ static void mm_update(Kuribo *k)
         if (st > 70) {
             if (k->on_ground) {
                 if (vlen(vtangent(k->vel, vnorm(k->grav))) < 3.0f) k->timer--;
-                if (k->timer <= 0) { mm_runaway_jump(k); mm_fx_body(k, "EscapeRock"); w_se(k, SE_EM_MERAMERA_JUMP); k->timer = rand() % 10 + 30; }
+                if (k->timer <= 0) { mm_runaway_jump(k); mm_fx_body(k, "EscapeRock"); w_se(k, SE_EM_MERAMERA_JUMP); k->timer = mr_random_i(30, 40); }
             }
             if (!k->dir) {
                 float v = (st % 5 * 80.0f) / 5.0f;

@@ -210,7 +210,7 @@ static void ts_update(Kuribo *k)
         if (ts_ascension(k) || ts_try_shay(k)) break;
         if (player_mode != PM_TERESA && !ts_shay(k) && vlen(vsub(mp, k->pos)) < 1800.0f) { ts_set_nrv(k, TS_CHASE); break; } /* tryChase */
         if (st > 192) { /* tryWalk: a random way 600 off its place */
-            V3 v = v3(frand(-1.0f, 1.0f), frand(-1.0f, 1.0f), frand(-1.0f, 1.0f));
+            V3 v = mr_random_vec(1.0f);
             if (vlen(v) > 1e-6f) v = vnorm(v);
             v = vtangent(v, vnorm(k->grav));
             k->ttarget = vadd(vmul(v, 600.0f), k->tcenter);
