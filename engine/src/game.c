@@ -46,9 +46,15 @@ void mr_random_seed_stage(const char *stage)
     for (; *stage && *stage != '/'; stage++) h = (unsigned char)*stage + h * 31;
     mr_seed = h;
 }
+#ifdef MLOG_RND
+static unsigned game_frame;
+#endif
 float mr_random(void) /* MR::getRandom() */
 {
     union { float f; unsigned u; } v;
+#ifdef MLOG_RND /* the caller of every draw (tools/logicref.sh: mapped to functions with the ELF's symbols) */
+    printf("rnd %u %p\n", game_frame, __builtin_return_address(0));
+#endif
     mr_seed = 0x19660d * mr_seed + 0x3c6ef35f;
     v.u = (mr_seed >> 9) | 0x3f800000;
     return v.f - 1.0f;
@@ -2750,11 +2756,17 @@ static V3 m_978, m_270; /* its _978: last frame's mVelocity (the move asked of t
 static int m_dF;
 static V3 m_380 = {0, 1, 0};
 static unsigned game_frame, m_984_frame;
+static int m_rush_end; /* the frame a ScenarioStarter's rush ended: endRush set _2C4 (m_upd_2C4 leaves it once) */
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
 static int near0(V3 v);
 static void m_upd_2C4(const Player *m)
 {
     V3 old = m_2C4;
+    if (m_rush_end) { /* still in the rush for updateBindRatio (_934: its else, -0.01) */
+        m_rush_end = 0; m_984_frame = game_frame; m_270 = m->pos;
+        if (!near0(m_978)) m_984 = fmaxf(m_984 - 0.01f, 0.0f);
+        return;
+    }
     /* MarioActor::updateBindRatio (updateBehavior, once a frame before the move): last frame's asked move (_978) against
      * mLastMove (his place's change since _270): up 0.1 while half of it or more was held back, down 0.01 else; not in a
      * rush (_934) */
@@ -9997,8 +10009,11 @@ static int update_launch(Player *m)
     L->cool = 60;
     m->launch = -1;
     /* MarioActor::endRush: mHeadVec = the bind's base matrix's up (his flight pose), eased back to the gravity from there
-     * (Mario.cpp:662-779, with its fix margin): after the ScenarioStarter it is near level at g 0 (smg-native) */
+     * (Mario.cpp:662-779): after the ScenarioStarter it is near level at g 0 (smg-native) */
     if (fly_draw && vlen(fly_y) > 1e-3f) m_headv = vnorm(fly_y);
+    /* endRush (ATYPE_SCENARIO_STARTER_BIND): _2C4 = -gravity x 70, his updateGravityVec then off the ground (the air
+     * blend keeps it); the frame's bind ratio is not counted (_934) */
+    if (L->starter) { m_2C4 = vmul(m->up, 70.0f); m_rush_end = 1; }
     fly_on = fly_draw = 0;
     /* ScenarioStarter::exeRailMove: endBindAndSpinDriverJump(_9C), _9C the path's last step; MarioActor::endRush's mode 3:
      * tryForcePowerJump with it, from the path's end (smg-native, EggStar 1: y within 1 of the original at g 0; the step
@@ -25867,7 +25882,14 @@ static void update_mario_(void)
                 else if (!busy) { m_decide_walk_speed(m); m_decide_walk_anim(m); }
                 else { if (m->turning || m->turn_brake) m_decide_walk_speed(m); m_update_brake(m); }
             }
-        } else if (!m->grounded && !busy && (m->jumping || !m->drop_grace)) mario_play("fall", 1.0f, 1); /* 落下 */
+        } else if (!m->grounded && !busy && (m->jumping || !m->drop_grace)) { /* 落下 */
+            /* a jump's clip of play mode 0 (J3D once-reset) that ran out in the air stays the current animation at its
+             * frame 0, its default 落下 not taken (smg-native, EggStar 1 g 114-124: ジャンプ, frame 0, to the landing) */
+            int mode = -1;
+            if (mario_anim->clip_id >= 0) anim_clip_info(sc->clips[mario_anim->clip_id].name, &mode);
+            if (m->jumping && mode == 0 && !m_clip_is("fall")) mario_anim->frame = 0.0f;
+            else mario_play("fall", 1.0f, 1);
+        }
         if (m_group_on("基本") || m_anim_on("がんばり走り")) m_set_tilt(m); else m_reset_tilt(); /* setTilt / resetTilt */
         m_set_homing(m);
         m_update_joint_rumble(m);
