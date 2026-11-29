@@ -902,7 +902,7 @@ static int cur_idle = 1000;             /* frames since the pointer was last use
 #else
 static int cur_idle;                    /* test builds: always pointing */
 #endif
-static struct { int phase, t, target; V3 vel; float power, k; } gcap; /* GCapture (gcap_update); k: _128 the ribbon's reach */
+static struct { int phase, t, target; V3 vel; float power, k; V3 pos, e4, f0, fc; Quat bc; float gap, cpx, cpy; } gcap; /* GCapture (gcap_update); k: _128 the ribbon's reach; pos its mPosition while bound, e4 / gap _E4 / _124 (the gap fill), bc / f0 / fc _BC / _F0 / _FC (Mario's pose and its spin), cpx / cpy the pointer last frame */
 static int test_r2; /* test builds: R2 held */
 static int test_noclip; /* test builds: the walkers move though clipped (game_test_unclip) */
 static struct { int inst, cool, rev; u32 spin; V3 pt, vel, side, front; } jb = {.inst = -1}; /* JumpBranch (jbranch_update); rev mSwingReverse, spin its SE_PM_SPIN */
@@ -10303,14 +10303,44 @@ static int warp_update(Player *m)
  * 3 hold, 4 recapture, 5 break (GCapture.cpp's nerves). Power as upTractPower / downTractPower (+0.97, -0.12 a frame);
  * the binder 75 to 130 as the ribbon reaches (_128 from 0.1 by 1/30; 1 at a recapture). Mario's clips by
  * startBckPlayer: SpaceStruggle (traction), SpaceWait (hold), GCaptureBreak (Z), Spin2nd (swing), Fall (released by
- * the map or 180 frames). ponytail: no ribbon, no spin of his pose (_F0 / _BC), no gap fill (_124: his place eased onto
- * the capture's over 20 frames), railed targets stay */
+ * the map or 180 frames). Bound, Mario is drawn at the capture's matrix (updateBindActorMatrix: _BC at mEffectPos): his
+ * place eased from his own onto the capture's (his center at the bind) over 20 frames (_124, fillGapBindTrans; 0.2 a
+ * frame in Break), his pose (the bind's base matrix) spun by _F0 (0.002 a frame round a random axis across the pull for
+ * the traction's first 35 frames, a pointer stroke over the capture in Hold: addRotateAccelPointing, x 0.992 a frame);
+ * Break first turns its Y to the gravity's up. ponytail: no ribbon, railed targets stay */
 static void cursor_ray(V3 *o, V3 *d);
 static void dome_bind(void);
 static int dome_hold(Player *m);
 static int dome_busy(void);
 static int pointer_a(void) { return pad_held(PAD_R2) || test_r2; } /* the pointer's A */
 int game_pointer_a(void) { return pointer_a() || pad_held(PAD_CROSS); }
+/* MR::calcStarPointerStrokeRotateMoment: the pointer in the screen (cur_idle), its move this frame (vx, vy: mScreenVel)
+ * over the place's 2D radius (calcPointRadius2D) between 0.00726 and 0.726 (clamped there), the pointer within that
+ * radius of the place on screen: the moment (screen y, x, 0) turned from (0, 0, 1) to the stroke's point on the
+ * sphere, then to the world (getCameraInvViewMtx mult33). 0 (and *w zero) when there is none */
+static int sp_stroke_moment(V3 pos, float rad, float vx, float vy, V3 *w)
+{
+    V3 ce, cw, cu;
+    float fovy;
+    *w = v3(0, 0, 0);
+    camera_pose(&ce, &cw, &cu, &fovy);
+    V3 fw = vnorm(vsub(cw, ce)), sx = vnorm(vcross(fw, cu)), ux = vcross(sx, fw);
+    float f = 224.0f / tanf(fovy * 3.14159265f / 360.0f), zc = vdot(vsub(pos, ce), fw);
+    float r2d = zc > 1.0f ? rad * f / zc : 1e9f;
+    if (cur_idle >= 300 || r2d >= 1e8f) return 0;
+    float k = 1.0f / r2d, svx = vx * k, svy = vy * k, sp = sqrtf(svx * svx + svy * svy);
+    float bx = 320.0f + vdot(vsub(pos, ce), sx) * f / zc, by = 224.0f - vdot(vsub(pos, ce), ux) * f / zc;
+    float dx = cur_x - bx, dy = cur_y - by, dl = sqrtf(dx * dx + dy * dy), ratio = dl / r2d;
+    if (sp < 0.00726f || ratio > 1.0f) return 0;
+    if (sp > 0.726f) { svx *= 0.726f / sp; svy *= 0.726f / sp; }
+    V3 mo = v3(svy, svx, 0.0f), st = v3(dl > 1e-6f ? dx / dl * ratio : 0.0f, dl > 1e-6f ? -dy / dl * ratio : 0.0f, sqrtf(fmaxf(1.0f - ratio * ratio, 0.0f)));
+    Quat rq = q_between(v3(0, 0, 1), st);
+    V3 rx, ry, rz;
+    q_axes(rq, &rx, &ry, &rz);
+    mo = vadd(vadd(vmul(rx, mo.x), vmul(ry, mo.y)), vmul(rz, mo.z));
+    *w = vadd(vadd(vmul(sx, mo.x), vmul(ux, mo.y)), vmul(fw, -mo.z));
+    return 1;
+}
 
 /* BlueStarCupsulePlanet.cpp after Petari: a target at its Root joint (UFOBlueStarCupsule's 300 up), StarPointer radius
  * 500 (the UFO's 200), pointable within 3400 (sPointableRange; the UFO only from above its plane), never released by
@@ -10485,6 +10515,8 @@ static int gcap_update(Player *m)
     static int prev_a;
     int a = pointer_a(), trig = a && !prev_a;
     prev_a = a;
+    float pvx = cur_x - gcap.cpx, pvy = cur_y - gcap.cpy; /* the pointer's mScreenVel */
+    gcap.cpx = cur_x; gcap.cpy = cur_y;
     if (!gcap.phase) {
         if (!dome_busy()) {
             int t = gcap_pick();
@@ -10516,13 +10548,26 @@ static int gcap_update(Player *m)
         float range = in->gcap > 1 ? 3400.0f : r->arg[1] > 0 ? (float)r->arg[1] : 2500.0f; /* getPointableRange */
         if ((!a && gcap.t > 30) || vlen(vsub(tp, vadd(m->pos, vmul(m->up, BODY_RADIUS)))) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
         if (gcap.t >= 30 && in->gcap == 4) { gcap.phase = 0; dome_bind(); return 0; } /* AstroDomeBlueStar: its own bind */
-        if (gcap.t >= 30) { gcap.phase = 2; gcap.t = 0; gcap.vel = v3(0, 0, 0); m->hip = 0; } /* requestBind: zeroVelocity */
+        if (gcap.t >= 30) { /* requestBind: zeroVelocity; _E4 Mario's place off its own (his center), _124 1, _BC his base
+                              * matrix's quat, _F0 zero */
+            gcap.phase = 2; gcap.t = 0; gcap.vel = v3(0, 0, 0); m->hip = 0;
+            gcap.pos = vadd(m->pos, vmul(m->up, BODY_RADIUS));
+            gcap.e4 = vsub(m->pos, gcap.pos); gcap.gap = 1.0f;
+            gcap.bc = q_from_axes(vnorm(vcross(m->up, m->face)), m->up, m->face); gcap.f0 = v3(0, 0, 0);
+        }
         return 0;
     }
-    V3 c = vadd(m->pos, vmul(m->up, BODY_RADIUS));
+    V3 c = gcap.pos, gup = up_at(c, m->up); /* its mPosition, its gravity (onCalcGravity) */
     int step = gcap.t - 1; /* the nerve's step (0 its first frame) */
     if (gcap.phase == 5) { /* exeBreak */
-        if (step == 0) se_start(SE_OJ_GCAPTURE_RELEASE, &c.x);
+        if (step == 0) { /* _BC's Y turned to the gravity's up at mEffectPos, _F0 zero */
+            V3 y;
+            q_axes(gcap.bc, NULL, &y, NULL);
+            gcap.bc = q_mul(q_between(y, up_at(m->pos, gup)), gcap.bc);
+            gcap.f0 = v3(0, 0, 0);
+            se_start(SE_OJ_GCAPTURE_RELEASE, &c.x);
+        }
+        gcap.gap = fmaxf(gcap.gap - 0.2f, 0.0f);
         gcap.vel = vmul(gcap.vel, 0.99f);
         if (step > 5) { gcap_release(m); return 0; }
     } else {
@@ -10531,22 +10576,33 @@ static int gcap_update(Player *m)
         if (trig) { recap = gcap_pick(); if (recap < 0 && gcap_req >= 0) { Inst *q = row_inst(gcap_req); if (q && q->gcap == 1) recap = (int)(q - insts); } }
         if (gcap.phase == 2) { /* exeTraction */
             if (step == 0 && mario_anim) mario_play("spacestruggle", 1.0f, 1);
+            if (step == 0) { V3 rnd = vnorm(mr_random_vec(1.0f)); gcap.fc = vnorm(vcross(vnorm(vsub(tp, c)), rnd)); } /* _FC */
+            if (step < 35) gcap.f0 = vadd(gcap.f0, vmul(gcap.fc, 0.002f)); /* isLessStep 35 */
             V3 to = vsub(tp, c);
             float dist = vlen(to), damp = dist < 500.0f ? 0.99f * dist / 500.0f + 0.75f * (1.0f - dist / 500.0f) : 0.99f;
             if (gcap.k < 1.0f) { gcap.k += 0.033333335f; if (gcap.k > 1.0f) gcap.k = 1.0f; }
             if (dist > 1e-6f) gcap.vel = vadd(gcap.vel, vmul(to, 0.7f * gcap.power / dist));
             gcap.vel = vmul(gcap.vel, damp);
             gcap.power = fminf(gcap.power + 0.97f, 1.0f); /* upTractPower */
+            gcap.gap = fmaxf(gcap.gap - 0.05f, 0.0f); /* fillGapBindTrans */
             if (!a && step > 30) { gcap.phase = 3; gcap.t = 0; } /* tryEndTraction */
         } else if (gcap.phase == 3) { /* exeHold */
             static u32 hold_lv;
             if (step == 0 && mario_anim) mario_play("spacewait", 1.0f, 1);
             hold_lv = se_level(SE_OJ_LV_GCAPTURE_CAPTURE, &c.x, hold_lv);
             gcap.power = fmaxf(gcap.power - 0.12f, 0.0f); /* downTractPower */
+            gcap.gap = fmaxf(gcap.gap - 0.05f, 0.0f);
+            V3 w;
+            if (sp_stroke_moment(c, 200.0f, pvx, pvy, &w)) { /* addRotateAccelPointing: 0.055104, 0.2 at most */
+                gcap.f0 = vadd(gcap.f0, vmul(w, 0.055104f));
+                float l = vlen(gcap.f0);
+                if (l > 0.2f) gcap.f0 = vmul(gcap.f0, 0.2f / l);
+            }
             gcap.vel = vmul(gcap.vel, 0.99f);
         } else { /* exeRecapture */
             if (step == 0) gcap.k = 1.0f;
             gcap.power = fmaxf(gcap.power - 0.12f, 0.0f);
+            gcap.gap = fmaxf(gcap.gap - 0.05f, 0.0f);
             gcap.vel = vmul(gcap.vel, 0.99f);
         }
         if (gcap.phase != 3 || gcap.t) { /* (the hold's switch above starts its nerve next frame) */
@@ -10560,9 +10616,14 @@ static int gcap_update(Player *m)
             }
         }
     }
+    /* control: mEffectPos (its place, the gap eased in: getEaseInOutValue), calcBindActorPose (_BC turned by _F0), _F0 x
+     * 0.992; Mario takes that matrix (calcAndSetBaseMtx: ACTMES_UPDATE_BASEMTX), before the binder moves it */
+    V3 eff = gcap.gap == 0.0f ? c : vadd(c, vmul(gcap.e4, (1.0f - cosf(gcap.gap * 3.14159265f)) * 0.5f));
+    gcap.bc = q_norm(q_mul(q_axis(gcap.f0, vlen(gcap.f0)), gcap.bc));
+    gcap.f0 = vmul(gcap.f0, 0.992f);
     V3 moved = vadd(c, gcap.vel), pushed = moved;
     V3 wn = v3(0, 0, 0);
-    int wall = 0, ground = collide_n(&pushed, m->up, 75.0f * (1.0f - gcap.k) + 130.0f * gcap.k, NULL, &wn, &wall), nobreak = 0, reflect = 0;
+    int wall = 0, ground = collide_n(&pushed, gup, 75.0f * (1.0f - gcap.k) + 130.0f * gcap.k, NULL, &wn, &wall), nobreak = 0, reflect = 0;
     gcap_touch = -1;
     if (ground || wall) { /* reboundVelocityFromCollision 0.5: the pushed-out part reflected */
         V3 n = vnorm(vsub(pushed, moved));
@@ -10582,7 +10643,9 @@ static int gcap_update(Player *m)
         }
         nobreak = gcap_nobreak(gi) || gcap_nobreak(wi); /* tryRelease: sendMsgToBindedSensor(ACTMES_IS_NO_BREAK_G_CAPTURE) */
     }
-    m->pos = vsub(pushed, vmul(m->up, BODY_RADIUS));
+    gcap.pos = pushed;
+    m->pos = eff;
+    q_axes(gcap.bc, NULL, &m->up, &m->face);
     m->hvel = v3(0, 0, 0); m->vup = 0; m->grounded = 0;
     if (gcap.phase == 3 && gcap.t && !reflect && (gcap.t - 1 > 180 || ground || wall) && !nobreak) { /* tryRelease */
         if (mario_anim) mario_play("fall", 1.0f, 1);
@@ -45837,7 +45900,7 @@ static void bgb_capture_exe(BBubble *b, int i)
         V3 ce, cw, cu;
         float fovy;
         camera_pose(&ce, &cw, &cu, &fovy);
-        V3 fw = vnorm(vsub(cw, ce)), sx = vnorm(vcross(fw, cu)), ux = vcross(sx, fw);
+        V3 fw = vnorm(vsub(cw, ce)), sx = vnorm(vcross(fw, cu));
         float f = 224.0f / tanf(fovy * 3.14159265f / 360.0f), zc = vdot(vsub(b->pos, ce), fw);
         float r2d = zc > 1.0f ? bgb_size(b) * f / zc : 1e9f; /* calcPointRadius2D */
         if (pointer_a() && cur_idle < 300 && !cursor_sees(b->pos, r2d)) { /* addAccelPointing: A, in the screen, not on it */
@@ -45860,19 +45923,9 @@ static void bgb_capture_exe(BBubble *b, int i)
             }
         }
         (void)pushed;
-        if (cur_idle < 300 && r2d < 1e8f) { /* addAccelMoment: calcStarPointerStrokeRotateMoment */
-            float k = 1.0f / r2d, svx = vx * k, svy = vy * k, sp = sqrtf(svx * svx + svy * svy);
-            V3 bp = vsub(b->pos, ce);
-            float bx = 320.0f + vdot(bp, sx) * f / zc, by = 224.0f - vdot(bp, ux) * f / zc;
-            float dx = px - bx, dy = py - by, dl = sqrtf(dx * dx + dy * dy), ratio = dl / r2d;
-            if (sp >= 0.00726f && ratio <= 1.0f) {
-                if (sp > 0.726f) { svx *= 0.726f / sp; svy *= 0.726f / sp; }
-                V3 mo = v3(svy, svx, 0.0f), st = v3(dl > 1e-6f ? dx / dl * ratio : 0.0f, dl > 1e-6f ? -dy / dl * ratio : 0.0f, sqrtf(fmaxf(1.0f - ratio * ratio, 0.0f)));
-                Quat rq = q_between(v3(0, 0, 1), st);
-                V3 rx, ry, rz;
-                q_axes(rq, &rx, &ry, &rz);
-                mo = vadd(vadd(vmul(rx, mo.x), vmul(ry, mo.y)), vmul(rz, mo.z));
-                V3 w = vadd(vadd(vmul(sx, mo.x), vmul(ux, mo.y)), vmul(fw, -mo.z)); /* getCameraInvViewMtx mult33 */
+        { /* addAccelMoment: calcStarPointerStrokeRotateMoment */
+            V3 w;
+            if (sp_stroke_moment(b->pos, bgb_size(b), vx, vy, &w)) {
                 b->moment = vadd(b->moment, vmul(w, 0.03f));                    /* sSpinStartScreenSpeed */
                 float l = vlen(b->moment);
                 if (l > 0.2f) b->moment = vmul(b->moment, 0.2f / l);            /* sSpinMaxScreenSpeed */
