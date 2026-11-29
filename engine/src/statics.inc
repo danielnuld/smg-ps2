@@ -102,8 +102,8 @@ static void st_flag_init(void) /* Flag::init + appear, every placed Flag of the 
     }
     if (st_nflags) printf("flags: %d (%d points)%c", st_nflags, used, 10);
 }
-static float st_rnd(float a, float b) { return a + (b - a) * (float)(rand() % 10001) / 10000.0f; } /* MR::getRandom(f32, f32) */
-static int st_rndi(int a, int b) { return a + rand() % (b - a); }                                  /* MR::getRandom(s32, s32) */
+static float st_rnd(float a, float b) { return mr_random_f(a, b); } /* MR::getRandom(f32, f32) */
+static int st_rndi(int a, int b) { return mr_random_i(a, b); } /* MR::getRandom(s32, s32) */
 static int st_restrict(StFlagPt *q, V3 anchor, float len, const V3 *vel) /* SwingRopePoint::restrict */
 {
     V3 d = vsub(vadd(q->pos, q->vel), anchor);
@@ -2435,8 +2435,8 @@ static void st_float(Inst *in, int i, int kind)
             f->fn = on ? FFN_MOVEON : FFN_MOVEOFF; f->fstep = -1; /* start: setStateMove */
         } else {
             f->fn = FFS_WAIT; f->fstep = -1;
-            f->wave = 6.2831853f * (float)(rand() % 1000) * 0.001f; /* WaveFloatingForce: 2 pi x getRandom() */
-            f->se_t = kind == ST_WFLOAT ? 60 + rand() % 60 : 20 + rand() % 70;
+            f->wave = 6.2831853f * mr_random(); /* WaveFloatingForce: 2 pi x getRandom() */
+            f->se_t = kind == ST_WFLOAT ? mr_random_i(60, 120) : mr_random_i(20, 90);
         }
         f->n = 0; f->st = 0;
         printf("floater row %d (%s): depth %d, speed %d / %d, axis %d, a8 %.0f%c", in->row, name, (int)r->arg[3], (int)r->arg[4], (int)r->arg[5], (int)r->arg[6], f->a8, 10);
@@ -2488,7 +2488,7 @@ static void st_float(Inst *in, int i, int kind)
             if ((pier ? 140.0f : 150.0f) < depth && !f->ripple_off) f->ripple_off = 1;
             else if (depth < (pier ? 120.0f : 100.0f) && f->ripple_off) f->ripple_off = 0;
             if (!f->ripple_off) st_float_fx(f, r, name, "Ripple", f);
-            if (--f->se_t <= 0) { se_start(SE_OJ_PIER_FLOATER_WAVE, &in->m[12]); f->se_t = 60 + rand() % 60; } /* sWaveSeStepsMin / Max */
+            if (--f->se_t <= 0) { se_start(SE_OJ_PIER_FLOATER_WAVE, &in->m[12]); f->se_t = mr_random_i(60, 120); } /* sWaveSeStepsMin / Max */
         } else { /* PhantomShipBoxFloater's nerves */
             float depth = st_float_depth(f, f->pos), deep = name[21] == 'A' ? 580.0f : name[21] == 'B' ? 380.0f : 180.0f;
             int moving = fabsf(speed) > 0.1f; /* floaterIsMoving */
@@ -2496,7 +2496,7 @@ static void st_float(Inst *in, int i, int kind)
             else if (f->n == 1) { /* exeMove */
                 if (st == 0) se_start(SE_OJ_BOX_FLOATER_BOUND, &in->m[12]);
                 st_float_fx(f, r, name, "Ripple", f);
-                if (--f->se_t <= 0) { se_start(SE_OJ_BOX_FLOATER_RIPPLE, &in->m[12]); f->se_t = 20 + rand() % 70; } /* playRippleSe */
+                if (--f->se_t <= 0) { se_start(SE_OJ_BOX_FLOATER_RIPPLE, &in->m[12]); f->se_t = mr_random_i(20, 90); } /* playRippleSe */
                 if (on) { if (deep < depth) { f->n = 2; f->st = 0; } }
                 else if (!moving) { f->n = 0; f->st = 0; }
             } else if (!on && depth < deep - 5.0f) { f->n = 1; f->st = 0; } /* exeMoveUnderWater: back in Move */

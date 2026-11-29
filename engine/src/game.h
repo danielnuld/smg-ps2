@@ -7,6 +7,13 @@ extern const char *game_stage_name; /* set before game_init: "<Galaxy>/<n>", n t
 int game_scenario_no(void); /* MR::getCurrentScenarioNo: the placed scenario (a hidden star's: getPlacedHiddenStarScenarioNo) */
 int game_stage_scenario(const char *galaxy, int no); /* isEqualStageName(galaxy) && getCurrentScenarioNo() == no */
 void game_init(const Scene *s, const unsigned char *blob);
+/* MR::getRandom and its helpers on the game's one stream (game.c), seeded by game_init from the stage name */
+extern unsigned mr_seed;
+void mr_random_seed_stage(const char *stage);
+float mr_random(void);
+float mr_random_f(float a, float b);
+int mr_random_i(int a, int b);
+int mr_half(void);
 void game_set_time_limit(int seconds);
 int game_time_left(void);
 void game_update(void);

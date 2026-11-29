@@ -65,7 +65,7 @@ static const struct { int j; float r, x; } pol_arm_s[11] = {{3, 140, 90}, {5, 14
 static const int pol_rock_pat[10][7] = {{1, 0, 0, 0, 1, 0, 0}, {0, 1, 0, 0, 0, 1, 0}, {0, 0, 1, 0, 0, 0, 1}, {0, 0, 0, 1, 0, 0, 0}, {0, 0, 0, 0, 1, 0, 0},
                                         {1, 0, 0, 1, 0, 0, 0}, {0, 1, 0, 0, 1, 0, 0}, {0, 0, 1, 0, 0, 1, 0}, {0, 0, 0, 1, 0, 0, 1}, {0, 0, 0, 0, 1, 0, 0}}; /* sRockPattern */
 static float pol_rate(int st, int n) { return n <= 0 ? 1.0f : fminf(fmaxf((float)st / n, 0.0f), 1.0f); } /* calcNerveRate */
-static float pol_frand(void) { return (float)(rand() % 10000) / 10000.0f; }
+static float pol_frand(void) { return mr_random(); }
 static void pol_set(PolSt *s, int n) { s->nrv = n; s->st = -1; }
 #define POL_NRV(o, n) ((o)->nrv = (n), (o)->st = -1) /* a rock's setNerve */
 static void pol_se(V3 p, u32 id) { se_start(id, &p.x); }
@@ -650,7 +650,7 @@ static int pol_generate_rock(void) /* PoltaStateGenerateRock: 1 dead */
         if (pol_end(&pol.md)) pol_set(s, 1);
         break;
     case 1: /* Generate */
-        if (st == 0) { pol_start_action("GenerateRock", 1); pol.vel = v3(0, 0, 0); pol.grk_pat = rand() % 9; } /* getRandom(0, 9) */
+        if (st == 0) { pol_start_action("GenerateRock", 1); pol.vel = v3(0, 0, 0); pol.grk_pat = mr_random_i(0, 9); } /* getRandom(0, 9) */
         pol_rotate_to_player();
         if (st % 30 == 0) {
             int pi = pol.grk_idx % 7;

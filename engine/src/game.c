@@ -35,6 +35,32 @@ static inline int strcmp_first(const char *a, const char *b)
     return *a != *b ? (unsigned char)*a - (unsigned char)*b : strcmp(a, b);
 }
 #define strcmp(a, b) strcmp_first((a), (b))
+
+/* The game's one random stream: GameSystemObjHolder's JMath::TRandom_fast_ (an LCG), seeded at every scene's init with
+ * the stage name's hash (MR::setRandomSeedFromStageName: MR::getHashCode, x31), read only through MR::getRandom (the
+ * bits above 9 as a float in [0, 1)). The sound sequencer and the particles keep their own. */
+unsigned mr_seed;
+void mr_random_seed_stage(const char *stage)
+{
+    unsigned h = 0;
+    for (; *stage && *stage != '/'; stage++) h = (unsigned char)*stage + h * 31;
+    mr_seed = h;
+}
+float mr_random(void) /* MR::getRandom() */
+{
+    union { float f; unsigned u; } v;
+    mr_seed = 0x19660d * mr_seed + 0x3c6ef35f;
+    v.u = (mr_seed >> 9) | 0x3f800000;
+    return v.f - 1.0f;
+}
+float mr_random_f(float a, float b) { return a + (b - a) * mr_random(); }     /* MR::getRandom(f32, f32) */
+int mr_random_i(int a, int b) { return (int)mr_random_f((float)a, (float)b); } /* MR::getRandom(s32, s32) */
+int mr_half(void) { return mr_random() < 0.5f; }                               /* MR::isHalfProbability */
+static V3 mr_random_vec(float r) /* MR::getRandomVector: x, y, z drawn in that order */
+{
+    float x = mr_random_f(-r, r), y = mr_random_f(-r, r);
+    return v3(x, y, mr_random_f(-r, r));
+}
 /* MR::startDPDHitSound: ME_DPD_HIT over a BGM with a chord (MR::hasME), else its SE (no CS sound: no remote speaker) */
 static void dpd_hit_sound(void)
 {
@@ -2757,6 +2783,7 @@ static int swing_perm; /* (MarioActor::_EEB: its section) */
 void game_init(const Scene *s, const unsigned char *blob)
 {
     sc = s;
+    mr_random_seed_stage(game_stage_name); /* GameSystemSceneController::initializeScene, before the scene is made */
     area_types_reset();
     scene_seq++;
     cube_bgm_invalid = 0; /* AudSceneMgr::startScene */
@@ -3200,7 +3227,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         }
         for (int k = s0; k < is; k++) { /* placed: arg3 or random; a group's (new StarPiece, no arg3): random */
             pieces[k].row = i;
-            piece_col[k] = r->type == t_piece && r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : rand() % PIECE_COLOURS;
+            piece_col[k] = r->type == t_piece && r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : mr_random_i(0, PIECE_COLOURS);
         }
     }
     npurple = ip;
@@ -3382,11 +3409,11 @@ void game_init(const Scene *s, const unsigned char *blob)
             int n = plant_count(&s->objs[i]), items = stone_row(&s->objs[i]) ? 0 : s->objs[i].arg[1] > 0 ? s->objs[i].arg[1] : 0;
             for (int k = 0; k < n; k++) g[k].item = k < items;
             for (int k = 0; k < n; k++) {
-                int j = rand() % (k + 1), t = g[k].item;
+                int j = mr_random_i(0, (k + 1)), t = g[k].item;
                 g[k].item = g[j].item; g[j].item = t;
             }
             for (int k = 0; k < n; k++) { g[k].nrv = PL_WAIT; g[k].step = 0; g[k].touch = 3; }
-            pgroups[i].hint_t = (3 + rand() % 7) * 10; /* MR::getRandom(3, 10) * 10 */
+            pgroups[i].hint_t = mr_random_i(3, 10) * 10; /* MR::getRandom(3, 10) * 10 */
             pgroups[i].hint_i = 0;
         }
     }
@@ -4871,7 +4898,7 @@ static void tr_nrv(Inst *in, int n) /* setNerve: step 0 next frame */
     row_turn[in->row] = (signed char)n; row_step[in->row] = 0xFFFF;
 }
 static int tr_frames(const char *clip) { char n[48]; int mode; snprintf(n, sizeof n, "ticorail/%s", clip); return anim_clip_info(n, &mode); }
-static int tr_random_step(int st, int step) { return st >= step + 300 || (st >= step && rand() % 300 == 0); } /* isGreaterEqualStepAndRandom */
+static int tr_random_step(int st, int step) { return st >= step + 300 || (st >= step && mr_random_i(0, 300) == 0); } /* isGreaterEqualStepAndRandom */
 static float tr_rate(int st, int max) { return max <= 0 ? 1.0f : st >= max ? 1.0f : (float)st / max; } /* calcNerveRate */
 static V3 tr_blend(V3 a, V3 b, float t) { V3 v = vadd(vmul(a, 1.0f - t), vmul(b, t)); return vlen(v) > 1e-6f ? vnorm(v) : b; } /* blendVec */
 static int tr_talking(int n) { return n == TR_TALKSTART || n == TR_TALK || n == TR_TALKCANCEL || n == TR_GOODBYE; }
@@ -4926,7 +4953,7 @@ static void update_ticorails(void)
             }
             row_coord[row] = c; row_rdir[row] = 1; in->lv[1] = 0;
             in->nf = tr_dir(in);
-            tr_nrv(in, rand() % 2 ? TR_MOVE : TR_WAIT);
+            tr_nrv(in, mr_half() ? TR_MOVE : TR_WAIT);
         }
         int st = ++row_step[row] & 0xFFFF;
         V3 up = vnorm(v3(in->m[4], in->m[5], in->m[6]));
@@ -4939,7 +4966,7 @@ static void update_ticorails(void)
             if (st == 0) obj_play(in, "turn", 0, 0); /* tryStartBck */
             float a = st < 40 ? 1.2f : st < 120 ? -1.2f : st < 160 ? 1.2f : 0.0f;
             in->nf = vnorm(rot_axis(in->nf, up, a * 0.0174533f)); /* rotateVecDegree */
-            if (st == 160) tr_nrv(in, rand() % 2 ? TR_MOVESIGN : TR_MOVESIGNTURN);
+            if (st == 160) tr_nrv(in, mr_half() ? TR_MOVESIGN : TR_MOVESIGNTURN);
             break;
         }
         case TR_MOVESIGN: case TR_MOVESIGNTURN: {
@@ -4976,7 +5003,7 @@ static void update_ticorails(void)
         }
         case TR_TALK:
             if (st == 0) obj_play(in, "talk", 1, 0);
-            if (in->anim && in->anim->clip_id >= 0 && !strstr(sc->clips[in->anim->clip_id].name, "reaction") && rand() % 60 == 0)
+            if (in->anim && in->anim->clip_id >= 0 && !strstr(sc->clips[in->anim->clip_id].name, "reaction") && mr_random_i(0, 60) == 0)
                 obj_play(in, "reaction", 0, 5); /* startBckWithInterpole(Reaction, 5) */
             else if (in->anim && in->anim->clip_id >= 0 && strstr(sc->clips[in->anim->clip_id].name, "reaction") && in->anim->done)
                 obj_play(in, "talk", 1, 0); /* isBckOneTimeAndStopped */
@@ -5005,7 +5032,7 @@ static void update_ticorails(void)
             V3 ob = vadd(v3(o->m[12], o->m[13], o->m[14]), vmul(vnorm(v3(o->m[4], o->m[5], o->m[6])), 50.0f));
             if (vlen(vsub(ob, body)) >= 100.0f) continue;
             int took = 0;
-            if (!tr_talking(row_turn[o->row]) && o->ticorail == in->ticorail && rand() % 2 && /* receiveOtherMsg: isSameRailActor, 1/2 */
+            if (!tr_talking(row_turn[o->row]) && o->ticorail == in->ticorail && mr_half() && /* receiveOtherMsg: isSameRailActor, 1/2 */
                 fabsf(vdot(vsub(v3(in->m[12], in->m[13], in->m[14]), v3(o->m[12], o->m[13], o->m[14])), up)) <= 30.0f) {
                 o->lv[1] = (u32)(i + 1); tr_nrv(o, TR_TALKSTART); took = 1;
             }
@@ -5889,7 +5916,7 @@ static void place_plants(const Inst *in)
         V3 at = vadd(c, vadd(vmul(x, cosf(angle) * radius), vmul(y, sinf(angle) * radius)));
         p->up = up_at(at, up);
         hits += p->ok = drop_to_ground(vadd(at, vmul(p->up, 100.0f)), p->up, 1000.0f, &p->pos);
-        p->rot = (rand() % 10001) / 10000.0f * 6.2831853f - 3.1415927f; /* MR::getRandom(-PI, PI) */
+        p->rot = mr_random_f(-3.1415927f, 3.1415927f); /* MR::getRandom(-PI, PI) */
         angle += step;
         if (angle >= 6.2831f) { ring++; angle = 0; step = 6.2831853f / (ring * 6); radius = 160.0f * ring; }
     }
@@ -5946,7 +5973,7 @@ static void place_stones(const Inst *in)
     }
     if (shell || straw) /* the Kind frames (and their break effects) shuffled */
         for (int k = 0; k < 8; k++) {
-            int j = rand() % (k + 1);
+            int j = mr_random_i(0, (k + 1));
             signed char t = mb[k].kind;
             mb[k].kind = mb[j].kind; mb[j].kind = t;
         }
@@ -7359,7 +7386,7 @@ int game_test_slip(void) /* Mario dropped at random points within 2500 of the st
     t++;
     if (phase == 0) {
         if (t == 1 || t > 90) { /* a new spot */
-            float a = (rand() % 6283) / 1000.0f, r = 300.0f + rand() % 2200;
+            float a = mr_random_f(0.0f, 6.283f), r = 300.0f + mr_random_i(0, 2200);
             V3 c0 = start_pos; /* DiskGardenPlanet has Slip floors (code 2) */
             for (u32 i = 0; i < sc->nobjs; i++) if (sc->objs[i].type == scene_type(sc, "DiskGardenPlanet")) c0 = row_pos(&sc->objs[i]);
             V3 up = up_at(vadd(c0, v3(0, 3000, 0)), v3(0, 1, 0)), x = vnorm(vtangent(v3(1, 0, 0), up)), z = vcross(x, up);
@@ -11155,7 +11182,7 @@ static void update_bubbles(void)
         V3 up = up_at(o->pos, v3(0, 1, 0));
         o->a4 = rot_axis(o->a4, vmul(up, -1.0f), 1.5f * 0.0174533f); /* rotateVecDegree(_A4, gravity, cCorioriRotSpeed) */
         o->a4 = vtangent(o->a4, up);
-        if (vlen(o->a4) < 1e-6f) o->a4 = v3((rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f);
+        if (vlen(o->a4) < 1e-6f) o->a4 = mr_random_vec(1.0f);
         if (vlen(o->a4) > 1e-6f) o->a4 = vnorm(o->a4);
         o->vel = vmul(vadd(vadd(o->vel, vmul(o->a4, 0.1f)), vmul(up, 0.3f)), 0.85f);
         o->pos = vadd(o->pos, o->vel);
@@ -11679,7 +11706,7 @@ static float dino2_nerve(int egg)
             dino_fire_req(v4 < 80 ? DF_FIRE : v4 >= 180 ? DF_FIRESIGN : DF_COOL);
             accel = 0.9f;
             dino_foot(st, 40);
-            if (st > 750) { dino.side = (rand() & 1) ? 1.0f : -1.0f; dino_set_nrv(DN_TURN); }
+            if (st > 750) { dino.side = mr_half() ? 1.0f : -1.0f; dino_set_nrv(DN_TURN); }
         }
         return accel;
     }
@@ -11930,7 +11957,7 @@ static void update_dino(void)
         case DN_WALK: /* updateWalk(180, 0.5) / egg (300, 0.5) / Lv2 (180, 1.3); selectTurnDirection at its end */
             accel = lv2 ? 1.3f : 0.5f;
             dino_foot(dino.nt - 1, lv2 ? 50 : 91); /* updateWalk's footprint period */
-            if (dino.nt > (egg ? 300 : 180)) { dino_set_nrv(DN_TURN); dino.side = (rand() & 1) ? 1.0f : -1.0f; }
+            if (dino.nt > (egg ? 300 : 180)) { dino_set_nrv(DN_TURN); dino.side = mr_half() ? 1.0f : -1.0f; }
             else if (sees) dino_set_nrv(DN_FIND);
             break;
         case DN_FIND: /* updateFind(14, 1) / Lv2 (14, 4): until its Find clip stops (44) */
@@ -12210,7 +12237,7 @@ static V3 ota_joint(int j, V3 off)
     }
     return ota_world(m, vadd(off, v3(0, 600.0f, 0)));
 }
-static float ota_rnd(float a, float b) { return a + (b - a) * (float)(rand() & 0x7FFF) / 32767.0f; }
+static float ota_rnd(float a, float b) { return a + (b - a) * mr_random(); }
 static V3 ota_rot(V3 v, V3 axis, float deg) /* v about axis by deg */
 {
     float a = deg * 0.0174533f, c = cosf(a), s = sinf(a);
@@ -12393,9 +12420,9 @@ static void update_ota_fire(V3 c)
         int wall = 0, ground = collide_n(&cc, up, 40.0f, &gn, &wn, &wall);
         q->pos = vsub(cc, vmul(up, 40.0f));
         if (ground) q->vel = vtangent(q->vel, up);
-        if (q->state == 1 && ground && q->t > 2) { q->state = 2; q->t = 0; q->act = (rand() % 121) + 600; se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeAppear */
+        if (q->state == 1 && ground && q->t > 2) { q->state = 2; q->t = 0; q->act = mr_random_i(600, 721); se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeAppear */
         else if (q->state == 2) {
-            if (q->t > 30 && vlen(vsub(q->pos, mario->pos)) < 2000.0f) { q->state = 3; q->t = 0; q->act = (rand() % 121) + 300; q->chase = 0; se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeWait */
+            if (q->t > 30 && vlen(vsub(q->pos, mario->pos)) < 2000.0f) { q->state = 3; q->t = 0; q->act = mr_random_i(300, 421); q->chase = 0; se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeWait */
             else if (q->t >= q->act) { q->state = 4; q->t = 0; se_start(SE_EM_FIRE_BUBBLE_DIE, &q->pos.x); } /* exeDown */
         } else if (q->state == 3 && ++q->chase > q->act) { q->state = 4; q->t = 0; se_start(SE_EM_FIRE_BUBBLE_DIE, &q->pos.x); }
         else if (q->state == 3 && q->t % 39 == 0) se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); /* exeChase: its Wait clip (39 frames) passing 0 */
@@ -12484,10 +12511,10 @@ static void update_fbubs(void)
             if (!q->bind && vdot(q->vel, g) >= 0.0f) q->bind = 1; /* isNoBind && !isMovingDown: onBind */
             break;
         case FBP_WAIT:
-            if (st == 0) { q->vel = v3(0, 0, 0); q->act = rand() % 120 + 600; } /* cRandomActFrame + cForceKillFrame */
+            if (st == 0) { q->vel = v3(0, 0, 0); q->act = mr_random_i(600, 720); } /* cRandomActFrame + cForceKillFrame */
             if (st > 30 && vlen(vsub(mario->pos, q->pos)) < 2000.0f) { /* cChaseFrame, cChaseStartDistance */
                 se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x);
-                q->act = rand() % 120 + 300; /* cChaseInvalidFrame */
+                q->act = mr_random_i(300, 420); /* cChaseInvalidFrame */
                 q->nrv = FBP_CHASE; q->t = -1;
             } else if (st == q->act) { q->nrv = FBP_DOWN; q->t = -1; }
             break;
@@ -12592,7 +12619,7 @@ static void update_orocks(void)
         }
         switch (o->nrv) {
         case OR_WAIT:
-            if (!st) { obj_play(in, "wait", 1, 0); o->wait = nothrow ? 120 + rand() % 60 : 30 + rand() % 60; }
+            if (!st) { obj_play(in, "wait", 1, 0); o->wait = nothrow ? mr_random_i(120, 180) : mr_random_i(30, 90); }
             if (!nothrow && dead == 4 && (swa ? !sw_on(r, SW_A) : dm >= 4000.0f)) { orock_set(k, OR_HIDE); break; } /* tryToHide */
             if (st > o->wait) {
                 if (!nothrow && o->cnt < 2) { if (dead > 0) orock_set(k, OR_THROWCOCO); }
@@ -12607,7 +12634,7 @@ static void update_orocks(void)
                 if (o->nrv == OR_THROWCOCO) { /* throwCocoNut: appearAndThrow(mouth, +-5..10) */
                     for (int b = 0; b < 4; b++) if (!o->ball[b].state) {
                         typeof(&o->ball[0]) q = &o->ball[b];
-                        float a = (5.0f + (rand() % 1000) * 0.005f) * (rand() & 1 ? 1.0f : -1.0f) * 0.0174533f;
+                        float a = mr_random_f(5.0f, 10.0f); a *= (mr_half() ? 1.0f : -1.0f) * 0.0174533f;
                         q->pos = m; q->up = up_at(m, o->up); q->state = 1; q->t = 0; q->rally = 0;
                         se_start(SE_OJ_COCONUT_BALL_SPIT_OUT, &m.x); /* CocoNutBall::exeThrow */
                         V3 tg = vadd(mario->pos, vmul(q->up, 120.0f)), d = rot_axis(vsub(tg, m), q->up, a);
@@ -12766,7 +12793,7 @@ static void update_ota(void)
             for (int b = 0; b < OTA_BALLS; b++) if (!ota.ball[b].state) {
                 typeof(&ota.ball[0]) k = &ota.ball[b];
                 k->pos = ota_joint(11, v3(-50.0f, 0, 0)); k->up = up_at(k->pos, ota.up);
-                k->alt = rand() & 1; k->rally = 0; k->t = 0; k->state = 1;
+                k->alt = mr_half(); k->rally = 0; k->t = 0; k->state = 1;
                 float rnd = ota_rnd(2.5f, 5.0f);
                 ota_ball_aim(b, 15.0f, throw_ang + (ota.ec % 2 == ota.hits % 2 ? rnd : -rnd));
                 ota.ec++;
@@ -12964,7 +12991,7 @@ static void ota_pose(void)
         snprintf(n, sizeof n, "otakinglongfoot/%s", ota.lact[k]);
         if (ota.ldrawn[k] != ota.lseq[k]) {
             anim_start(a, n, 0); ota.ldrawn[k] = ota.lseq[k];
-            if (ota.lnrv[k] == 1 && anim_length(a)) a->frame = (float)(rand() % anim_length(a)); /* setBckFrameAtRandom */
+            if (ota.lnrv[k] == 1 && anim_length(a)) a->frame = (float)(int)(anim_length(a) * mr_random()); /* setBckFrameAtRandom */
         }
         a->speed = (ota.lnrv[k] == 0 || (ota.lnrv[k] == 3 && ota.lt[k] <= lstep_of(k))) ? 0.0f : 1.0f; /* held at 0 until its step */
         anim_update(a);
@@ -15411,7 +15438,7 @@ static void fat_ring_appear(int k)
     if (f->ring_md && f->ring_md->skin && (f->ring = keep_anim())) {
         anim_bind(f->ring, f->ring_md->skin);
         anim_play(f->ring, "tico/wait", 1.0f, 1, 0);
-        f->ring->frame = (float)(rand() % 100); /* setBckFrameAtRandom */
+        f->ring->frame = (float)mr_random_i(0, 100); /* setBckFrameAtRandom */
     }
     f->ring_tk = talk_new("AstroGalaxy_TicoCommon000", -1, f->row, 120.0f, 350.0f);
     if (f->ring_tk >= 0) {
@@ -18302,7 +18329,7 @@ static int bee_on_air(Player *m)
         int t = m->s408 > power ? power : m->s408;
         float ratio = (float)t / power;
         ratio = 0.9f * ratio * ratio;
-        float acc = 15.0f * ((float)rand() / RAND_MAX - ratio) * MC.mBeeFlyRandomFactor - MC.mBeeFlyConstantFactor;
+        float acc = 15.0f * (mr_random() - ratio) * MC.mBeeFlyRandomFactor - MC.mBeeFlyConstantFactor;
         float vs = vdot(m_jv(m), g); /* cutGravityElementFromJumpVec */
         jv = vsub(m_jv(m), vmul(g, vs));
         m->s770 += acc * MC.mBeeAccelRatio; /* (factor 1) */
@@ -23273,7 +23300,7 @@ static void sw_decide_effect(Player *m, int reset) /* decideEffect: 0 surface st
     }
     if (sw.effect <= 1) { /* 水面ウエイト波紋 at the surface point */
         fx_swim_ripple = 1;
-        if ((rand() % 1000) < 30) mario_sound("水面ウエイト");
+        if (mr_random() < 0.03f) mario_sound("水面ウエイト");
     }
 }
 static void sw_update_tilt(Player *m) /* updateTilt: _ = rotZ(tilt y) rotX(tilt x) on Spine1 */
@@ -23768,7 +23795,7 @@ static int sw_update(Player *m)
         if (!sw_check_lvl_a() && !sw_check_lvl_z() && !sw.lock_t && sw.fspeed < cTurnMotionSpeedS) {
             if (!sw.at_surface_swim && !sw.knock_t && sw.wdepth < -400.0f) {
                 sw.idle_t++;
-                if ((rand() % 1000) < 30) mario_sound("水中ウエイト");
+                if (mr_random() < 0.03f) mario_sound("水中ウエイト");
             }
             if (sw.idle_t >= 0x78) sw.idle_t = 0x78;
         } else sw.idle_t = 0;
@@ -26114,7 +26141,7 @@ static void pop_coins(V3 p, V3 up, int n)
         else se_start(SE_SY_COIN_APPEAR_S, NULL);
     }
     for (int k = 0; k < n; k++) {
-        V3 rnd = n > 1 ? v3((rand() % 801 - 400) / 100.0f, (rand() % 801 - 400) / 100.0f, (rand() % 801 - 400) / 100.0f)
+        V3 rnd = n > 1 ? mr_random_vec(4.0f)
                        : v3(0, 0, 0);
         pop_add(p, vadd(vmul(up, 25.0f), rnd));
     }
@@ -26278,7 +26305,7 @@ static void unizo_update(Kuribo *k, V3 to, float d)
     if (k->timer > 0) k->timer--; /* control: mSpinAnimTimer */
     k->sstep++; /* its BTP's frame */
     wa_update(k, asc_tight); /* control: mAnimScaleController->update (setParamTight) */
-    if (!k->from) { k->from = (float)(100 + rand() % 100); uz_btp(k, UZB_BLINK); } /* init: startBtp Blink, mBlinkFrame getRandom(100, 200) */
+    if (!k->from) { k->from = (float)mr_random_i(100, 200); uz_btp(k, UZB_BLINK); } /* init: startBtp Blink, mBlinkFrame getRandom(100, 200) */
     { /* isBindedGround: a sphere a little lower touches; isBreakGround: a Damage (4) / DamageFire (10) face */
         V3 probe = vsub(center, vmul(up, 4.0f));
         Hit h[4];
@@ -26700,7 +26727,7 @@ static void m_punch(const void *id, V3 at, int how)
  * HangUpGrowUp); its multi-actor cameras 掴まり and 出現デモ. ponytail: no rail clipping, no items taken by its
  * Ride sensor, no rush cancel; the stalk's three faces each one colour (the mean of their two vertex colours), drawn
  * through render_strips one segment a strip */
-static float frand(float a, float b) { return a + (b - a) * (rand() % 10001) / 10000.0f; }
+static float frand(float a, float b) { return a + (b - a) * mr_random(); }
 
 /* the rail (its Bezier polyline) by length: position, direction to its end */
 static V3 vrail_pos(int k, float d) { return rail_at(vines[k].rail, vines[k].rail_n, d < 0 ? 0 : d); }
@@ -28160,7 +28187,7 @@ static void ws_wander(Kuribo *k, float grav, float air, float ground, int wait, 
     if (k->snrv == WW_WAIT) {
         w_passive(k, grav, air, ground);
         if (k->sstep > wait) { /* decideNextTargetPos: a random way, 500 off the centre */
-            V3 r = v3((rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f);
+            V3 r = mr_random_vec(1.0f);
             k->ttarget = vadd(k->tcenter, vmul(vnorm(vtangent(vnorm(r), k->grav)), 500.0f));
             w_snrv(k, WW_WALK);
         }
@@ -29820,7 +29847,7 @@ static void butterfly_update(Kuribo *k)
         k->dir = r->arg[1] != -1;                                  /* mStarPieceAppeared */
         k->act_rate = 1.0f;
         w_act(k, "Butterfly");
-        k->bshow = 1; k->from = (float)(rand() % (k->act_frames > 0 ? k->act_frames : 1)); /* setBckFrameAtRandom (at its first draw) */
+        k->bshow = 1; k->from = (float)(int)((k->act_frames > 0 ? k->act_frames : 1) * mr_random()); /* setBckFrameAtRandom (at its first draw) */
         w_nrv(k, BN_WAIT); k->step = 0;
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
@@ -29983,7 +30010,7 @@ static void petari_escape_dir(Kuribo *k) /* calcEscapeDirection, meander, avoidP
 {
     V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), d = vsub(k->tcenter, c);
     k->ttarget = vlen(d) > 1e-3f ? vnorm(d) : k->front;
-    if (k->step == k->sstep) { k->to = frand(-90.0f, 90.0f); k->sstep = k->step + 60 + rand() % 61; }
+    if (k->step == k->sstep) { k->to = frand(-90.0f, 90.0f); k->sstep = k->step + mr_random_i(60, 121); }
     k->ttarget = rot_axis(k->ttarget, vmul(k->grav, -1.0f), k->to * 0.0174533f);
     float sign = vdot(vcross(k->ttarget, k->front), k->grav) < 0 ? -1.0f : 1.0f;
     V3 tp = vsub(c, k->tcenter);
@@ -30487,7 +30514,7 @@ static void basa_update(Kuribo *k)
         k->front = vnorm(z); k->velh = k->front;
         k->from = r->arg[0] != -1 ? (float)r->arg[0] : 2000.0f;
         k->to = r->arg[1] != -1 ? (float)r->arg[1] : 1000.0f + k->from;
-        k->len = 600.0f + (rand() % 2001) / 10.0f; k->lva[0] = -25.0f + (rand() % 501) / 10.0f;
+        k->len = mr_random_f(600.0f, 800.0f); k->lva[0] = mr_random_f(-25.0f, 25.0f);
         k->grav = vmul(walker_up(k, v3(0, 1, 0)), -1.0f);
         V3 from = vadd(k->pos, vmul(k->grav, 20.0f)), hit;
         k->dir = 0;
@@ -31082,7 +31109,7 @@ static int jf_after_wait(Kuribo *k, int rail) /* selectNerveAfterWait */
     if (vlen(vsub(mario->pos, k->pos)) < 1000.0f) { w_nrv(k, JF_FIND); return 1; }
     if (rail && r->arg[2] == 1) return 0;
     if (k->step == 280) {
-        int v = k->nrv == JF_WAIT ? rand() % 3 : 0;
+        int v = k->nrv == JF_WAIT ? mr_random_i(0, 3) : 0;
         w_nrv(k, v == 0 ? JF_WAIT : v == 1 ? JF_WAITR : JF_WAITL);
         return 1;
     }
@@ -31244,7 +31271,7 @@ static void jelec_update(Kuribo *k)
         if (k->nrv != JE_WAIT) /* waitTurn: rotateVecDegree about -gravity, Left +1 */
             k->front = rot_axis(k->front, vnorm(vmul(k->grav, -1.0f)), (k->nrv == JE_WAITL ? 0.2f : -0.2f) * (1.0f - st / 280.0f) * 0.0174533f);
         if (st == 280) { /* selectNerveAfterWait */
-            int v = k->nrv == JE_WAIT ? rand() % 3 : 0;
+            int v = k->nrv == JE_WAIT ? mr_random_i(0, 3) : 0;
             w_nrv(k, v == 0 ? JE_WAIT : v == 1 ? JE_WAITR : JE_WAITL);
         }
         break;
@@ -31347,8 +31374,8 @@ static int ka_fan(const Kuribo *k, V3 dir, float dist, float degh, float degv) /
     return fabsf(vdot(vnorm(to), k->grav)) <= sinf(degv * 0.0174533f);
 }
 static int ka_backward(const Kuribo *k, float a) { return ka_fan(k, vmul(k->qz, -1.0f), 800.0f, a * 2.0f, 30.0f); } /* isPlayerBackward */
-static int ka_run_time(void) { int r = rand() % 4; return r == 0 ? 15 : r == 1 ? 30 : r == 2 ? 60 : 75; }
-static int ka_break_time(void) { int r = rand() % 4; return r == 0 ? 10 : r == 1 ? 30 : r == 2 ? 60 : 75; }
+static int ka_run_time(void) { int r = mr_random_i(0, 4); return r == 0 ? 15 : r == 1 ? 30 : r == 2 ? 60 : 75; }
+static int ka_break_time(void) { int r = mr_random_i(0, 4); return r == 0 ? 10 : r == 1 ? 30 : r == 2 ? 60 : 75; }
 static void ka_item(Kuribo *k) /* appearItemPunch / appearItemTrample */
 {
     V3 up = vmul(k->grav, -1.0f);
@@ -31432,10 +31459,10 @@ static void kanina_update(Kuribo *k)
         if (st == 0) {
             k->phase++;
             w_act(k, "Walk");
-            float a = -1.5707964f + (rand() % 10001) / 10000.0f * 3.1415927f;
+            float a = -1.5707964f + mr_random() * 3.1415927f;
             k->front = rot_axis(k->qz, vnorm(k->qy), a); /* calcWalkDirection */
             w_blend_quat(k, w_up_ref(k), k->front, 0.05f, 0.5f);
-            k->vel = vmul(vnorm(vcross(k->qy, k->qz)), 3.0f * (rand() & 1 ? 1.0f : -1.0f)); /* its X, half either way */
+            k->vel = vmul(vnorm(vcross(k->qy, k->qz)), 3.0f * (mr_half() ? 1.0f : -1.0f)); /* its X, half either way */
         }
         if (!ka_find(k) && st == 180) { k->vel = v3(0, 0, 0); w_nrv(k, KA_WAIT); }
         break;
@@ -31445,7 +31472,7 @@ static void kanina_update(Kuribo *k)
         if (!ka_hit_wall(k)) {
             if (vlen(vtangent(vsub(mario->pos, k->pos), k->grav)) > 2000.0f) {
                 k->vel = v3(0, 0, 0);
-                w_nrv(k, (red && (rand() & 1)) || !red ? KA_DIG : KA_WAIT);
+                w_nrv(k, (red && mr_half()) || !red ? KA_DIG : KA_WAIT);
             } else if (st == k->lvt[0]) { k->vel = v3(0, 0, 0); w_nrv(k, KA_BREAK); }
         }
         break;
@@ -31859,7 +31886,7 @@ static int mhill_of(int k)
     for (int i = 0; i < nmhills; i++) if (mhills[i].k == k) return i;
     if (nmhills == MAX_MOGUCCHI) return -1;
     memset(&mhills[nmhills], 0, sizeof mhills[0]);
-    mhills[nmhills].k = k; mhills[nmhills].prev[0] = rand() % 3; mhills[nmhills].prev[1] = -2; mhills[nmhills].prev[2] = -3;
+    mhills[nmhills].k = k; mhills[nmhills].prev[0] = mr_random_i(0, 3); mhills[nmhills].prev[1] = -2; mhills[nmhills].prev[2] = -3;
     return nmhills++;
 }
 static void mhill_piece(int h, V3 pos, V3 up, V3 f) /* appearPiece */
@@ -31867,7 +31894,7 @@ static void mhill_piece(int h, V3 pos, V3 up, V3 f) /* appearPiece */
     typeof(&mhills[0]) o = &mhills[h];
     int crumble = (o->n + o->next - o->appear) % o->n; /* killPieceOverAppear */
     if (o->alive[crumble] == 1) { o->alive[crumble] = 2; o->age[crumble] = 0; }
-    int off = rand() % 2, m = (o->prev[0] + off + 1) % 3; /* createPieces' order: never the one before, nor A B A */
+    int off = mr_random_i(0, 2), m = (o->prev[0] + off + 1) % 3; /* createPieces' order: never the one before, nor A B A */
     if (o->prev[0] == o->prev[2] && o->prev[1] == m) m = (o->prev[0] + ((off + 1) % 2) + 1) % 3;
     o->prev[2] = o->prev[1]; o->prev[1] = o->prev[0]; o->prev[0] = m;
     o->model[o->next] = m; o->pos[o->next] = pos; o->up[o->next] = up; o->f[o->next] = f;
@@ -32957,10 +32984,10 @@ static void metbo_update(Kuribo *k)
     case MB_WALKAROUND: {
         if (st == 0) w_act(k, "Walk");
         if (vlen(vsub(k->pos, k->tcenter)) >= 300.0f || mb_fall_next(k, k->front)) k->ttarget = vsub(k->tcenter, k->pos);
-        else if (st % 10 == 0) k->ttarget = rot_axis(k->ttarget, vnorm(k->qy), (rand() % 2 ? -20.0f : 20.0f) * 0.0174533f);
+        else if (st % 10 == 0) k->ttarget = rot_axis(k->ttarget, vnorm(k->qy), (mr_half() ? -20.0f : 20.0f) * 0.0174533f);
         V3 t = vadd(k->ttarget, k->pos);
         mb_move(k, 0.25f, 2.0f, 0.92f, 2.0f, &t); /* sWalkAroundParam */
-        if (!mb_search(k) && st == 200) w_nrv(k, rand() % 2 ? MB_WAIT : MB_WALKAROUND);
+        if (!mb_search(k) && st == 200) w_nrv(k, mr_half() ? MB_WAIT : MB_WALKAROUND);
         break;
     }
     case MB_SEARCH:
@@ -32980,7 +33007,7 @@ static void metbo_update(Kuribo *k)
         mb_move(k, 0.8f, 2.0f, 0.9f, 2.0f, NULL); /* sChaseParam */
         if (mb_fall_next(k, k->front)) { k->tcenter = k->pos; w_nrv(k, MB_REST); break; }
         if (st < 120) break;
-        if (near >= 1200.0f || st == 220 || rand() % 50 == 0) { k->tcenter = k->pos; w_nrv(k, MB_REST); } /* endChase */
+        if (near >= 1200.0f || st == 220 || mr_random_i(0, 50) == 0) { k->tcenter = k->pos; w_nrv(k, MB_REST); } /* endChase */
         break;
     case MB_GUARD:
         if (st == 0) w_act(k, "Guard");
@@ -35310,7 +35337,7 @@ static void bomb_update(Kuribo *k)
     case BH_WAIT: case BH_WALK:
         if (st == 0) {
             w_act(k, k->nrv == BH_WAIT ? "Wait" : "Walk");
-            if (k->nrv == BH_WALK) { V3 d = vtangent(v3(frand(-1, 1), frand(-1, 1), frand(-1, 1)), k->grav); if (vlen(d) > 1e-3f) k->ttarget = vnorm(d); }
+            if (k->nrv == BH_WALK) { V3 d = vtangent(mr_random_vec(1), k->grav); if (vlen(d) > 1e-3f) k->ttarget = vnorm(d); }
         }
         if (k->nrv == BH_WAIT) w_move_turn(k, vsub(mario->pos, k->pos), 0.0f, 2.0f, 0.8f, 0.0f); /* hNoMoveNoTurnParam */
         else w_move_turn(k, k->ttarget, 0.5f, 2.0f, 0.8f, 2.0f);                                 /* hWalkParam */
@@ -35565,7 +35592,7 @@ static void takohei_update(Kuribo *k)
     case TH_WALK: {
         if (st == 0) { /* decideNextTargetPos */
             w_act(k, "Walk"); th_btp(k, THB_OPEN);
-            k->ttarget = vadd(vtangent(v3(frand(-500.0f, 500.0f), frand(-500.0f, 500.0f), frand(-500.0f, 500.0f)), vnorm(k->grav)), k->tcenter);
+            k->ttarget = vadd(vtangent(mr_random_vec(500.0f), vnorm(k->grav)), k->tcenter);
         }
         if (k->jc == 1) th_btp(k, THB_OPEN);
         if (st % 60 == 59) th_btp(k, THB_BLINK);
@@ -36485,7 +36512,7 @@ static int wp_receive_(Kuribo *b, const WSen *rb, Kuribo *a, const WSen *sa) /* 
     case WALK_BOMBTERESA: { /* from an enemy: 3 along the sensors' line (a random way when they meet) */
         if (sa->map) return 0;
         V3 d = vsub(rb->c, sa->c);
-        if (vlen(d) < 1e-6f) d = v3(frand(-1.0f, 1.0f), frand(-1.0f, 1.0f), frand(-1.0f, 1.0f)); /* getRandomVector */
+        if (vlen(d) < 1e-6f) d = mr_random_vec(1.0f); /* getRandomVector */
         if (vlen(d) > 1e-6f) b->vel = vadd(b->vel, vmul(vnorm(d), 3.0f));
         return 1;
     }
@@ -36772,7 +36799,7 @@ static int kr_face_player(const Kuribo *k) /* calcDistanceToPlayer < 700 && isFa
 }
 static void kr_target(Kuribo *k) /* TerritoryMover::decideNextTargetPos (500) */
 {
-    V3 v = v3(frand(-1.0f, 1.0f), frand(-1.0f, 1.0f), frand(-1.0f, 1.0f));
+    V3 v = mr_random_vec(1.0f);
     if (vlen(v) > 1e-6f) v = vnorm(v);
     k->ttarget = vadd(k->tcenter, vmul(vtangent(v, vnorm(k->grav)), 500.0f));
 }
@@ -37051,7 +37078,7 @@ static void launch_pieces(V3 p, V3 up, int n, float h, float v)
         int slot = -1;
         for (int i = pieces_base; i < npieces && slot < 0; i++) if (pieces[i].alive == PICK_GONE && pieces[i].row < 0) slot = i;
         if (slot < 0) { if (npieces >= pieces_cap) return; slot = npieces++; }
-        V3 rnd = vmul(v3((rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f), h);
+        V3 rnd = vmul(mr_random_vec(1.0f), h);
         pieces[slot].pos = p;
         pieces[slot].row = -1;
         pieces[slot].alive = PICK_POP_NEW;
@@ -37119,7 +37146,7 @@ static void update_follow_groups(void)
                 float a = 6.2831853f * j / n;
                 pieces[slot].pos = vadd(row_pos(r), vadd(vmul(z, cosf(a) * rad), vmul(x, sinf(a) * rad)));
                 pieces[slot].row = -1; pieces[slot].alive = PICK_ON; piece_t[slot] = 0;
-                piece_col[slot] = rand() % PIECE_COLOURS; /* its own StarPiece, random */
+                piece_col[slot] = mr_random_i(0, PIECE_COLOURS); /* its own StarPiece, random */
                 o->slot[o->n++] = slot;
             }
             o->alive = 1; o->nrv = 0; o->step = -1; o->angle = 0;
@@ -37324,8 +37351,8 @@ static struct {
 } sth;
 #define STH_P(m) (&sth.pt[sth.mp[m].p])
 static float sth_ease_out(float t) { return sinf(t * 1.5707963f); } /* MR::getEaseOutValue(t, 0, 1, 1) */
-static int sth_wind_start(void) { return sth.wspd != sth.wtgt ? 30 : 30 + rand() % 90; } /* getTimeToStartWind: getRandom(30, 120) */
-static int sth_wind_time(void) { return 60 + rand() % 60; }                               /* getWindTime: getRandom(60, 120) */
+static int sth_wind_start(void) { return sth.wspd != sth.wtgt ? 30 : mr_random_i(30, 120); } /* getTimeToStartWind: getRandom(30, 120) */
+static int sth_wind_time(void) { return mr_random_i(60, 120); }                               /* getWindTime: getRandom(60, 120) */
 static void sth_pt_init(int i, V3 p, float fric)
 {
     SthPt *q = &sth.pt[i];
@@ -39758,7 +39785,7 @@ static void update_drift(Inst *in, int i, int st)
         g->f = w_rail_nearest(pts, np, row_pos(r));
         V3 a = rail_at(pts, np, g->f), b = rail_at(pts, np, g->f + 1.0f);
         g->v = vlen(vsub(b, a)) > 1e-6f ? vnorm(vsub(b, a)) : v3(0, 0, 1); /* getRailDirection */
-        g->i = 30 + rand() % 60; /* getRandom(30, 90) */
+        g->i = mr_random_i(30, 90); /* getRandom(30, 90) */
         gap_nrv(in, DW_WAIT);
         st = 0;
     }
@@ -39773,7 +39800,7 @@ static void update_drift(Inst *in, int i, int st)
         V3 k = vnorm(grav), v = g->v;
         g->v = vadd(vadd(vmul(v, ca), vmul(vcross(k, v), sa)), vmul(k, vdot(k, v) * (1.0f - ca)));
         drift_try_vibrate(in, i);
-        if (g->i <= 0) { se_start(SE_OJ_DRIFT_WOOD_WAVE, &in->m[12]); g->i = 30 + rand() % 60; }
+        if (g->i <= 0) { se_start(SE_OJ_DRIFT_WOOD_WAVE, &in->m[12]); g->i = mr_random_i(30, 90); }
         else g->i--;
     } else { /* exeVibrate */
         if (st == 0) se_start(SE_OJ_DRIFT_WOOD_PLAYER_ON, &in->m[12]);
@@ -43691,10 +43718,10 @@ static void update_leaves(void)
                 if (hip_hit && hip_inst == i) o->vel[l] = vadd(o->vel[l], vmul(o->up0[l], -0.1f)); /* receiveMsgPlayerAttack */
             } else if (o->wstep[l] > 0) {
                 o->vel[l] = vadd(o->vel[l], o->wacc[l]);
-                if (--o->wstep[l] <= 0) o->wstart[l] = 15 + rand() % 136;
+                if (--o->wstep[l] <= 0) o->wstart[l] = mr_random_i(15, 151);
             } else if (--o->wstart[l] <= 0) {
-                o->wacc[l] = vadd(vmul(wind, wa), vmul(o->up0[l], wr * (rand() / (float)RAND_MAX * 2.0f - 1.0f)));
-                o->wstep[l] = 10 + rand() % 21;
+                o->wacc[l] = vadd(vmul(wind, wa), vmul(o->up0[l], wr * (mr_random() * 2.0f - 1.0f)));
+                o->wstep[l] = mr_random_i(10, 31);
             }
             o->vel[l] = vadd(o->vel[l], vmul(o->up0[l], -grav));
             V3 sp = vsub(o->rest[l], o->tip[l]);
@@ -43740,7 +43767,7 @@ static void update_palms(void)
         int k = pl_of(in->row);
         if (k < 0) continue;
         typeof(&pls[0]) o = &pls[k];
-        if (!o->init) { o->init = 1; o->pos = row_pos(&sc->objs[in->row]); o->wait = rand() % 61; o->step = -1; }
+        if (!o->init) { o->init = 1; o->pos = row_pos(&sc->objs[in->row]); o->wait = mr_random_i(0, 61); o->step = -1; }
         if (o->wait >= 0) { if (++o->step >= o->wait) { o->wait = -1; o->step = -1; } continue; } /* exeWait */
         int st = ++o->step;
         if (st == 0) o->start = o->pos;
@@ -43821,8 +43848,8 @@ static void update_fishes(void)
             g->up = vnorm(vcross(z, x)); /* calcActorAxisY */
             V3 rp = rail_at(rail, rn, g->coord), d = vsub(rail_at(rail, rn, g->coord + 1.0f), rp);
             for (int f = 0; f < g->n; f++) {
-                g->off[f] = v3(frand(-150, 150), frand(-150, 150), frand(-150, 150));
-                g->dappr[f] = frand(100, 500); g->tsearch[f] = 5 + rand() % 6;
+                g->off[f] = mr_random_vec(150);
+                g->dappr[f] = frand(100, 500); g->tsearch[f] = mr_random_i(5, 11);
                 g->pos[f] = vadd(rp, g->off[f]); g->front[f] = vlen(d) > 1e-4f ? vnorm(d) : v3(1, 0, 0); /* getRailDirection */
             }
         }
@@ -43837,18 +43864,18 @@ static void update_fishes(void)
             int esc = 0;
             if (g->nrv[f] != FI_ESCAPE && r->arg[1] > 0 && --g->tsearch[f] <= 0) { /* tryEscapeFromPlayer */
                 if (vlen(vsub(mp, *p)) < 150.0f) esc = 1;
-                else g->tsearch[f] = 5 + rand() % 6;
+                else g->tsearch[f] = mr_random_i(5, 11);
             }
             if (esc) { g->esc[f] = mp; g->nrv[f] = FI_ESCAPE; g->tmove[f] = 0; }
             else if (g->nrv[f] == FI_WANDER) {
-                if (--g->tmove[f] <= 0) { *v = vadd(*v, *fr); g->tmove[f] = 60 + rand() % 121; }
+                if (--g->tmove[f] <= 0) { *v = vadd(*v, *fr); g->tmove[f] = mr_random_i(60, 181); }
                 if (dd > g->dappr[f]) { g->nrv[f] = FI_APPROACH; g->tmove[f] = 0; }
             } else if (g->nrv[f] == FI_APPROACH) {
                 if (--g->tmove[f] <= 0) {
                     V3 to = vlen(vsub(fp, *p)) > 1e-4f ? vnorm(vsub(fp, *p)) : *fr;
                     if (vdot(*fr, to) > 0.9f) *fr = to;
                     else { V3 b = vadd(vmul(*fr, 0.8f), vmul(to, 0.2f)); *fr = vlen(b) < 0.01f ? to : vnorm(b); }
-                    *v = vadd(*v, vmul(*fr, 5.0f)); g->tmove[f] = 5 + rand() % 26;
+                    *v = vadd(*v, vmul(*fr, 5.0f)); g->tmove[f] = mr_random_i(5, 31);
                 }
                 if (dd < g->dappr[f]) { g->nrv[f] = FI_WANDER; g->tmove[f] = 0; }
             } else {
@@ -43856,7 +43883,7 @@ static void update_fishes(void)
                     V3 a = vsub(*p, g->esc[f]);
                     if (vlen(a) > 1e-4f) *v = vadd(*v, vmul(vnorm(a), 5.0f));
                     if (vlen(*v) > 1e-4f) *fr = vnorm(*v);
-                    g->tmove[f] = 5 + rand() % 16;
+                    g->tmove[f] = mr_random_i(5, 21);
                 }
                 if (vlen(vsub(g->esc[f], *p)) > 600.0f) { g->nrv[f] = FI_APPROACH; g->tmove[f] = 0; }
             }
@@ -43946,13 +43973,13 @@ static void update_gulls(void)
                 g->pt[b] = (int)(c / 500.0f);
                 if (g->pt[b] >= g->npts) g->pt[b] = g->npts - 1;
                 g->pos[b] = rail_at(rail, rn, c);
-                g->rev[b] = rand() & 1;
+                g->rev[b] = mr_half();
                 gg_next(k, b);
-                g->tupd[b] = rand() % 181;
+                g->tupd[b] = mr_random_i(0, 181);
                 g->side[b] = x; g->bup[b] = vnorm(vcross(z, x)); g->up[b] = g->bup[b];
                 V3 f = vadd(vmul(x, frand(-1, 1)), vmul(z, frand(-1, 1)));
                 g->front[b] = vlen(f) < 1e-4f ? v3(0, 0, 1) : vnorm(f);
-                g->chirp[b] = 60 + rand() % 421;
+                g->chirp[b] = mr_random_i(60, 481);
                 gu_set(k, b, GU_FRONT);
             }
         }
@@ -43961,13 +43988,13 @@ static void update_gulls(void)
             int st = ++g->step[b];
             switch (g->nrv[b]) {
             case GU_FRONT:
-                if (st == 0) g->hover[b] = rand() % 61;
+                if (st == 0) g->hover[b] = mr_random_i(0, 61);
                 g->bank[b] *= 0.995f;
                 if (g->hover[b] >= 0) g->hover[b]--;
                 else if (vlen(vsub(g->pos[b], tgt)) > 500.0f) gu_set(k, b, vdot(g->side[b], vsub(tgt, g->pos[b])) > 0 ? GU_LEFT : GU_RIGHT);
                 break;
             case GU_LEFT: case GU_RIGHT:
-                if (st == 0) g->hover[b] = 60 + rand() % 61;
+                if (st == 0) g->hover[b] = mr_random_i(60, 121);
                 g->bank[b] += g->nrv[b] == GU_LEFT ? -0.1f : 0.1f;
                 if (st == g->hover[b]) gu_set(k, b, GU_FRONT);
                 break;
@@ -43981,19 +44008,19 @@ static void update_gulls(void)
             g->vel[b] = vadd(g->vel[b], vmul(g->front[b], 0.05f));
             if (g->lift[b] > 0) {
                 g->vel[b] = vadd(g->vel[b], vmul(g->bup[b], 0.04f));
-                if (--g->lift[b] <= 0) g->glide[b] = 60 + rand() % 241;
+                if (--g->lift[b] <= 0) g->glide[b] = mr_random_i(60, 301);
             } else {
                 g->vel[b].y -= 0.005f;
                 float h = vdot(vsub(tgt, g->pos[b]), g->up[b]);
                 if (h < 500.0f) g->glide[b] = 300;
-                else if (--g->glide[b], h > 500.0f || g->glide[b] <= 0) g->lift[b] = 30 + rand() % 151;
+                else if (--g->glide[b], h > 500.0f || g->glide[b] <= 0) g->lift[b] = mr_random_i(30, 181);
             }
             g->vel[b] = vmul(g->vel[b], 0.99f); /* control */
             if (vlen(g->vel[b]) > 10.0f) g->vel[b] = vmul(vnorm(g->vel[b]), 10.0f);
             g->side[b] = vnorm(vcross(g->bup[b], g->front[b]));
             g->bup[b] = vnorm(vcross(g->front[b], g->side[b]));
             if (--g->tupd[b] <= 0) { gg_next(k, b); g->tupd[b] = 180; }
-            if (g->chirp[b] <= 0) { se_start(SE_OJ_SEAGULL_CHIRP, &g->pos[b].x); g->chirp[b] = 60 + rand() % 421; }
+            if (g->chirp[b] <= 0) { se_start(SE_OJ_SEAGULL_CHIRP, &g->pos[b].x); g->chirp[b] = mr_random_i(60, 481); }
             else g->chirp[b]--;
             g->pos[b] = vadd(g->pos[b], g->vel[b]);
         }
@@ -44417,7 +44444,7 @@ static void update_trains(void)
         const float *rail = r->path >= 0 && scene_blob_g ? find_rail(scene_blob_g, r->zone, r->path, &rn, &cl) : NULL;
         if (!rail) continue;
         float len = w_rail_len(rail, rn), s = r->scale[1] > 0 ? r->scale[1] : 1.0f, sp = r->arg[1] > 0 ? (float)r->arg[1] : 5.0f;
-        if (!row_rdir[in->row]) { row_rdir[in->row] = 1; row_coord[in->row] = w_rail_nearest(rail, rn, row_pos(r)); in->lv[1] = 180 + rand() % 421; }
+        if (!row_rdir[in->row]) { row_rdir[in->row] = 1; row_coord[in->row] = w_rail_nearest(rail, rn, row_pos(r)); in->lv[1] = mr_random_i(180, 601); }
         float c = row_coord[in->row] + sp; /* control: moveCoord */
         c = cl ? fmodf(c + len, len) : c > len ? len : c;
         row_coord[in->row] = c;
@@ -44439,7 +44466,7 @@ static void update_trains(void)
             conn = vsub(q, vmul(vnorm(v3(car->m[8], car->m[9], car->m[10])), 532.0f * s));
         }
         in->lv[0] = se_level(SE_OJ_LV_TOY_SL_MOVE, &in->m[12], in->lv[0]);
-        if (in->lv[1] <= 0) { se_start(SE_OJ_TOY_SL_WHISTLE, &in->m[12]); in->lv[1] = 180 + rand() % 421; }
+        if (in->lv[1] <= 0) { se_start(SE_OJ_TOY_SL_WHISTLE, &in->m[12]); in->lv[1] = mr_random_i(180, 601); }
         else in->lv[1]--;
     }
 }
@@ -45315,7 +45342,7 @@ static float bgb_base(const BBubble *b) { return b->shape == 0 ? 180.0f : b->sha
 static float bgb_size(const BBubble *b) { return bgb_base(b) * b->scale; }
 static int bgb_in_exe; /* Spine::setNerve inside an exe: step -1, the update's ++ makes it 0 */
 static void bgb_nrv(BBubble *b, int n) { b->nrv = n; b->step = bgb_in_exe ? -1 : 0; }
-static V3 bgb_rand(float r) { return v3(frand(-r, r), frand(-r, r), frand(-r, r)); } /* getRandomVector */
+static V3 bgb_rand(float r) { return mr_random_vec(r); } /* getRandomVector */
 static void bgb_set_scale(BBubble *b, float s) /* setScale: the sensors' radius base x s, the binder 0.9 (0.95 its aim) */
 {
     b->scale = s;
@@ -47563,7 +47590,7 @@ static void update_rocks(void)
         case RK_BREAK:
             if (st == 0) { /* the break model where it is, turned at random about gravity */
                 o->bpos = o->pos; o->bup = vmul(o->grav, -1.0f);
-                o->bfront = rot_axis(o->front, o->bup, (rand() % 6283) / 1000.0f);
+                o->bfront = rot_axis(o->front, o->bup, mr_random_f(0.0f, 6.283f));
                 o->bt = 0;
                 if (c->type == 2) { /* no break model: makeActorDead, MiniBreak */
                     fx_at(FX_WANWANROLLING_MINIBREAK, o->pos, o->bup); se_start(SE_EM_WANWANROLLMINI_EXPLOSION, &o->pos.x);
@@ -51456,7 +51483,7 @@ static int npc_reaction(Inst *in, const char *cls)
         obj_play(in, "spin", 0, 0);
         s->on = 2;
         int k = talk_new("Common_Tico000", -1, in->row, 120.0f, 350.0f); /* _174: resetAndForwardNode(getRandom(0, 5)) */
-        if (k >= 0) { talk_reset_node(k); for (int n = rand() % 5; n > 0; n--) talk_forward_node(k); }
+        if (k >= 0) { talk_reset_node(k); for (int n = mr_random_i(0, 5); n > 0; n--) talk_forward_node(k); }
         printf("npc row %d (%s): delight\n", in->row, cls);
         st = f = 0;
     }
@@ -51653,13 +51680,13 @@ static int penguin_wait(Inst *in, int talking, const char **act)
             else if (!in->anim || in->anim->done) { g->n = 0; g->st = 0; }
             return 1;
         }
-        if (!g->st) g->f = (float)(120 + rand() % 180); /* exeWait's first step */
+        if (!g->st) g->f = (float)mr_random_i(120, 300); /* exeWait's first step */
         if (++g->st == (int)g->f) { g->n = 2; g->st = 0; }
         return 0;
     }
     if (b != -1 && b != 5 && b != 6) return 0;
     static const char *const ta[3] = {"talk", "talka", "talkb"};
-    if (in->anim && in->anim->loop && in->anim->frame < g->v.x) g->i = rand() % 3; /* isBckLooped: getRandom(0, 3) */
+    if (in->anim && in->anim->loop && in->anim->frame < g->v.x) g->i = mr_random_i(0, 3); /* isBckLooped: getRandom(0, 3) */
     g->v.x = in->anim ? in->anim->frame : 0.0f;
     if (talking && *act && !strcmp(*act, "talk")) *act = ta[g->i];
     return 0;
@@ -52477,9 +52504,9 @@ static void rosetta_update(Inst *in)
     static int was_talking;
     int k = ros_talk_k; /* (update_talkers: her talk) */
     int talking = k >= 0 && td.st == k && (td.nrv == TD_TALK || td.nrv == TD_SLCT || td.nrv == TD_NEXT);
-    if (talking && !was_talking) { static const char *const ta[3] = {"talka", "talkb", "talkc"}; talk = ta[rand() % 3]; } /* isTalkStart: getRandom(0, 3) */
+    if (talking && !was_talking) { static const char *const ta[3] = {"talka", "talkb", "talkc"}; talk = ta[mr_random_i(0, 3)]; } /* isTalkStart: getRandom(0, 3) */
     was_talking = talking;
-    if (game_frame % 300 == 0) wait = rand() % 2 ? "waitb" : "waita"; /* isIntervalStep(sWaitActionInterval): getRandom(0, 2) */
+    if (game_frame % 300 == 0) wait = mr_half() ? "waitb" : "waita"; /* isIntervalStep(sWaitActionInterval): getRandom(0, 2) */
     obj_play(in, talking ? talk : wait, 1, 0); /* tryStartAction (no-op while it plays) */
 }
 
@@ -52569,7 +52596,7 @@ static void reading_update(void)
             int was = in->anim->clip_id; /* TicoReading::exeWait: DemoRosettaReadingWait (its name cut to 31) from
                                           * setBckFrameAtRandom */
             obj_play(in, "demorosettareadingw", 1, 0);
-            if (in->anim->clip_id != was && anim_length(in->anim)) in->anim->frame = (float)(rand() % anim_length(in->anim));
+            if (in->anim->clip_id != was && anim_length(in->anim)) in->anim->frame = (float)(int)(anim_length(in->anim) * mr_random());
         }
     }
     if (rdg_nrv == 0) {
@@ -55050,7 +55077,7 @@ static void teresa_anim(const char *clip, int interp) /* changeTeresaAnimation *
     anim_start(tsk.anim, n, interp < 0 ? 0 : interp);
     anim_blend(tsk.anim, NULL, 0.0f);
     snprintf(tsk.clip, sizeof tsk.clip, "%s", clip);
-    if (!strcmp(clip, "wait") || !strcmp(clip, "run")) { tsk.blink_t = 60 + rand() % 121; tsk_btp(NULL); return; }
+    if (!strcmp(clip, "wait") || !strcmp(clip, "run")) { tsk.blink_t = mr_random_i(60, 181); tsk_btp(NULL); return; }
     tsk.blink_t = 0;
     snprintf(n, sizeof n, "teresamario/%s", clip);
     tsk_btp(btp_entry(n) ? clip : "blink");
@@ -55060,7 +55087,7 @@ static void teresa_base_anim(void) /* runTeresaBaseAnimation: 基本 (wait, run 
     if (!tsk.anim || !strcmp(tsk.clip, "base")) return;
     anim_play(tsk.anim, "teresamario/wait", 1.0f, 1, 16);
     snprintf(tsk.clip, sizeof tsk.clip, "base");
-    tsk.blink_t = 60 + rand() % 121;
+    tsk.blink_t = mr_random_i(60, 181);
     tsk_btp("blink");
 }
 static void teresa_change_anim(void) { teresa_anim("change", -1); }
@@ -55098,7 +55125,7 @@ static void teresa_update_anim(Player *m) /* MarioActor::updateTeresaAnimation *
         if (tsk.erase > 0.0f) tsk.erase -= MC.mTeresaAlphaLevelDec;
         if (tsk.erase > 0.0f && m->ts46) tsk.erase -= MC.mTeresaAlphaLevelDec;
     }
-    if (tsk.blink_t && --tsk.blink_t == 0) { tsk.blink_t = 90 + rand() % 151; tsk_btp("blink"); }
+    if (tsk.blink_t && --tsk.blink_t == 0) { tsk.blink_t = mr_random_i(90, 241); tsk_btp("blink"); }
     if (tsk.btp) tsk.btp_f += 1.0f;
     anim_update(tsk.anim);
     /* updateBaseMtxTeresa: the tilt follows his fall (x 0.98 + 0.02, -1..1; 0 while the stick turns him past 22.5) */
@@ -56951,7 +56978,7 @@ static void rr_state(GwRabbit *r)
         if (!gw_near_player(r->k.pos, 1300.0f)) { w_snrv(&r->k, RS_WAIT); break; } /* tryWait */
         if (r->k.on_wall && vdot(r->k.vel, r->k.wn) < 0) { /* tryWallJump */
             V3 away = vnorm(vtangent(vsub(r->k.pos, mario->pos), r->k.grav)), wn = vnorm(vtangent(r->k.wn, r->k.grav));
-            if (vdot(away, wn) < 0) w_add_move(&r->k, vcross(r->k.grav, wn), (rand() & 1) ? 8.0f : -8.0f); /* addVelocityClockwiseToDirection */
+            if (vdot(away, wn) < 0) w_add_move(&r->k, vcross(r->k.grav, wn), mr_half() ? 8.0f : -8.0f); /* addVelocityClockwiseToDirection */
             else w_add_move(&r->k, vadd(wn, away), 8.0f);
             r->k.vel = vadd(r->k.vel, vmul(r->k.grav, -15.0f));
             w_snrv(&r->k, RS_WALLJUMP);
@@ -57831,7 +57858,7 @@ static void bsb_pieces(int n) /* appearStarPiece: Body's (0, 200, 0) along -grav
     bsb_se(SE_OJ_STAR_PIECE_BURST);
 }
 static void bsb_dispose_bombs(void) { for (int i = 0; i < BSB_BOMBS; i++) bsb.bomb[i].state = 0; } /* disposeBomb: killAll */
-static float bsb_rnd(void) { return (float)(rand() & 0x7FFF) / 32767.0f * 2.0f - 1.0f; }
+static float bsb_rnd(void) { return mr_random() * 2.0f - 1.0f; }
 static void bsb_throw_bomb(int wait) /* ActionBase::throwBomb: BossStinkBugFunction::throwBomb (20, 10) */
 {
     if (bsb.bombt) { bsb.bombt--; return; }
@@ -59445,7 +59472,7 @@ static void bk_demo_update(void) /* BossKameckBattleDemo's nerves */
 static void bk_rail_pos(int i) { const typeof(bk.rail[0]) *r = &bk.rail[bk.cur]; bk.idx = i; bk.tgt = r->p ? v3(r->p[3 * i], r->p[3 * i + 1], r->p[3 * i + 2]) : bk.pos; } /* calcMovePosition */
 static void bk_select(void) /* selectPosition: calcRandomIndex */
 {
-    int n = (int)bk.rail[bk.cur].n, last = bk.idx < 0 ? n : n - 1, rnd = last <= 0 ? 0 : rand() % last;
+    int n = (int)bk.rail[bk.cur].n, last = bk.idx < 0 ? n : n - 1, rnd = last <= 0 ? 0 : mr_random_i(0, last);
     if (bk.idx >= 0 && rnd >= bk.idx) rnd++;
     bk_rail_pos(last <= 0 ? 0 : rnd);
 }
@@ -59453,7 +59480,7 @@ static void bk_select_stoppable(void) /* selectStoppablePosition: calcRandomStop
 {
     const typeof(bk.rail[0]) *r = &bk.rail[bk.cur];
     int stop = (int)r->n; /* ponytail: the point args are not in the pack's rails: every point stoppable (both rails on the disc have arg0 -1) */
-    int last = bk.idx < 0 ? stop : stop - 1, rnd = last <= 0 ? 0 : rand() % last, v = 0;
+    int last = bk.idx < 0 ? stop : stop - 1, rnd = last <= 0 ? 0 : mr_random_i(0, last), v = 0;
     for (int i = 0; i < (int)r->n; i++) { if (i == bk.idx) continue; if (v == rnd) { bk_rail_pos(i); return; } v++; }
     bk_rail_pos(0);
 }
@@ -60233,7 +60260,7 @@ static void tsp_enemy_attack(void) /* Action1st / 2nd::attackSensor in AttackLoo
     }
 }
 /* TombSpiderActionBase */
-static int tsp_rnd(int a, int b) { return a + rand() % (b - a); } /* getRandom(s32, s32) */
+static int tsp_rnd(int a, int b) { return mr_random_i(a, b); } /* getRandom(s32, s32) */
 static void tsp_gland_clip(int k, const char *clip) { tsp_clip(tsp.gland[k], "tombspidergland", clip); }
 static int tsp_upd_wait(int lo, int hi)
 {
@@ -60443,7 +60470,7 @@ static void tsp_parts(void)
 static void tsp_pieces(void) /* updateBattle2ndStart: 25 star pieces, each along a random direction in XY at 40 */
 {
     for (int i = 0; i < 25; i++) {
-        float a = (float)(rand() & 0x7FFF) / 32767.0f * 6.2831853f;
+        float a = mr_random() * 6.2831853f;
         launch_pieces(tsp.pos, v3(cosf(a), sinf(a), 0), 1, 0.0f, 40.0f);
         tsp_se(SE_OJ_STAR_PIECE_BURST);
     }
@@ -61312,7 +61339,11 @@ void game_update(void)
     }
 #ifdef REPLAY
     static int replay_g = -1; /* the replay's frame: g = 0 the first frame the player is free */
+#ifdef MLOG /* smg-native's g 0 ("Mario free": no demo, not bound): the flight's landing, the landing's clip still on */
+    if (replay_g < 0 && !opening_on && game_frame > 3 && mario->launch < 0 && mario->grounded) {
+#else
     if (replay_g < 0 && !opening_on && game_frame > 3 && mario->launch < 0 && mario->grounded && !m_input_off()) {
+#endif
         pad_replay_begin();
 #ifdef REPLAY_WII_START /* diagnostic: Mario put where the Wii's stands at g 0 */
         mario->pos = v3(-3303.294f, -13081.923f, -15352.913f);
@@ -61320,6 +61351,19 @@ void game_update(void)
         replay_g = 0;
         printf("replay: control at game frame %d\n", game_frame);
     }
+#ifdef MLOG /* the frame-by-frame line against smg-native's SMG_ORACLE_MARIO (tools/logicdiff.py; same fields, same order) */
+    if (replay_g >= 0) {
+        int st = hg.on ? 5 : mario->walling ? 1 : swimming ? 6 : mario->slider ? 7 : mario->side_step ? 0x15 :
+                 mario->skate ? 0x1F : mario->rabbit ? 0x17 : foo_active() ? 0x18 : mario->teresa ? 0x21 :
+                 mario->magic ? 0x11 : 0; /* MarioStatus of the statuses the port keeps a flag for */
+        V3 gv = vmul(mario->up, -1.0f);
+        const char *clip = mario_anim && mario_anim->clip_id >= 0 ? sc->clips[mario_anim->clip_id].name : "-";
+        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d %08x\n",
+               replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
+               (unsigned)st, clip, clip, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
+               mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mr_seed);
+    }
+#endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */
         printf("rf %d: %.1f %.1f %.1f walk %.3f g %d j %d jv %.2f %.2f %.2f gang %.1f clip %s\n", replay_g, mario->pos.x,
                mario->pos.y, mario->pos.z, mario->walk, mario->grounded, mario->jumping, m_jv(mario).x, m_jv(mario).y,
@@ -63066,7 +63110,7 @@ void game_draw(void)
                 q += 36 + n + (-(int)n & 3);
             }
         }
-        if (last != game_frame) { /* once a logic frame; its own generator (the game's rand() untouched) */
+        if (last != game_frame) { /* once a logic frame; its own generator (the game's stream, mr_random, untouched) */
             last = game_frame;
             if (pat) {
                 u16 n = *(const u16 *)(pat + 32);

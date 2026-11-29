@@ -11,6 +11,34 @@ Four agents in worktrees D:/smg-ps2-wt/{perf,release,goodegg,gaps} (branches age
 build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode>.elf, take PCSX2 in turns through
 `mkdir D:/smg-ps2-wt/pcsx2.lock`; only the release agent writes out/packs). From Git Bash call WSL as
 `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/d/...` (else the /mnt path is rewritten: E_INVALIDARG). Merged:
+- The original's random stream and a frame-by-frame Mario reference against smg-native (#830,
+  feat/830-logic-reference, 2026-11-29; run in PCSX2). RNG: game.c `mr_random*` is GameSystemObjHolder's
+  JMath::TRandom_fast_ (seed x 0x19660d + 0x3c6ef35f, MR::getRandom = bits 9+ as a float in [0, 1)), seeded at every
+  game_init with the stage name's x31 hash (setRandomSeedFromStageName); mr_random_f / _i (truncating, b exclusive) /
+  mr_half / mr_random_vec (x, y, z in that order). Every libc rand() / frand / per-class helper in game.c and the
+  .inc files (~150 sites) now draws from it once where it drew once before; where the port's comment named the
+  original's getRandom(a, b) and its `% (b - a + 1)` made b inclusive, b is exclusive again; setBckFrameAtRandom is
+  (int)(length x getRandom()). Not checked against Petari site by site: the sites without a named original call
+  keep the port's range. The port makes fewer calls than the original (0.05 vs 0.04 a frame in the Good Egg walk, at
+  different moments), so the sequences part at the first one; the seed is in both logs.
+  Reference: `tools/logicref.sh native|ps2|diff <name> ...` (one play.json for both: tools/replay.py `native` writes
+  smg-native's SMG_INPUT_SCRIPT_FREE). smg-native side: branch struct-ref (~/smg-native/ref-wt, port/lean/
+  oracle_mario.cpp, SMG_ORACLE_MARIO=host:mario.log), ELF ~/smg-native/build-ref-ee (full platform, 128 MB, warp).
+  Port side: `build.sh replay` with XF="-DMLOG -DREPLAY_NAME=wt-logicref": g 0 is native's "Mario free" (the
+  ScenarioStarter landing, its clip still on, not the first frame the stick answers), the replay's record g read at
+  frame g (it came a frame late: the first jump at g + 1). Both write per frame pos, mVelocity, gravity, MarioStatus,
+  clip and frame, ground (_1), jumping, wall, walling, the seed; tools/logicdiff.py prints the first frame and field
+  that part, per field its first divergence and share, the drift, the clip pairs, random calls a frame.
+  First result, EggStarGalaxy/1, tools/logicref/egg-walk.json (walk, jump, turn, held jump, triple attempt; 480 f):
+  the landing point is 2.6 / 1.5 off in x / z at g 0 (y 6 higher); the landing clip lasts 89 frames on both; at g 89
+  the port shows `run` one frame where the original goes straight to WalkSoft; jumps leave on the same frame with the
+  same speeds (22, 21.1, 20.2 ...); past the peak the original keeps the Jump BCK (frame 0) while the port plays
+  `fall` (g 114 on); the first landing is a frame late in the port (g 126 vs 125: the original grounds 5 under, at
+  -13046, the port falls through to the next frame); a jump from walking leaves at 21.694 in the original, 22.0 in
+  the port (0.306 higher every frame of that jump: the walk's part along gravity not taken off); from g ~245 the
+  port meets ground / a wall the original passes (x speed 5.2 vs 9.9) and lands at g ~258 where the original falls
+  on: 450-1150 apart for the rest. Bee Mario on HoneyBeeKingdom's honeycomb wall: not reached by a warp + input
+  from the landing (the bee mushroom first); needs a put / player-mode hook on both sides (next).
 - Mario sinking into a point of BlueStarZone's star planet (#828, fix/star-tip, 2026-11-20; run in PCSX2). The
   console (ISO of main c790638), the end of EggStarGalaxy/2: walking on a point of the star he "glitched": its log has
   him grounded on the point's round wall (280 from its axis), "gravity turned 90 (grounded 1)", "89 (grounded 0)",

@@ -93,7 +93,7 @@ static struct {
     u32 lv_se[4], rb_lv;
 } dd = {.row = -1};
 static const char *const dd_closed_cls = "DodoryuClosedCylinder";
-static float dd_rnd(void) { return (float)rand() / ((float)RAND_MAX + 1.0f); } /* MR::getRandom() */
+static float dd_rnd(void) { return mr_random(); } /* MR::getRandom() */
 static int dd_rndi(int a, int b) { return a + (int)((float)(b - a) * dd_rnd()); } /* MR::getRandom(s32, s32) */
 static float dd_rndf(float a, float b) { return a + (b - a) * dd_rnd(); }
 static void dd_se(u32 id) { se_start(id, &dd.pos.x); }
