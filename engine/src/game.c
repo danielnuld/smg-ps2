@@ -9970,6 +9970,9 @@ static int update_launch(Player *m)
     if (L->starter) menu_cinema(0); /* exeShowWelcomeLayout: tryFrameToScreenCinemaFrame */
     L->cool = 60;
     m->launch = -1;
+    /* MarioActor::endRush: mHeadVec = the bind's base matrix's up (his flight pose), eased back to the gravity from there
+     * (Mario.cpp:662-779, with its fix margin): after the ScenarioStarter it is near level at g 0 (smg-native) */
+    if (fly_draw && vlen(fly_y) > 1e-3f) m_headv = vnorm(fly_y);
     fly_on = fly_draw = 0;
     /* ScenarioStarter::exeRailMove: endBindAndSpinDriverJump(_9C), _9C the path's last step; MarioActor::endRush's mode 3:
      * tryForcePowerJump with it, from the path's end (smg-native, EggStar 1: y within 1 of the original at g 0; the step
@@ -18668,7 +18671,11 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     }
     if (m_flip1A) m->jump_kind = 0; /* _10._1A: _430 0 */
     {
-        V3 f = vmul(m->face, m->walk * MC.mJumpFrontSpeed);
+        /* mFrontVec * mWalkSpeed * mJumpFrontSpeed: mFrontVec is kept square to mHeadVec (setFrontVecKeepUp), which can
+         * stay off the gravity (the head's fix margin), so a jump from a walk leaves a little along it (smg-native,
+         * EggStar 1 g 201: 21.694 up, not 22) */
+        V3 hf = vtangent(m->face, m_headv);
+        V3 f = vmul(vlen(hf) > 1e-3f ? vnorm(hf) : m->face, m->walk * MC.mJumpFrontSpeed);
         if (stick_anim) f = vtangent(vadd(f, m->prev_vel), m->up); /* += _16C, cutGravityElementFromJumpVec */
         m_set_jv(m, vadd(f, vmul(m->up, MC.mJumpHeight[m->jump_kind])));
     }
@@ -61465,10 +61472,14 @@ void game_update(void)
                  mario->magic ? 0x11 : 0; /* MarioStatus of the statuses the port keeps a flag for */
         V3 gv = vmul(mario->up, -1.0f);
         const char *clip = mario_anim && mario_anim->clip_id >= 0 ? sc->clips[mario_anim->clip_id].name : "-";
-        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d %08x\n",
+        const char *xan = m_jp ? m_jp : clip; /* the XanimePlayer animation: a group by its name (基本), else the one played */
+        for (unsigned i = 0; mario_anim && mario_anim->ntrack > 1 && i < sizeof mario_anim_groups / sizeof mario_anim_groups[0]; i++)
+            if (m_group_on(mario_anim_groups[i].jp)) xan = mario_anim_groups[i].jp;
+        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f %08x\n",
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
-               (unsigned)st, clip, clip, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
-               mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mr_seed);
+               (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
+               mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
+               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, mr_seed);
     }
 #endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */
