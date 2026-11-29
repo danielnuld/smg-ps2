@@ -2745,23 +2745,33 @@ static V3 m_30C;           /* its _30C: the head at the turn */
 static V3 m_headv;         /* mHeadVec as the gravity turns it (Mario.cpp:662-768: eased to -gravity, not there at once) */
 static V3 carry_d;         /* (below: the carried move, _184) */
 static float m_984; /* MarioActor _984: the bind ratio (updateBindRatio) */
+static V3 m_978, m_270; /* its _978: last frame's mVelocity (the move asked of the binder); _270 his place then */
+/* Mario mDrawStates._F (checkAllWall: strikes of spread slopes, or a walkable face ahead) and its normal _380 */
+static int m_dF;
+static V3 m_380 = {0, 1, 0};
+static unsigned game_frame, m_984_frame;
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
 static int near0(V3 v);
 static void m_upd_2C4(const Player *m)
 {
     V3 old = m_2C4;
-    /* MarioActor::updateBindRatio: up 0.1 a frame while most of the asked move (_978, mVelocity) was held back
-     * (mLastMove), down 0.01 else */
-    V3 held = vsub(m->vel, m->last_move);
-    if (m->launch < 0 && !near0(held)) m_984 += vlen(m->vel) / vlen(held) < 2.0f ? 0.1f : -0.01f;
-    else if (!near0(m->vel)) m_984 -= 0.01f;
-    m_984 = fminf(fmaxf(m_984, 0.0f), 1.0f);
-    /* updateGravityVec: on the ground x 70 along mHeadVec blended to the ground's normal (_368) by _984: Mario's head,
-     * not the gravity (after a flight it leans with his pose: the binder ahead of his feet, smg-native g 1 _2C4 (33, 50,
-     * 36)). ponytail: mDrawStates._F's blend to _380 (the strike's wall normal) not kept */
+    /* MarioActor::updateBindRatio (updateBehavior, once a frame before the move): last frame's asked move (_978) against
+     * mLastMove (his place's change since _270): up 0.1 while half of it or more was held back, down 0.01 else; not in a
+     * rush (_934) */
+    if (m_984_frame != game_frame) {
+        m_984_frame = game_frame;
+        V3 lm = vsub(m->pos, m_270), held = vsub(m_978, lm);
+        m_270 = m->pos;
+        if (m->launch < 0 && !near0(held)) m_984 += vlen(m_978) / vlen(held) < 2.0f ? 0.1f : -0.01f;
+        else if (!near0(m_978)) m_984 -= 0.01f;
+        m_984 = fminf(fmaxf(m_984, 0.0f), 1.0f);
+    }
+    /* updateGravityVec: on the ground x 70 along mHeadVec blended by _984 to the ground's normal (_368), or by half of
+     * it to _380 when last frame's checkAllWall met another slope (mDrawStates._F): Mario's head, not the gravity (after
+     * a flight it leans with his pose, smg-native g 1 _2C4 (33, 50, 36)) */
     if (m->grounded) {
         V3 up;
-        if (!blend_sphere(m_headv, m->ground_n, &up, m_984)) up = m_headv;
+        if (!blend_sphere(m_headv, m_dF ? m_380 : m->ground_n, &up, m_dF ? 0.5f * m_984 : m_984)) up = m_headv;
         m_2C4 = vmul(vlen(up) > 1e-3f ? vnorm(up) : m->up, m->squat ? 50.0f : 70.0f);
     }
     else m_2C4 = vadd(vmul(m_2C4, 0.9f), vmul(m->up, 7.0f));
@@ -21679,6 +21689,26 @@ static void m_check_all_wall(Player *m)
         if (walls[side] >= 0 && h[walls[side]].dist > h[i].dist) continue;
         walls[side] = i;
     }
+    /* mDrawStates._F / _380 (MarioCollision.cpp:654-703): the strikes' angles from his up (with his ground's, on the
+     * ground) spread over more than 5 and under 60, the steepest under 80: _380 the steepest strike's normal (or the
+     * flattest's, the ground the steepest). updateGravityVec blends the binder offset to it next frame */
+    m_dF = 0;
+    if (n >= 1) {
+        float mn = 180.0f, mx = 0.0f, ga = -1.0f;
+        int imn = 0, imx = 0;
+        for (int i = 0; i < n; i++) {
+            if (m2.on && fabsf(vdot(h[i].n, m2.v6A0)) > 0.707f) continue;
+            float a = angle_d(m, h[i].n);
+            if (a < mn) { mn = a; imn = i; }
+            if (a > mx) { mx = a; imx = i; }
+        }
+        if (m->grounded) { ga = angle_d(m, m->ground_n); if (ga < mn) mn = ga; if (ga > mx) mx = ga; }
+        if (mx - mn < 60.0f && mx - mn > 5.0f && mx < 80.0f) {
+            m_dF = 1;
+            if (mx > ga) m_380 = h[imx].n;
+            else if (mn < ga) m_380 = h[imn].n;
+        }
+    }
     mw.w8 = mw.w19 = mw.w1A = mw.w32 = mw.w33 = 0;
     if (walls[0] >= 0) {
         const Hit *w = &h[walls[0]];
@@ -21690,6 +21720,10 @@ static void m_check_all_wall(Player *m)
         if (vdot(d, w->n) < (m->walling ? -0.9f : -0.999f)) mw.w8 = 1;
         else mw.w32 = 1;
         if (m->grounded && mw.f15 && mw.f39 && vdot(vsub(mw.p4A4, mw.p4E8), m->up) <= 0.0f) mw.w8 = 0;
+        /* (MarioCollision.cpp:773-783) a front face met, not faced, he could walk up (under mSlipAngle, not a slip
+         * code), against his front and ahead of his centre: _F with its normal. ponytail: _60D taken as off */
+        if (!mw.w8 && angle_d(m, w->n) < MC.mSlipAngle && !slip_code(w->attr & 0x3F) && vdot(w->n, m->face) < 0.0f &&
+            vdot(d, m->face) > 0.0f && vdot(d, w->n) < 0.0f) { m_dF = 1; m_380 = w->n; }
     }
     if (walls[1] >= 0) {
         const Hit *w = &h[walls[1]];
@@ -24087,6 +24121,7 @@ static int swim_update(Player *m)
     for (int i = 0; i < nh; i++) if (vdot(hh[i].n, m->up) < -0.5f) sw_hit_head(m, hh[i].n, vsub(vadd(c, vmul(fo.head, 40.0f)), vmul(hh[i].n, 40.0f - hh[i].dist)));
     /* the Binder (radius calcCenterPos's, round his place + _2C4): its deepest floor and wall */
     m_upd_2C4(m);
+    m_978 = m->vel;
     c = m_bind(vadd(m->pos, m_2C4), m->vel, mw.binder_r);
     m->pos = vsub(c, m_2C4);
     int bf, bw, ground;
@@ -25623,6 +25658,7 @@ static void update_mario_(void)
     if (pgc) { boff = m_2C4; brad = mw.binder_r; } /* mBinder->mRadius (calcCenterPos) */
     V3 move = vadd(m->vel, m->vel_after), center = vadd(m->pos, boff), pos0 = m->pos;
     if (m->grounded && !m->jumping && !m->walling && !pgc) move = vadd(move, vmul(m->up, -GROUNDING)); /* follow the floor */
+    m_978 = move; /* _978 = mVelocity, the binder's move */
     V3 gn = m->up;
     int was_ground = m->grounded;
     V3 wn = m->wall_n;
@@ -61482,6 +61518,33 @@ void game_update(void)
         printf("replay: control at game frame %d\n", game_frame);
     }
 #ifdef MLOG /* the frame-by-frame line against smg-native's SMG_ORACLE_MARIO (tools/logicdiff.py; same fields, same order) */
+#ifdef MLOG_FIND /* places for put runs: Fur faces (KCL wall code 7) of the loaded zones and the placed GCaptureTargets */
+    if (replay_g == 0) {
+        int nf = 0;
+        for (int i = 0; i < ninsts && nf < 40; i++) {
+            const unsigned char *k = insts[i].kcl;
+            if (!k) continue;
+            unsigned po = ((const unsigned *)k)[2], oc = ((const unsigned *)k)[3];
+            for (int p = 1; p < (int)((oc - po) / 16) && nf < 40; p++) {
+                if (KCL_WALL(kcl_attribute(k, p)) != WALL_FUR) continue;
+                float a[3], b[3], c[3];
+                kcl_prism_pos(k, p, 0, a); kcl_prism_pos(k, p, 1, b); kcl_prism_pos(k, p, 2, c);
+                const float *n = kcl_face_normal(k, p), *mm = insts[i].m;
+                float o[3] = {(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3};
+                V3 w = v3(o[0] * mm[0] + o[1] * mm[4] + o[2] * mm[8] + mm[12], o[0] * mm[1] + o[1] * mm[5] + o[2] * mm[9] + mm[13],
+                          o[0] * mm[2] + o[1] * mm[6] + o[2] * mm[10] + mm[14]);
+                V3 wn = vnorm(v3(n[0] * mm[0] + n[1] * mm[4] + n[2] * mm[8], n[0] * mm[1] + n[1] * mm[5] + n[2] * mm[9],
+                                 n[0] * mm[2] + n[1] * mm[6] + n[2] * mm[10]));
+                printf("mlog find: fur %d %d %.1f %.1f %.1f n %.3f %.3f %.3f\n", insts[i].row, p, w.x, w.y, w.z, wn.x, wn.y, wn.z);
+                nf++;
+            }
+        }
+        int t = scene_type(sc, "GCaptureTarget");
+        for (u32 i = 0; t >= 0 && i < sc->nobjs; i++)
+            if (sc->objs[i].type == t) { V3 p = row_pos(&sc->objs[i]); printf("mlog find: gcapture %u %.1f %.1f %.1f\n", i, p.x, p.y, p.z); }
+        printf("mlog find: mario %.1f %.1f %.1f\n", mario->pos.x, mario->pos.y, mario->pos.z);
+    }
+#endif
 #ifdef MLOG_PUT_G /* smg-native's SMG_ORACLE_PUT: at g Mario put there (setPlayerPos) with that player mode (PM_*, its numbers) */
     if (replay_g == MLOG_PUT_G) {
 #ifdef MLOG_PUT_POS
@@ -61503,11 +61566,11 @@ void game_update(void)
         const char *xan = m_jp ? m_jp : clip; /* the XanimePlayer animation: a group by its name (基本), else the one played */
         for (unsigned i = 0; mario_anim && mario_anim->ntrack > 1 && i < sizeof mario_anim_groups / sizeof mario_anim_groups[0]; i++)
             if (m_group_on(mario_anim_groups[i].jp)) xan = mario_anim_groups[i].jp;
-        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f %08x\n",
+        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f wn %.4f %.4f %.4f F%d %08x\n",
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
                (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
-               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, mr_seed);
+               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, mr_seed);
     }
 #endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */
