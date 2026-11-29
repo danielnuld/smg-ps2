@@ -53356,6 +53356,10 @@ static void ambient_effects(void)
                 float t = width > 0 ? fmodf(r->pos[2] + (r->pos[0] + r->pos[1]), (float)width) : 0;
                 row_step[i] = (unsigned short)((int)(t < 0 ? t + width : t) + 2);
             }
+            /* clipped, its control does not run: SimpleEffectObj::init's sphere of getClippingRadius (1500) about mPosition,
+             * setClippingFar(400): level 3 (40000; level 0 in a view group's cube). (EggStar 1: the four ShootingStarAreas
+             * 50000 off drew at g 125 / 245 / 316 / 321 where smg-native draws nothing) */
+            if (render_clip_judge(r->pos, 1500.0f, vg_of(i) & VG_IN ? 1e9f : 40000.0f)) continue;
             if (r->sw[SW_A] >= 0 && !sw_on(r, SW_A)) continue; /* control: isStateMove */
             int step = row_step[i] - 2;
             if (step < 0) continue;
@@ -63410,7 +63414,8 @@ void game_draw(void)
         static const u8 states[10] = {0, 1, 2, 2, 2, 2, 1, 1, 0, 0};
         static int left, wait, eye, pat_clip = -2, pat_frame;
         static const u8 *pat;
-        static unsigned last, seed = 1;
+        static unsigned last;
+        static int b68;
         if (mario_anim && mario_anim->clip_id != pat_clip) { /* setBlink(the clip's name) */
             pat_clip = mario_anim->clip_id; pat = NULL; pat_frame = 0;
             const u8 *q = sc->eyep;
@@ -63420,16 +63425,20 @@ void game_draw(void)
                 q += 36 + n + (-(int)n & 3);
             }
         }
-        if (last != game_frame) { /* once a logic frame; its own generator (the game's stream, mr_random, untouched) */
+        if (last != game_frame) { /* once a logic frame; the waits drawn from the game's stream (MR::getRandom(60, 360): smg-native
+                                    * EggStar 1 draws at g 91, the landing clip's end, and every frame of a blink) */
             last = game_frame;
             if (pat) {
                 u16 n = *(const u16 *)(pat + 32);
                 int f = pat[34] == 2 ? (pat_frame + 1 >= n - 1 ? 0 : pat_frame + 1) : (int)mario_anim->frame;
                 pat_frame = f;
                 eye = pat[36 + (f < 0 ? 0 : f >= n ? n - 1 : f)];
-                left = 0; seed = seed * 1103515245u + 12345u; wait = 60 + (int)(seed >> 16) % 300; /* _B68: reset */
-            } else if (left) { left--; eye = states[9 - left]; seed = seed * 1103515245u + 12345u; wait = 60 + (int)(seed >> 16) % 300; }
-            else { eye = 0; if (wait) wait--; if (!wait) left = 10; }
+                b68 = 1; /* _B68: the blink reset on the first frame without a pattern */
+            } else {
+                if (b68) { b68 = 0; left = 0; wait = mr_random_i(60, 360); eye = 0; }
+                if (left) { left--; eye = states[9 - left]; wait = mr_random_i(60, 360); }
+                else { if (wait) wait--; if (!wait) left = 10; }
+            }
         }
         for (int q = 0; q < 6; q++) { /* the eyelids (swap kind 0); Mario's ColorChange body and cap (kind 1) */
             const Model *md = q ? m_morph[q] : m_mario_skin;
