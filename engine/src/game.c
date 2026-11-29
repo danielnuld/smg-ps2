@@ -17361,12 +17361,20 @@ static float ang_abs(V3 a, V3 b) /* MR::diffAngleAbs */
 
 static float ang_abs_h(V3 a, V3 b, V3 up) { return ang_abs(vtangent(a, up), vtangent(b, up)); } /* diffAngleAbsHorizontal */
 
+/* JMASinRadian: sSinCosTable's 2^14 rows, the angle truncated to a row (a slerp's weights by it, as vecBlendSphere's) */
+static float jma_sin(float v)
+{
+    float k = 16384.0f / 6.2831855f;
+    return v < 0.0f ? -sinf((float)((unsigned short)(v * -k) & 16383) * (6.2831855f / 16384.0f))
+                    : sinf((float)((unsigned short)(v * k) & 16383) * (6.2831855f / 16384.0f));
+}
+
 static int blend_sphere(V3 a, V3 b, V3 *o, float t) /* MR::vecBlendSphere */
 {
     float la = vlen(a), lb = vlen(b), d = la == 0 || lb == 0 ? 0 : ang_abs(a, b), l = la * (1 - t) + lb * t;
     if (d < 0.1f) { *o = vmul(vnorm(vadd(vmul(vnorm(a), 1 - t), vmul(vnorm(b), t))), l); return 1; }
     if (d >= 3.14159265f) return 0;
-    *o = vmul(vnorm(vadd(vmul(a, sinf(d * (1 - t))), vmul(b, sinf(d * t)))), l);
+    *o = vmul(vnorm(vadd(vmul(a, jma_sin(d * (1 - t))), vmul(b, jma_sin(d * t)))), l);
     return 1;
 }
 
