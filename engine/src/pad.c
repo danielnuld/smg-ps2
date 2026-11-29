@@ -15,7 +15,12 @@ static int rep_n, rep_i, rep_on;
 void pad_replay_begin(void) /* the game hands control to the player: records from here (u16 buttons, s8 lx ly rx ry) */
 {
     if (rep_on) return;
-    FILE *f = fopen("host:replay.bin", "rb");
+#ifndef REPLAY_NAME /* XF=-DREPLAY_NAME=wt-x: host:wt-x.bin, a worktree's own (tools/logicref.sh) */
+#define REPLAY_NAME replay
+#endif
+#define REPLAY_STR_(x) #x
+#define REPLAY_STR(x) REPLAY_STR_(x)
+    FILE *f = fopen("host:" REPLAY_STR(REPLAY_NAME) ".bin", "rb");
     if (!f) { printf("replay: no host:replay.bin\n"); return; }
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
@@ -24,6 +29,10 @@ void pad_replay_begin(void) /* the game hands control to the player: records fro
     rep_n = rep && fread(rep, 1, n, f) == (size_t)n ? (int)(n / 6) : 0;
     fclose(f);
     rep_on = 1;
+#ifdef MLOG /* begun at g 0 after this frame's pad was read: from the next frame record g is frame g's, as smg-native's
+             * script entry g is read at its g; without it every input comes a frame late (the first jump at g + 1) */
+    rep_i = 1;
+#endif
     printf("replay: %d records\n", rep_n);
 }
 #endif

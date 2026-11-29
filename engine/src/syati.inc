@@ -105,7 +105,7 @@ static void sy_pose_mario(Syati *s) /* PlayerPoseSetterInWater::update: Mario at
 static void sy_mario_bck(const char *clip, const char *demo) { rm.bck = clip; rm.bck_demo = demo; } /* startBckPlayer while its demo holds him */
 static void sy_blink(Syati *s) /* updateBlink */
 {
-    if (--s->blink < 0) { s->eye = "syati/blink"; s->eye_f = 0; s->blink = 9 + 120 + rand() % 121; } /* (Blink.bva's end) + getRandom(120, 240) */
+    if (--s->blink < 0) { s->eye = "syati/blink"; s->eye_f = 0; s->blink = 9 + mr_random_i(120, 240); } /* (Blink.bva's end) + getRandom(120, 240) */
     else if (!strcmp(s->eye, "syati/blink") && s->eye_f >= 9.0f) s->eye = "syati/open";
 }
 static int sy_bva(const Inst *in, const char **key, float *frame) /* its eyes (startBva Open / Blink) */

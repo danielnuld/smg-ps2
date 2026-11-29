@@ -280,7 +280,7 @@ static void sfg_update(SfGuard *g)
         if (st == 0) {
             g->hidden = 0; sfg_bck(g, "Swim"); sfg_se(g, SE_BM_SKL_GUARD_APPEAR); g->bind = 0;
             g->d0 = vmul(g->grav, -1.0f); g->c10 = g->pos;
-            g->dc = v3((rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f, (rand() % 2001 - 1000) / 1000.0f);
+            g->dc = mr_random_vec(1.0f);
         }
         V3 v32 = sfg_g(g->c10), v31 = vsub(g->c10, vmul(v32, 1000.0f));
         sfg_target(g, &g->e8, &g->f4, &g->v100, 300 - st);
