@@ -9,6 +9,7 @@
  * no channel priorities (se_seq has no stealing); the MEs' fx mix / dolby are kept but not heard. */
 #include "me.h"
 
+#include "game.h" /* mr_random_i */
 #include "se.h"
 
 #include <stdio.h>
@@ -1180,7 +1181,7 @@ void me_start_system(const char *name)
 void me_start_random(const char *stem, int n)
 {
     char name[48];
-    snprintf(name, sizeof name, "%s%d", stem, 1 + rand() % n); /* MR::getRandom(0, n) */
+    snprintf(name, sizeof name, "%s%d", stem, 1 + mr_random_i(0, n)); /* MR::getRandom(0, n) */
     me_start_system(name);
 }
 

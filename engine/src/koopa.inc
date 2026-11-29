@@ -351,7 +351,7 @@ static int kp_plate_hipdrop(int i) /* receiveOtherMsg ACTMES_KOOPA_HIP_DROP_ATTA
     V3 up = vnorm(vsub(kpl[i].pos, kp_pc));
     if (kpl[i].kind == KPL_COIN) {
         se_start(SE_OJ_KOOPA_PLATE_COIN_BRK, &kpl[i].pos.x);
-        V3 r = v3(((float)rand() / RAND_MAX * 2 - 1) * 30.0f, ((float)rand() / RAND_MAX * 2 - 1) * 30.0f, ((float)rand() / RAND_MAX * 2 - 1) * 30.0f);
+        V3 r = mr_random_vec(30.0f);
         coin_to_velocity(kpl[i].pos, vadd(vtangent(r, up), vmul(up, 30.0f))); /* calcRandomVec(-30, 30), killed along gravity, hop 30 */
     } else {
         se_start(SE_OJ_KOOPA_PLATE_PLN_BRK, &kpl[i].pos.x);
@@ -641,7 +641,7 @@ static void kbb_chase(const KpMove *p, int st)
 }
 static int kbb_wander(const KpMove *p, int st)
 {
-    if (st == 0) { kp_act("Walk"); kp.b.bind_off = 0; kp.wander_time = 60 + rand() % 61; } /* getRandom(60, 120) */
+    if (st == 0) { kp_act("Walk"); kp.b.bind_off = 0; kp.wander_time = mr_random_i(60, 120); } /* getRandom(60, 120) */
     kbb_wall_jump();
     kp_move(p, kp.b.front);
     kp_rate(vlen(kp.b.vel) * 0.18f);
@@ -944,7 +944,7 @@ static void kst_update(int k) /* ActorStateBase::update: updateNerve */
             if (kp_act_end()) nv_set(n, v == KD_TAILRUNSTART ? KD_TAILRUN : KD_TAILRUNFINAL);
             break;
         case KD_TAILRUN: case KD_TAILRUNFINAL:
-            if (st == 0) { kp_act(v == KD_TAILRUN ? "DamageTailRun" : "DamageTailRunFast"); kp.de_cw = rand() & 1; }
+            if (st == 0) { kp_act(v == KD_TAILRUN ? "DamageTailRun" : "DamageTailRunFast"); kp.de_cw = mr_half(); }
             if (kp.b.on_wall) kp_jump_add(15.0f);
             kp_escape(kp.de_tail);
             kp_lv(0, SE_BM_LV_KOOPA_SWOON);
