@@ -1,10 +1,27 @@
 # Where the port stands (resume notes)
 
-Last updated 2026-11-20. Short on purpose: the state, the rules, how to run things, what is next. The notes of every
+Last updated 2026-11-29. Short on purpose: the state, the rules, how to run things, what is next. The notes of every
 fix and feature (cause, test mode, what was left out) are in `docs/history.md`: search it by PR number, class or test
 mode, do not read it whole. New notes go at the top of its first list.
 
+## Next session: Mario, code only (no emulator)
+
+The user's goal now is 100 % of Mario's movement as in the original. The next session works from
+**`docs/mario-todo.md`** (the queue: harness groundwork, missing / partial actions, movement shortcuts, open
+divergences) with code only: port from Petari, host tests and a build per item, no PCSX2 runs. Every finished item
+adds a line to that file's "to run later" list for a later emulator session. Background: `study/mario-coverage.md`
+(129 actions; 91 % ported, 40 % without shortcuts, 10 % verified), `study/logic-gaps.md` (top-15 gameplay gaps),
+`study/native-logic.md` (why the real logic cannot simply replace this port's on the console).
+
 ## State
+
+- 2026-11-29: merged #831 (the original's random stream; `tools/logicref.sh`, a frame-by-frame Mario comparison
+  against smg-native, which runs the original logic) and #833 (Mario against the original in Good Egg: binder offset /
+  bind ratio / checkAllWall, front square to head, acosEx / JMASinRadian tables, force grounding, air jump vector,
+  jump clip held in the air, blink and clipped-effect randoms; matches to g 255 of egg-walk; plus the Bee wall climb,
+  Pull Star and jump / clip fixes of fix/bee-pullstar-anim, which were NOT run against the original). An ISO of #833's
+  branch is on nuld as "Super Mario Galaxy PR833.iso" (3.59 GB, main's packs) for the user's console test; the user's
+  earlier console report: Bee wall climb and Pull Stars did not work right.
 
 - Playable on PCSX2 and on a real PS2 (SCPH-75001, the ISO read over the network from nuld: Orbit + Neutrino udpfs)
   from the title through the opening, the Gateway, the first Grand Star and the Observatory into the Terrace dome.
