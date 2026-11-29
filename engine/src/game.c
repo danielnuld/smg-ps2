@@ -870,7 +870,7 @@ static int cur_idle = 1000;             /* frames since the pointer was last use
 #else
 static int cur_idle;                    /* test builds: always pointing */
 #endif
-static struct { int phase, t, target; V3 vel; float power; } gcap; /* GCapture (gcap_update) */
+static struct { int phase, t, target; V3 vel; float power, k; } gcap; /* GCapture (gcap_update); k: _128 the ribbon's reach */
 static int test_r2; /* test builds: R2 held */
 static int test_noclip; /* test builds: the walkers move though clipped (game_test_unclip) */
 static struct { int inst, cool, rev; u32 spin; V3 pt, vel, side, front; } jb = {.inst = -1}; /* JumpBranch (jbranch_update); rev mSwingReverse, spin its SE_PM_SPIN */
@@ -10228,8 +10228,12 @@ static int warp_update(Player *m)
  * towards it (power up to 1 in 30 frames), damped 0.99 (down to 0.75 inside 500 of it), rebounding off the map at
  * half speed; R2 let go (after 30 frames) leaves him in Hold: damped 0.99 until 180 frames or the map touches him,
  * then he falls free with that velocity (endBindAndPlayerWeakGravityLimitJump). R2 on a target again recaptures;
- * R1 (Wii Z) or coming within arg0 of the target breaks it. phase 0 none, 1 capture, 2 traction, 3 hold. ponytail:
- * no ribbon, no spin, power ramp guessed (sTractionPowerUpSpeed is not in the decompilation), railed targets stay */
+ * R1 (Wii Z), Square (the swing) or coming within arg0 of the target breaks it. phase 0 none, 1 capture, 2 traction,
+ * 3 hold, 4 recapture, 5 break (GCapture.cpp's nerves). Power as upTractPower / downTractPower (+0.97, -0.12 a frame);
+ * the binder 75 to 130 as the ribbon reaches (_128 from 0.1 by 1/30; 1 at a recapture). Mario's clips by
+ * startBckPlayer: SpaceStruggle (traction), SpaceWait (hold), GCaptureBreak (Z), Spin2nd (swing), Fall (released by
+ * the map or 180 frames). ponytail: no ribbon, no spin of his pose (_F0 / _BC), no gap fill (_124: his place eased onto
+ * the capture's over 20 frames), railed targets stay */
 static void cursor_ray(V3 *o, V3 *d);
 static void dome_bind(void);
 static int dome_hold(Player *m);
@@ -10416,7 +10420,7 @@ static int gcap_update(Player *m)
             /* GCaptureTarget::exeHitPointer: pointed (touch, "弱"), the hand open for it (requestStarPointerModeBlueStarReady) */
             if (t >= 0 && menu_pointer_touch(&insts[t], 1)) menu_pointer_request(SPM_BLUESTARREADY);
             if (trig && t < 0 && gcap_req >= 0) { Inst *q = row_inst(gcap_req); if (q && q->gcap == 1) t = (int)(q - insts); } /* tryCapture: mTarget (asked within the last 30 frames) */
-            if (trig && t >= 0 && mode_rush("GCapture")) { gcap.phase = 1; gcap.t = 0; gcap.target = t; gcap.power = 0; gcap_req = -1; printf("gcapture: target row %d" "\n", insts[t].row); }
+            if (trig && t >= 0 && mode_rush("GCapture")) { gcap.phase = 1; gcap.t = 0; gcap.target = t; gcap.power = 0; gcap.k = 0.1f; gcap_req = -1; printf("gcapture: target row %d" "\n", insts[t].row); }
         }
         return 0;
     }
@@ -10438,51 +10442,81 @@ static int gcap_update(Player *m)
         lv[1] = se_level(SE_OJ_LV_MAGIC_PNT_G_POINT, &tp.x, lv[1]);
     }
     if (gcap.phase == 1) { /* the ribbon on its way: Mario still free */
-        if (!a && gcap.t > 30) { gcap.phase = 0; return 0; }
+        float range = in->gcap > 1 ? 3400.0f : r->arg[1] > 0 ? (float)r->arg[1] : 2500.0f; /* getPointableRange */
+        if ((!a && gcap.t > 30) || vlen(vsub(tp, vadd(m->pos, vmul(m->up, BODY_RADIUS)))) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
         if (gcap.t >= 30 && in->gcap == 4) { gcap.phase = 0; dome_bind(); return 0; } /* AstroDomeBlueStar: its own bind */
         if (gcap.t >= 30) { gcap.phase = 2; gcap.t = 0; gcap.vel = v3(0, 0, 0); m->hip = 0; } /* requestBind: zeroVelocity */
         return 0;
     }
-    if (trig && gcap.phase == 3) { /* tryRecapture */
-        int t = gcap_pick();
-        if (t >= 0) {
-            if (t != gcap.target) se_start(SE_OJ_MAGIC_PNT_G_ON, &insts[t].m[12]); /* decidedTarget: exeActive first step */
-            gcap.target = t; gcap.phase = 2; gcap.t = 0; return 1;
+    V3 c = vadd(m->pos, vmul(m->up, BODY_RADIUS));
+    int step = gcap.t - 1; /* the nerve's step (0 its first frame) */
+    if (gcap.phase == 5) { /* exeBreak */
+        if (step == 0) se_start(SE_OJ_GCAPTURE_RELEASE, &c.x);
+        gcap.vel = vmul(gcap.vel, 0.99f);
+        if (step > 5) { gcap_release(m); return 0; }
+    } else {
+        const char *brk = pad_pressed(PAD_SQUARE) ? "spin2nd" : pad_pressed(PAD_R1) ? "gcapturebreak" : NULL; /* tryBreak: isPadSwing, Z */
+        int recap = -1;
+        if (trig) { recap = gcap_pick(); if (recap < 0 && gcap_req >= 0) { Inst *q = row_inst(gcap_req); if (q && q->gcap == 1) recap = (int)(q - insts); } }
+        if (gcap.phase == 2) { /* exeTraction */
+            if (step == 0 && mario_anim) mario_play("spacestruggle", 1.0f, 1);
+            V3 to = vsub(tp, c);
+            float dist = vlen(to), damp = dist < 500.0f ? 0.99f * dist / 500.0f + 0.75f * (1.0f - dist / 500.0f) : 0.99f;
+            if (gcap.k < 1.0f) { gcap.k += 0.033333335f; if (gcap.k > 1.0f) gcap.k = 1.0f; }
+            if (dist > 1e-6f) gcap.vel = vadd(gcap.vel, vmul(to, 0.7f * gcap.power / dist));
+            gcap.vel = vmul(gcap.vel, damp);
+            gcap.power = fminf(gcap.power + 0.97f, 1.0f); /* upTractPower */
+            if (!a && step > 30) { gcap.phase = 3; gcap.t = 0; } /* tryEndTraction */
+        } else if (gcap.phase == 3) { /* exeHold */
+            static u32 hold_lv;
+            if (step == 0 && mario_anim) mario_play("spacewait", 1.0f, 1);
+            hold_lv = se_level(SE_OJ_LV_GCAPTURE_CAPTURE, &c.x, hold_lv);
+            gcap.power = fmaxf(gcap.power - 0.12f, 0.0f); /* downTractPower */
+            gcap.vel = vmul(gcap.vel, 0.99f);
+        } else { /* exeRecapture */
+            if (step == 0) gcap.k = 1.0f;
+            gcap.power = fmaxf(gcap.power - 0.12f, 0.0f);
+            gcap.vel = vmul(gcap.vel, 0.99f);
+        }
+        if (gcap.phase != 3 || gcap.t) { /* (the hold's switch above starts its nerve next frame) */
+            if (recap >= 0) { /* tryRecapture: decideTractTarget */
+                if (recap != gcap.target) se_start(SE_OJ_MAGIC_PNT_G_ON, &insts[recap].m[12]);
+                gcap.target = recap; gcap.phase = 4; gcap.t = 0;
+            } else if (gcap.phase == 4 && step > 15) { gcap.phase = 2; gcap.t = 0; } /* tryRetraction */
+            else if (brk || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, c)) <= r->arg[0])) { /* tryBreak (releaseDistance) */
+                if (brk && mario_anim) mario_play(brk, 1.0f, 0);
+                gcap.phase = 5; gcap.t = 0;
+            }
         }
     }
-    if (pad_pressed(PAD_R1) || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, m->pos)) <= r->arg[0])) { gcap_release(m); return 0; }
-    V3 c = vadd(m->pos, vmul(m->up, BODY_RADIUS));
-    if (gcap.phase == 2) {
-        V3 to = vsub(tp, c);
-        float dist = vlen(to), damp = dist < 500.0f ? 0.99f * dist / 500.0f + 0.75f * (1.0f - dist / 500.0f) : 0.99f;
-        gcap.power = gcap.power + 1.0f / 30.0f > 1.0f ? 1.0f : gcap.power + 1.0f / 30.0f;
-        gcap.vel = vmul(vadd(gcap.vel, vmul(vnorm(to), 0.7f * gcap.power)), damp);
-        if (!a && gcap.t > 30) { gcap.phase = 3; gcap.t = 0; }
-    } else
-        gcap.vel = vmul(gcap.vel, 0.99f);
     V3 moved = vadd(c, gcap.vel), pushed = moved;
     V3 wn = v3(0, 0, 0);
-    int wall = 0, ground = collide_n(&pushed, m->up, BODY_RADIUS, NULL, &wn, &wall), nobreak = 0;
+    int wall = 0, ground = collide_n(&pushed, m->up, 75.0f * (1.0f - gcap.k) + 130.0f * gcap.k, NULL, &wn, &wall), nobreak = 0, reflect = 0;
     gcap_touch = -1;
     if (ground || wall) { /* reboundVelocityFromCollision 0.5: the pushed-out part reflected */
         V3 n = vnorm(vsub(pushed, moved));
         int gi = ground ? ground_inst : -1, wi = wall ? wall_inst : -1;
         if (vlen(n) > 0.5f && vdot(gcap.vel, n) < 0) gcap.vel = vsub(gcap.vel, vmul(n, 1.5f * vdot(gcap.vel, n)));
-        /* tryAddVelocityReflectJumpCollision: the binded sensor's host answers ACTMES_IS_REFLECTION_G_CAPTURE
+        /* tryAddVelocityReflectJumpCollision (traction, hold): the binded sensor's host answers ACTMES_IS_REFLECTION_G_CAPTURE
          * (AnmModelBindMove: its Move starts, isOnStartAnmTrigger): 25 along the collision's normal, 25 at most */
-        if (gi >= 0 && insts[gi].anmmodel == 4) gcap_touch = gi;
-        else if (wi >= 0 && insts[wi].anmmodel == 4) gcap_touch = wi;
+        if (gcap.phase == 2 || gcap.phase == 3) {
+            if (gi >= 0 && insts[gi].anmmodel == 4) gcap_touch = gi;
+            else if (wi >= 0 && insts[wi].anmmodel == 4) gcap_touch = wi;
+        }
         if (gcap_touch >= 0 && vlen(n) > 0.5f) {
+            reflect = 1;
             gcap.vel = vadd(gcap.vel, vmul(n, 25.0f));
             float l = vlen(gcap.vel);
             if (l > 25.0f) gcap.vel = vmul(gcap.vel, 25.0f / l);
         }
         nobreak = gcap_nobreak(gi) || gcap_nobreak(wi); /* tryRelease: sendMsgToBindedSensor(ACTMES_IS_NO_BREAK_G_CAPTURE) */
-        if (gcap.phase == 3 && gcap_touch < 0 && !nobreak) { m->pos = vsub(pushed, vmul(m->up, BODY_RADIUS)); gcap_release(m); return 0; }
     }
     m->pos = vsub(pushed, vmul(m->up, BODY_RADIUS));
     m->hvel = v3(0, 0, 0); m->vup = 0; m->grounded = 0;
-    if (gcap.phase == 3 && gcap.t > 180 && gcap_touch < 0 && !nobreak) { gcap_release(m); return 0; }
+    if (gcap.phase == 3 && gcap.t && !reflect && (gcap.t - 1 > 180 || ground || wall) && !nobreak) { /* tryRelease */
+        if (mario_anim) mario_play("fall", 1.0f, 1);
+        gcap.phase = 5; gcap.t = 0;
+    }
     return 1;
 }
 
