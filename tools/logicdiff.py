@@ -20,9 +20,9 @@ STATUS = {0: "None", 1: "Wall", 2: "Damage", 3: "Faint", 4: "Blown", 5: "Hang", 
           0x15: "SideStep", 0x17: "Rabbit", 0x18: "Foo", 0x1F: "Skate", 0x21: "Teresa"}
 
 
-def parse(path):
+def parse(path, enc):
     out = {}
-    for line in open(path, encoding="shift_jis", errors="replace"):  # native xanime names are SJIS
+    for line in open(path, encoding=enc, errors="replace"):
         t = line.split()
         if len(t) < 20 or t[0] != "m":
             continue
@@ -57,7 +57,9 @@ def fields(n, p):
     for k in ("ground", "jumping", "wall", "walling"):
         r[k] = (n[k] != p[k], f"{n[k]} vs {p[k]}")
     r["status"] = (n["status"] != p["status"], f"{STATUS.get(n['status'], n['status'])} vs {STATUS.get(p['status'], p['status'])}")
-    r["anim"] = (n["anim"].lower() != p["anim"].lower(), f"{n['anim']} vs {p['anim']}")
+    # the same animation: the Xanime name (a blend group: its name, 基本) or the BCK (a group's BCK says nothing)
+    same = n["xanime"] == p["xanime"] or (n["anim"].lower() == p["anim"].lower() and p["xanime"] == p["anim"])
+    r["anim"] = (not same, f"{n['xanime']}/{n['anim']} vs {p['xanime']}/{p['anim']}")
     return r
 
 
@@ -143,7 +145,7 @@ def _selftest():
     r = report(nat, ps2)
     assert "FIRST DIVERGENCE: g 40, field pos" in r, r
     assert "native: 2.00" in r and "port: 1.00" in r, r
-    assert "Wait vs Run: 40" in r, r
+    assert "Wait/Wait vs Run/Run: 40" in r, r
     shifted = {g + 7: v for g, v in nat.items()}
     assert best_offset(nat, shifted) == 7
     print("ok")
@@ -155,7 +157,7 @@ if __name__ == "__main__":
     if not a or a[0] == "--selftest":
         _selftest()
         sys.exit(0)
-    nat, ps2 = parse(a[0]), parse(a[1])
+    nat, ps2 = parse(a[0], "shift_jis"), parse(a[1], "utf-8")  # the original's names are SJIS
     opt = {k: int(a[a.index(k) + 1]) for k in ("--offset", "--from", "--to") if k in a}
     off = best_offset(nat, ps2) if "--auto" in a else opt.get("--offset", 0)
     print(report(nat, ps2, off, opt.get("--from", 0), opt.get("--to")))
