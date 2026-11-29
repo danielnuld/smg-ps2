@@ -11,6 +11,57 @@ Four agents in worktrees D:/smg-ps2-wt/{perf,release,goodegg,gaps} (branches age
 build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode>.elf, take PCSX2 in turns through
 `mkdir D:/smg-ps2-wt/pcsx2.lock`; only the release agent writes out/packs). From Git Bash call WSL as
 `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/d/...` (else the /mnt path is rewritten: E_INVALIDARG). Merged:
+- Mario against the original with the #830 reference (#832, fix/832-mario-reference, 2026-11-29; run in PCSX2 and
+  smg-native, EggStarGalaxy/1 egg-walk replay; fix/bee-pullstar-anim merged first). Fixed, each rerun:
+  (1) ScenarioStarter's end carries the path's last step into the power jump (endRush mode 3; the zeroed step and
+  100-up restart were from a Dolphin reading). The binder offset _2C4 as updateGravityVec has it: on the ground 70 x
+  mHeadVec blended to the ground's normal _368 by the bind ratio _984 (updateBindRatio: last frame's asked move against
+  his place's change), or by half of it to _380 when last frame's checkAllWall set mDrawStates._F (the strikes' spread
+  of slopes 5-60 degrees, or a walkable face ahead); endRush's -gravity x 70 kept for its frame. mHeadVec is the
+  flight pose's up at a rush's end, eased back by Mario.cpp's rates. Result: _2C4 / _380 / mHeadVec within 0.1 /
+  0.0001 / 0.003 of the original's at g 1-3, the original's wall push at g 2 (1.28 vs 1.19), Mario 1.0 off from g 2
+  to g 200 (was 3.0), the first landing on g 125 as the original's (was 126). Left at g 0: the original's (1.42, 0.53)
+  move (the binder's answer to the carried step, not matched).
+  (2) The g 89 `run` was the log: animations are compared by their Xanime name (基本 on both from g 89).
+  (3) A jump clip of play mode 0 that runs out in the air stays current at frame 0 to the landing, its default 落下
+  not taken (the original's ジャンプ from g 114; the port played fall): animations match to g 261.
+  (5) tryJump's front part square to mHeadVec: the walk jump 21.83 up (original 21.69, 22.0 before); the head eases
+  a little fast late (1.3 vs 1.5 degrees at g 200): Mario.cpp's _60D branch and fix margin as decompiled froze it at
+  7.8 degrees (the native head moves 0.006 degrees a frame, under the margin): not kept, the cause not found.
+  (6) g ~245: the port, 20-30 behind from a 1.5-degree difference of the walk's direction (z speed -1.45 vs -1.09 at
+  g 200), meets the planet's edge the original passes; open. (7) Random draws (MLOG_RND, callers by symbol): the
+  original 14 in 480 frames (g 91 one, g 127 / 197 / 202 three, g 391-400 one a frame), the port 2-5 (ws_wander's
+  three at g 116, game_update's one at g 125 / 245); open.
+  Second pass (same day, run): (6) the turn after a stick change came a frame late: setFrontVecKeepUp keeps mFrontVec
+  square to mHeadVec, not the gravity (the cross of the front's and the stick's shadows then has the original's sign and
+  mWeakTurnTime starts at once); the 20-degree slope from g 176: checkForceGrounding ported (the move along the gravity
+  given back up to last frame's shadow); at the edge (g 241) the air's jump vector stays a world vector for any gravity
+  turn (under 2.6 degrees a frame it rotated with it). (2b) MR::diffAngleAbs is acosEx (JMAAcosRadian's 1024 table,
+  gAcosTable's 256 rows over 0.98): any dot under 1 reads 0.0125 or more, so mHeadAngleFixMargin (0.01) holds only once
+  the step's dot rounds to 1: the head stops at 2.9 degrees on the port, 2.27 on smg-native (its build is IEEE-exact
+  through ee-exact/cc, the port's EE floats round otherwise: not matched). updateBindRatio: isNearZero is 0.001 a
+  component, the rush's end folds smg-native's two frames (+0.1, -0.01): _984 0.29 at g 0 on both. vecBlendSphere's slerp
+  by JMASinRadian's table. Egg walk: drift 0.6 to g 117, 1.7 at g 216, 4.6 at g 239 (were 1.0 / 22.7 / 27.1); ground,
+  jumping, animations match to g 255; at g 256 the port (4 / 7 behind in x / z, from the head's 0.6 degrees and the
+  0.4-degree slower turn of g 172-200) still lands on the edge. (7) smg-native's callers: SMG_ORACLE_MARIO prints
+  "rc n ra,.." (MR::getRandom* / getRandomDegree / getRandomVector / setBckFrameAtRandom wrapped at the link, ref-wt
+  5d0fea496; SMG_ORACLE_MARIO_PRE=1 logs the frames before g 0 as p lines): MarioActor::updateBlink (g 91, a blink g
+  391-400), TerritoryMover::decideNextTargetPos (g 127), StarPiece::launch (g 197 / 202). The port: the blink's waits
+  now from the game's stream (g 89, a blink g 322-331); RandomEffectObj (four ShootingStarAreas 50000 off) not run while
+  clipped (sphere 1500, far level 3): its draws at g 125 / 245 / 316 / 321 are gone. Left: the Kuribo's wander decides
+  at g 116 (smg-native 127; not its frustum clipping: tried), no StarPiece::launch at g 197 / 202 (their source not
+  found), ShootingStar bursts at g 452 (none in smg-native's 480). D: tools/logicref/egg-slope.json (jumps down and up
+  the 20-degree slope): ground / jumping identical, one animation frame off, max drift 2.6 in 330 frames. A-C not run.
+  Hooks: SMG_ORACLE_PUT="g:x,y,z:mode;..." (smg-native struct-ref) and XF -DMLOG_PUT_G / _POS / _MODE, -DMLOG_PUT2_G /
+  _POS (the port); MLOG_FIND prints Fur faces, GCaptureTargets, morph items, BeeWallClimbPlanetA rows. setPlayerMode(4)
+  from the hook ends the original in TLB misses (Good Egg and HoneyBeeEx): Bee is given by putting Mario on the
+  stage's bee mushroom. Places: HoneyBeeExGalaxy/1 (WallClimbEXAZone) bee mushroom (-15750, 12400, -1050), Fur faces
+  of BeeWallClimbPartsA e.g. (-16729.8, 48483.3, -16923.8) n (-0.707, 0, -0.707); StarDustGalaxy/1 first
+  GCaptureTarget (-1603, -20936, -19707). Fur is in BeeWallClimbPlanetA-C / PartsA, HoneyQueen(Planet),
+  ForestBossPlanet; none in HoneyBeeKingdomGalaxy/1's loaded zones. Scenario A not reached: put on the mushroom's row (50 up)
+  neither side turns Bee (pm 0: it sits in its box), and there the grounds differ (the original slides 174, the port
+  stays); put by a Fur face as normal Mario both fall within 6.2 of each other for 60 frames, then part at the parts'
+  wall (the original touches it from g 103). B-D not run.
 - The original's random stream and a frame-by-frame Mario reference against smg-native (#830,
   feat/830-logic-reference, 2026-11-29; run in PCSX2). RNG: game.c `mr_random*` is GameSystemObjHolder's
   JMath::TRandom_fast_ (seed x 0x19660d + 0x3c6ef35f, MR::getRandom = bits 9+ as a float in [0, 1)), seeded at every
@@ -39,6 +90,19 @@ build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode
   port meets ground / a wall the original passes (x speed 5.2 vs 9.9) and lands at g ~258 where the original falls
   on: 450-1150 apart for the rest. Bee Mario on HoneyBeeKingdom's honeycomb wall: not reached by a warp + input
   from the landing (the bee mushroom first); needs a put / player-mode hook on both sides (next).
+- Bee wall walk, Pull Stars, jump clips against Petari (fix/bee-pullstar-anim, 2026-11-29; **not run in PCSX2**: build
+  and host tests only). From the user's console report (Bee Mario's climb, Pull Stars "not fully", the clips).
+  Bee (MarioActorGravity.cpp, Mario.cpp:1622): updateBeeStickMode read the ground he stood on and a 160 probe for
+  mVerticalSpeed, so a jump on a Fur wall dropped him after 5 frames; now _45C (the shadow's face) and m_vspeed. A
+  jump into a Fur face sticks (entryWallWalkMode: it was left out). Wall / floor / ceiling sticks by checkWallCode,
+  getWallPos, mGroundPolygon, isCeiling + _4C8's code (collide_ceil_attr). On the wall: speed index <= 4, the creep
+  tracks with sFootStepBeeWallWalk. Pull Star (GCapture.cpp): up / downTractPower (+0.97 / -0.12), the binder 75 ->
+  130, Recapture (15) and Break (6, SE_OJ_GCAPTURE_RELEASE) nerves, the swing breaks, the capture cancelled out of
+  range, Mario's SpaceStruggle / SpaceWait / GCaptureBreak / Spin2nd / Fall, SE_OJ_LV_GCAPTURE_CAPTURE. tryJump
+  (MarioJump.cpp:138-420): Bee and Boo only the first jump; no squat / back / turn jump as Bee or on code 0x20; the
+  slip-face jump (腹ばいジャンプ, _430 3) and the slide jump (尻滑りジャンプ, carrying _16C); Rainbow Mario's
+  ダッシュジャンプ (_42A); decideWalkSpeed's caps (underwater 6, code 32 3). Left: the GCapture pose spin / gap fill,
+  _428 of the slide jump, スカイラブジャンプ (2P), the clips listed in the PR. To run: the replays in the PR.
 - Mario sinking into a point of BlueStarZone's star planet (#828, fix/star-tip, 2026-11-20; run in PCSX2). The
   console (ISO of main c790638), the end of EggStarGalaxy/2: walking on a point of the star he "glitched": its log has
   him grounded on the point's round wall (280 from its axis), "gravity turned 90 (grounded 1)", "89 (grounded 0)",
