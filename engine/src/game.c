@@ -2744,10 +2744,26 @@ static int m_334, m_flip1A; /* its _334 (frames the gravity is held), Mario _10.
 static V3 m_30C;           /* its _30C: the head at the turn */
 static V3 m_headv;         /* mHeadVec as the gravity turns it (Mario.cpp:662-768: eased to -gravity, not there at once) */
 static V3 carry_d;         /* (below: the carried move, _184) */
+static float m_984; /* MarioActor _984: the bind ratio (updateBindRatio) */
+static int blend_sphere(V3 a, V3 b, V3 *o, float t);
+static int near0(V3 v);
 static void m_upd_2C4(const Player *m)
 {
     V3 old = m_2C4;
-    if (m->grounded) m_2C4 = vmul(m->up, m->squat ? 50.0f : 70.0f);
+    /* MarioActor::updateBindRatio: up 0.1 a frame while most of the asked move (_978, mVelocity) was held back
+     * (mLastMove), down 0.01 else */
+    V3 held = vsub(m->vel, m->last_move);
+    if (m->launch < 0 && !near0(held)) m_984 += vlen(m->vel) / vlen(held) < 2.0f ? 0.1f : -0.01f;
+    else if (!near0(m->vel)) m_984 -= 0.01f;
+    m_984 = fminf(fmaxf(m_984, 0.0f), 1.0f);
+    /* updateGravityVec: on the ground x 70 along mHeadVec blended to the ground's normal (_368) by _984: Mario's head,
+     * not the gravity (after a flight it leans with his pose: the binder ahead of his feet, smg-native g 1 _2C4 (33, 50,
+     * 36)). ponytail: mDrawStates._F's blend to _380 (the strike's wall normal) not kept */
+    if (m->grounded) {
+        V3 up;
+        if (!blend_sphere(m_headv, m->ground_n, &up, m_984)) up = m_headv;
+        m_2C4 = vmul(vlen(up) > 1e-3f ? vnorm(up) : m->up, m->squat ? 50.0f : 70.0f);
+    }
     else m_2C4 = vadd(vmul(m_2C4, 0.9f), vmul(m->up, 7.0f));
     if (m_3AA) { /* the new offset eased in from the old one over 15 frames */
         m_3AA--;
@@ -61487,11 +61503,11 @@ void game_update(void)
         const char *xan = m_jp ? m_jp : clip; /* the XanimePlayer animation: a group by its name (基本), else the one played */
         for (unsigned i = 0; mario_anim && mario_anim->ntrack > 1 && i < sizeof mario_anim_groups / sizeof mario_anim_groups[0]; i++)
             if (m_group_on(mario_anim_groups[i].jp)) xan = mario_anim_groups[i].jp;
-        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f %08x\n",
+        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f %08x\n",
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
                (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
-               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, mr_seed);
+               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, mr_seed);
     }
 #endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */
