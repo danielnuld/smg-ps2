@@ -17527,6 +17527,7 @@ static void m_update_walk_speed(Player *m) /* updateWalkSpeed */
     m->walk = m->walk * in + t * (1.0f - in);
 }
 
+static int m_wade_under(void);
 static float m_w[4]; /* (MarioAnimator's weights: below) */
 static void m_decide_walk_speed(Player *m) /* decideWalkSpeed: the stick picks mTargetWalkSpeedIndex */
 {
@@ -17536,7 +17537,9 @@ static void m_decide_walk_speed(Player *m) /* decideWalkSpeed: the stick picks m
     if (m->tsi <= i || dec) m->tsi = i;
     int n = kari_cling > 5 ? 5 : kari_cling;
     if (n && m->tsi > 5 - n) m->tsi = 5 - n;
+    if (m_wade_under() && m->tsi > 6) m->tsi = 6;     /* mDrawStates.mIsUnderwater */
     if (m->bee_wall && m->tsi > 4) m->tsi = 4;         /* mBeeWallWalk */
+    if (m->floor == 32 && m->tsi > 3) m->tsi = 3;      /* _960 32 */
 }
 
 /* doBrakingAnimation / updateBrakeAnimation: 歩行制動ブレーキ (RunEnd) after a run let go; its end stops the walk */
@@ -17608,6 +17611,7 @@ static void m_stop_wait(void) /* stopWaitAnimation */
  * cleared with mDrawStates each frame (swim_update: updateAndClearStrideParameter) */
 static struct { int under, deep, over; float ripple_h; V3 n; } m_wade;
 static int m_wading(void) { return m_wade.under || m_wade.deep; }
+static int m_wade_under(void) { return m_wade.under; }
 static float frand(float a, float b);
 static void mario_named_fx(const char *name, void *key);
 static float m_prev_frame; /* mPrevAnimFrame */
@@ -18382,9 +18386,10 @@ static void m_try_jump(Player *m);
 static float m_vspeed(const Player *m);
 static int m_check_wall_code(int code, int front_back);
 static V3 m_wall_norm(const Player *m), m_wall_pos(const Player *m);
-static int m_shadow_wall_code(int code), m_ground_wall_code(int code), m_ceil_fur(void), m_front_wall_on(void), m_shadow_on(void);
+static int m_shadow_floor(void), m_shadow_wall_code(int code), m_ground_wall_code(int code), m_ceil_fur(void), m_front_wall_on(void), m_shadow_on(void);
 static V3 m_shadow_norm(void);
 static float m_dist_to_ceil(Player *m);
+static int slip_polygon(const Player *m, int code, V3 n);
 static int bee_entry_wall_walk(Player *m, V3 pos, V3 n)
 {
     if (m->bee_wall || m->s9F2) return 0;
@@ -18603,20 +18608,47 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     else m->jump_kind = m->jump_kind + 1;
     if (m->jump_kind > 2) m->jump_kind = 0;
     if (m->jump_kind == 2 && m->walk < MC.mJumpConnectSpeed) m->jump_kind = 0;
-    if (m->turn_brake || (m->turn_ready && m_stick_front_back(m) == 2)) {
+    if (player_mode == PM_BEE || player_mode == PM_TERESA) m->jump_kind = 0; /* getPlayerMode 4 / 6: the first jump only */
+    int dash = player_mode == PM_INVINCIBLE && m->walk > 1.0f; /* _42A: the second jump's height, the third's clip */
+    if (dash) m->jump_kind = 1;
+    if (!near0(vadd(m_v190, m_v19C)) && m->sink) { m->jump_kind = 0; m->turn_brake = 0; m->turn_ready = 0; } /* stickTotal, mSinkTimer */
+    if (m->floor != 0x20 && player_mode != PM_BEE && (m->turn_brake || (m->turn_ready && m_stick_front_back(m) == 2))) {
         if (MC.mTurnSlipTime - m->turn_slip >= MC.mTurnJumpInhibitTime) { m_try_turn_jump(m); return; }
         m->turn_slip = 0; m->turn_brake = 0;
     }
     m->slip_front = !m->wall; /* checkWallRiseAndSlipFront */
     if (m->wall) m->walk = 0;
     int mud = 0; /* isMudFloorJump: off a Sink floor (17) the 埋まり脱出ジャンプ, _430 3 at half his walk speed */
-    if (player_mode != PM_TERESA && !m_flip1A && m_floor_severe(m, 17)) { mud = 1; m->jump_kind = 3; m->walk *= 0.5f; }
-    if (m->jump_kind != 3) {
+    /* sliding (_23 with _8F8) the 尻滑りジャンプ carrying his last move; on a slip face (mDrawStates._C, _45C) facing up it,
+     * the stick up it, moving across it or squatting: facing down with the stick up the first jump, else half his
+     * speed and (not Bee) the 腹ばいジャンプ (_430 3, _402 0) */
+    int stick_anim = !near0(m->s8F8) && m->s23;
+    if (angle_d(m, tri_n(&m_gtri)) < 15.0f) { m->s23 = 0; m->s8F8 = v3(0, 0, 0); }
+    if (player_mode != PM_TERESA && !m_flip1A) {
+        if (m->slip_poly && m_shadow_on() && slip_polygon(m, m_shadow_floor(), m_shadow_norm())) {
+            int front = vdot(m->face, m->ground_n) < 0.0f, pad = vdot(m_pad, m->ground_n) <= 0.0f;
+            int across = ang_abs_h(m->prev_vel, m->ground_n, m->up) > 1.5707964f;
+            if (front || pad || across || m->squat) {
+                if (front && !pad) { m->spin_lock = 1; m->jump_kind = 0; }
+                else {
+                    m->walk *= 0.5f;
+                    if (player_mode != PM_BEE) { m->air_spin = 0; m->jump_kind = 3; m->spin_lock = 1; }
+                    stick_anim = 0;
+                }
+            }
+        } else m->s23 = 0;
+        if (m_floor_severe(m, 17)) { mud = 1; m->jump_kind = 3; m->walk *= 0.5f; }
+    }
+    if (m->floor != 0x20 && player_mode != PM_BEE && m->jump_kind != 3 && !m->s23) {
         if (squat && m->walk > 0.3f) { m_try_squat_jump(m); return; }
         if (m->squat) { m_try_back_jump(m); return; }
     }
     if (m_flip1A) m->jump_kind = 0; /* _10._1A: _430 0 */
-    m_set_jv(m, vadd(vmul(m->face, m->walk * MC.mJumpFrontSpeed), vmul(m->up, MC.mJumpHeight[m->jump_kind])));
+    {
+        V3 f = vmul(m->face, m->walk * MC.mJumpFrontSpeed);
+        if (stick_anim) f = vtangent(vadd(f, m->prev_vel), m->up); /* += _16C, cutGravityElementFromJumpVec */
+        m_set_jv(m, vadd(f, vmul(m->up, MC.mJumpHeight[m->jump_kind])));
+    }
     { /* stickTotal (_190 + _19C): off his velocity, its part across gravity into the jump (half against it) */
         V3 st = vadd(m_v190, m_v19C);
         if (!near0(st)) {
@@ -18631,8 +18663,13 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     m_proc_jump(m, 1);
     m->jumping = 1;
     static const char *clips[4] = {"jump", "jump2", "jumproll", "walkburyjumphi"};
-    if (m->jump_kind == 3) { if (mud) m_anim("埋まり脱出ジャンプ"); } /* (changeAnimation(.., 落下); no sound) */
+    if (dash) m->jump_kind = 2;
+    if (m->jump_kind == 3) { /* (changeAnimation(.., 落下)) */
+        if (mud) m_anim("埋まり脱出ジャンプ");
+        else { m_anim("腹ばいジャンプ"); mario_sound("声小ジャンプ"); mario_sound("ジャンプ踏切"); }
+    } else if (m->jump_kind == 2 && dash) m_anim("ダッシュジャンプ");
     else mario_play(clips[m->jump_kind], 1.0f, 0);
+    if (m->jump_kind == 0 && stick_anim) m_anim("尻滑りジャンプ"); /* (_428 30 not kept) */
     if (m->jump_kind == 3) ;
     else if (m->jump_kind == 0) {
         mario_sound(m->bee_wall ? "ハチ壁ジャンプ" : "小ジャンプ");
@@ -18648,6 +18685,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
         mario_sound("声高飛び込み"); mario_sound("ジャンプ踏切");
         m_set_jv(m, vadd(m_jv(m), vmul(m->face, 5.0f))); /* (mStickPos.z < 0.1) */
     }
+    if (dash) m->jump_kind = 1;
     m->connect = 1;
 #ifdef BENCH
     printf("jump %s\n", clips[m->jump_kind]);
@@ -20759,6 +20797,7 @@ static int m_front_wall_on(void) { return mw.w8; }  /* mMovementStates._8 */
 static int m_shadow_on(void) { return mw.s2; }      /* _45C->isValid() */
 static int m_shadow_wall_code(int code) { return mw.s2 && m_wall_code_is(&mw.shadow, code); } /* getWallCodeString(_45C) == */
 static int m_ground_wall_code(int code) { return m_wall_code_is(&m_gtri, code); }            /* (mGroundPolygon) */
+static int m_shadow_floor(void) { return tri_attr(&mw.shadow) & 0x3F; }
 static int m_ceil_fur(void) { return mw.ceil && collide_ceil_attr >= 0 && KCL_WALL(collide_ceil_attr) == WALL_FUR; } /* isCeiling, _4C8 */
 static int m_check_wall_code(int code, int front_back) /* checkWallCode */
 {
