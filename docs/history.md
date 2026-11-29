@@ -32,6 +32,26 @@ build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode
   g 200), meets the planet's edge the original passes; open. (7) Random draws (MLOG_RND, callers by symbol): the
   original 14 in 480 frames (g 91 one, g 127 / 197 / 202 three, g 391-400 one a frame), the port 2-5 (ws_wander's
   three at g 116, game_update's one at g 125 / 245); open.
+  Second pass (same day, run): (6) the turn after a stick change came a frame late: setFrontVecKeepUp keeps mFrontVec
+  square to mHeadVec, not the gravity (the cross of the front's and the stick's shadows then has the original's sign and
+  mWeakTurnTime starts at once); the 20-degree slope from g 176: checkForceGrounding ported (the move along the gravity
+  given back up to last frame's shadow); at the edge (g 241) the air's jump vector stays a world vector for any gravity
+  turn (under 2.6 degrees a frame it rotated with it). (2b) MR::diffAngleAbs is acosEx (JMAAcosRadian's 1024 table,
+  gAcosTable's 256 rows over 0.98): any dot under 1 reads 0.0125 or more, so mHeadAngleFixMargin (0.01) holds only once
+  the step's dot rounds to 1: the head stops at 2.9 degrees on the port, 2.27 on smg-native (its build is IEEE-exact
+  through ee-exact/cc, the port's EE floats round otherwise: not matched). updateBindRatio: isNearZero is 0.001 a
+  component, the rush's end folds smg-native's two frames (+0.1, -0.01): _984 0.29 at g 0 on both. vecBlendSphere's slerp
+  by JMASinRadian's table. Egg walk: drift 0.6 to g 117, 1.7 at g 216, 4.6 at g 239 (were 1.0 / 22.7 / 27.1); ground,
+  jumping, animations match to g 255; at g 256 the port (4 / 7 behind in x / z, from the head's 0.6 degrees and the
+  0.4-degree slower turn of g 172-200) still lands on the edge. (7) smg-native's callers: SMG_ORACLE_MARIO prints
+  "rc n ra,.." (MR::getRandom* / getRandomDegree / getRandomVector / setBckFrameAtRandom wrapped at the link, ref-wt
+  5d0fea496; SMG_ORACLE_MARIO_PRE=1 logs the frames before g 0 as p lines): MarioActor::updateBlink (g 91, a blink g
+  391-400), TerritoryMover::decideNextTargetPos (g 127), StarPiece::launch (g 197 / 202). The port: the blink's waits
+  now from the game's stream (g 89, a blink g 322-331); RandomEffectObj (four ShootingStarAreas 50000 off) not run while
+  clipped (sphere 1500, far level 3): its draws at g 125 / 245 / 316 / 321 are gone. Left: the Kuribo's wander decides
+  at g 116 (smg-native 127; not its frustum clipping: tried), no StarPiece::launch at g 197 / 202 (their source not
+  found), ShootingStar bursts at g 452 (none in smg-native's 480). D: tools/logicref/egg-slope.json (jumps down and up
+  the 20-degree slope): ground / jumping identical, one animation frame off, max drift 2.6 in 330 frames. A-C not run.
   Hooks: SMG_ORACLE_PUT="g:x,y,z:mode;..." (smg-native struct-ref) and XF -DMLOG_PUT_G / _POS / _MODE, -DMLOG_PUT2_G /
   _POS (the port); MLOG_FIND prints Fur faces, GCaptureTargets, morph items, BeeWallClimbPlanetA rows. setPlayerMode(4)
   from the hook ends the original in TLB misses (Good Egg and HoneyBeeEx): Bee is given by putting Mario on the
