@@ -61541,12 +61541,14 @@ void game_update(void)
     }
 #ifdef MLOG /* the frame-by-frame line against smg-native's SMG_ORACLE_MARIO (tools/logicdiff.py; same fields, same order) */
 #ifdef MLOG_FIND /* places for put runs: Fur faces (KCL wall code 7) of the loaded zones and the placed GCaptureTargets */
-    if (replay_g == 0) {
-        int nf = 0;
+    if (replay_g % 200 == 0) { /* (every 200 frames: the zones streamed in since) */
+        int nf = 0, hist[16] = {0}, nk = 0;
         for (int i = 0; i < ninsts && nf < 40; i++) {
             const unsigned char *k = insts[i].kcl;
             if (!k) continue;
+            nk++;
             unsigned po = ((const unsigned *)k)[2], oc = ((const unsigned *)k)[3];
+            for (int p = 1; p < (int)((oc - po) / 16); p++) hist[KCL_WALL(kcl_attribute(k, p))]++;
             for (int p = 1; p < (int)((oc - po) / 16) && nf < 40; p++) {
                 if (KCL_WALL(kcl_attribute(k, p)) != WALL_FUR) continue;
                 float a[3], b[3], c[3];
@@ -61561,6 +61563,23 @@ void game_update(void)
                 nf++;
             }
         }
+        for (int q = 0; q < 2; q++) { /* the morph items (Bee / Boo mushroom) */
+            int mt = scene_type(sc, q ? "MorphItemNeoTeresa" : "MorphItemNeoBee");
+            for (u32 i = 0; mt >= 0 && i < sc->nobjs; i++)
+                if (sc->objs[i].type == mt) { V3 p = row_pos(&sc->objs[i]); printf("mlog find: morph%d %u %.1f %.1f %.1f\n", q, i, p.x, p.y, p.z); }
+        }
+        { /* the Bee wall climb planets (Fur faces in their KCL): their rows, and Mario sent over the first (its zone in) */
+            int bt = scene_type(sc, "BeeWallClimbPlanetA");
+            for (u32 i = 0; bt >= 0 && i < sc->nobjs; i++)
+                if (sc->objs[i].type == bt) {
+                    V3 p = row_pos(&sc->objs[i]);
+                    printf("mlog find: beewall %u %.1f %.1f %.1f\n", i, p.x, p.y, p.z);
+                    if (replay_g == 0 && !nf) { mario->pos = vadd(p, v3(0, 1500.0f, 0)); mario->hvel = v3(0, 0, 0); mario->vup = 0; }
+                    break;
+                }
+        }
+        printf("mlog find: g %d kcls %d wall codes %d %d %d %d %d %d %d %d %d\n", replay_g, nk, hist[0], hist[1], hist[2], hist[3],
+               hist[4], hist[5], hist[6], hist[7], hist[8]);
         int t = scene_type(sc, "GCaptureTarget");
         for (u32 i = 0; t >= 0 && i < sc->nobjs; i++)
             if (sc->objs[i].type == t) { V3 p = row_pos(&sc->objs[i]); printf("mlog find: gcapture %u %.1f %.1f %.1f\n", i, p.x, p.y, p.z); }
@@ -61579,6 +61598,13 @@ void game_update(void)
         printf("mlog: put at g %d\n", replay_g);
     }
 #endif
+#ifdef MLOG_PUT2_G /* a second put (position only), as SMG_ORACLE_PUT's next entry */
+    if (replay_g == MLOG_PUT2_G) {
+        static const float pp2[3] = {MLOG_PUT2_POS};
+        mario->pos = v3(pp2[0], pp2[1], pp2[2]); mario->hvel = v3(0, 0, 0); mario->vup = 0.0f;
+        printf("mlog: put at g %d\n", replay_g);
+    }
+#endif
     if (replay_g >= 0) {
         int st = hg.on ? 5 : mario->walling ? 1 : swimming ? 6 : mario->slider ? 7 : mario->side_step ? 0x15 :
                  mario->skate ? 0x1F : mario->rabbit ? 0x17 : foo_active() ? 0x18 : mario->teresa ? 0x21 :
@@ -61588,11 +61614,11 @@ void game_update(void)
         const char *xan = m_jp ? m_jp : clip; /* the XanimePlayer animation: a group by its name (基本), else the one played */
         for (unsigned i = 0; mario_anim && mario_anim->ntrack > 1 && i < sizeof mario_anim_groups / sizeof mario_anim_groups[0]; i++)
             if (m_group_on(mario_anim_groups[i].jp)) xan = mario_anim_groups[i].jp;
-        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f wn %.4f %.4f %.4f F%d %08x\n",
+        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f wn %.4f %.4f %.4f F%d pm %d %08x\n",
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
                (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
-               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, mr_seed);
+               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mr_seed);
     }
 #endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */
