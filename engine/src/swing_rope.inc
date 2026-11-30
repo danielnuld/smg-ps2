@@ -132,7 +132,7 @@ static int swr_jump(void) /* tryJump */
     if (mario_anim) mario_play("swingropespin", 1.0f, 0);
     mario->face = front; /* setPlayerFrontTargetVec */
     mario->up = up_at(mario->pos, mario->up);
-    m_power_jump(mario, vadd(jx, jy)); /* endBindAndPlayerWeakGravityJump */
+    m_end_bind_jump(mario, 3, vadd(jx, jy), 0); /* endBindAndPlayerWeakGravityJump */
     swr_ride = 0;
     swr_set(SWR_FREEINVALID);
     return 1;

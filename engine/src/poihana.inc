@@ -36,7 +36,7 @@ static void ph_end_bind(Kuribo *k) /* endBind */
     if (k->bshow) { /* isPlayerInRush: endBindAndPlayerJump(-gravity x mLaunchIntensity) */
         const Row *r = &sc->objs[k->row];
         float h = r->arg[0] != -1 ? (float)r->arg[0] : 1000.0f;
-        m_power_jump(mario, vmul(k->grav, -sqrtf(2.0f * h)));
+        m_end_bind_jump(mario, 2, vmul(k->grav, -sqrtf(2.0f * h)), 0);
         w_se(k, SE_PM_HELI_JUMP);
         printf("poihana row %d: throws Mario up at %d\n", k->row, (int)sqrtf(2.0f * h));
     }
@@ -310,7 +310,7 @@ static void poihana_update(Kuribo *k)
         if (ph_shocked(k) || ph_in(k, PH_SLEEPSTART, PH_SLEEP, PH_GETUP, -1)) {
             ph_start_bound(k);
             w_se(k, SE_EV_POIHANA_TRAMPLE);
-            if (msg == MSG_HIPDROP) { V3 a = vtangent(vsub(mario->pos, k->pos), k->grav); mario->hip = 0; m_power_jump(mario, vadd(vmul(vlen(a) > 1e-6f ? vnorm(a) : k->qz, 10.0f), vmul(mario->up, 25.0f))); } /* sendMsgAwayJump */
+            if (msg == MSG_HIPDROP) mario_away_jump(); /* sendMsgAwayJump */
             else mario_trample();
             return;
         }
