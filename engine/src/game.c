@@ -61498,6 +61498,65 @@ static void wipe_ring_center(void) /* WipeRing::updatePlayerPos: getMarioCenterP
     if (screen_pos(c, &x, &y)) menu_wipe_circle_center(x, y);
     else menu_wipe_circle_center(320.0f, 224.0f);
 }
+#ifdef MLOG
+/* Mario::getCurrentStatus for the MLOG line: the status on top of his stack (changeStatus pushes, the newest on top),
+ * from the port's flags; the ones that start over others first. MarioTalk: TalkDirector _59 from prepTalk to termTalk
+ * (the port has no Puppetable starts: arg4 always on, so _59 is mDemoType != 0, td.demo). Not ported (never printed):
+ * FireDamage 8, AbyssDamage 0xC, Stick 0x16, Climb 0x1D, Bump 0x1E, FrontStep 0x20 */
+static unsigned mlog_status(void)
+{
+    static const unsigned char dms[] = {0, 2, 3, 4, 0x14, 9, 0xA, 0xB, 0xD, 0xF, 0xE, 0x19}; /* DMS_* */
+    const Player *m = mario;
+    if (td.demo) return 0x22;                                         /* MarioTalk */
+    if (dark.on) return 0x23;                                         /* MarioDarkDamage */
+    if (dmg.st) return dms[dmg.st];                                   /* MarioDamage .. MarioFlow */
+    if (rec.on || warp.from >= 0 || pw.on || pwr.on) return 0x13;     /* MarioRecovery / MarioWarp */
+    if (stp.on) return 0x10;                                          /* MarioStep */
+    if (suke.on) return suke.on == 1 ? 0x1A : 0x1B;                   /* MarioSukekiyo / MarioBury */
+    if (fp_on) return 0x12;                                           /* MarioFpView */
+    if (m->sleep) return 0x1C;                                        /* MarioWait */
+    return hg.on ? 5 : m->walling ? 1 : swimming ? 6 : m->slider ? 7 : m->side_step ? 0x15 : m->skate ? 0x1F :
+           m->rabbit ? 0x17 : foo_active() ? 0x18 : m->teresa ? 0x21 : m->magic ? 0x11 : 0;
+}
+/* MarioActor::_924 (the rush host, beginRush to endRush) as the port's binds hold him (update_mario_'s chain): its
+ * class, "-" none. ponytail: JumpStand's hold (5 steps, row_turn) not told */
+static const char *mlog_rush(void)
+{
+    const Player *m = mario;
+    if (m->launch >= 0) return launches[m->launch].starter ? "ScenarioStarter" : launches[m->launch].start < 45 ? "SpinDriver" : "SuperSpinDriver";
+    if (sr_riding()) return "SurfRay";
+    if (pipe_seq) return "EarthenPipe";
+    if (qth.row >= 0) return "QuestionCoin";
+    if (ml_bound()) return "MarioLauncher";
+    if (flf.inst >= 0) return "Fluff";
+    if (sls_ride >= 0) return "SpiderAttachPoint";
+    if (bgb_ride >= 0) return "BigBubble";
+    if (tmk_riding()) return "Tamakoro";
+    if (coc.inst >= 0) return "SpaceCocoon";
+    if (ss_ride >= 0) return "Sandstorm";
+    if (trs.host >= 0) return "TrampleStar";
+    if (glr_host >= 0) return "GravityLightRoad";
+    if (wrd.ride) return "WaterRoad";
+    if (tz_ride >= 0) return "Trapeze";
+    if (swr_ride) return "SwingRope";
+    if (wb_ride >= 0) return "WaterBullet";
+    if (pole_ride >= 0) return "Pole";
+    if (vine_ride >= 0) return "Plant";
+    if (creeper_ride >= 0) return "Creeper";
+    if (dm.on && !dn_is(&dm.bs, BS_WAIT) && !dn_is(&dm.bs, BS_BINDEND) && adds.nrv == ADDS_DEAD) return "AstroDomeBlueStar";
+    if (jb.inst >= 0) return "JumpBranch";
+    if (gcap.phase >= 2) return "GCaptureTarget";
+    return "-";
+}
+/* MarioActor::_424 (takeSensor: the pulled-out one) or getCarrySensor (_468: _428[0]): its host's class, "-" none */
+static const char *mlog_held(void)
+{
+    if (bh_held >= 0) return "BombHei";
+    if (kmj_held >= 0) return "KameckJetTurtle";
+    if (jet.inst >= 0 && jet.phase == 1) return "JetTurtle";
+    return "-";
+}
+#endif
 void game_update(void)
 {
     wipe_ring_center();
@@ -61663,19 +61722,17 @@ void game_update(void)
     }
 #endif
     if (replay_g >= 0) {
-        int st = hg.on ? 5 : mario->walling ? 1 : swimming ? 6 : mario->slider ? 7 : mario->side_step ? 0x15 :
-                 mario->skate ? 0x1F : mario->rabbit ? 0x17 : foo_active() ? 0x18 : mario->teresa ? 0x21 :
-                 mario->magic ? 0x11 : 0; /* MarioStatus of the statuses the port keeps a flag for */
+        int st = mlog_status();
         V3 gv = vmul(mario->up, -1.0f);
         const char *clip = mario_anim && mario_anim->clip_id >= 0 ? sc->clips[mario_anim->clip_id].name : "-";
         const char *xan = m_jp ? m_jp : clip; /* the XanimePlayer animation: a group by its name (基本), else the one played */
         for (unsigned i = 0; mario_anim && mario_anim->ntrack > 1 && i < sizeof mario_anim_groups / sizeof mario_anim_groups[0]; i++)
             if (m_group_on(mario_anim_groups[i].jp)) xan = mario_anim_groups[i].jp;
-        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f wn %.4f %.4f %.4f F%d pm %d %08x\n",
+        printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f wn %.4f %.4f %.4f F%d pm %d jk %d rh %s ho %s %08x\n",
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
                (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
-               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mr_seed);
+               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mario->jump_kind, mlog_rush(), mlog_held(), mr_seed);
     }
 #endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */

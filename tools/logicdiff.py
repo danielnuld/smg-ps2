@@ -16,13 +16,22 @@ import sys
 from collections import Counter
 
 LIM = {"pos": 1.0, "vel": 0.5, "grav": 1.0, "frame": 1.5}  # units, units / frame, degrees, frames
-STATUS = {0: "None", 1: "Wall", 2: "Damage", 3: "Faint", 4: "Blown", 5: "Hang", 6: "Swim", 7: "Slider", 0x11: "Magic",
-          0x15: "SideStep", 0x17: "Rabbit", 0x18: "Foo", 0x1F: "Skate", 0x21: "Teresa"}
+STATUS = dict(enumerate(  # MarioStatus (MarioState.hpp)
+    "None Wall Damage Faint Blown Hang Swim Slider FireDamage FireDance FireRun Paralyze AbyssDamage Freeze Stun Crush "
+    "Step Magic FpView Warp/Recovery Flip SideStep Stick Rabbit Foo Flow Sukekiyo Bury Wait Climb Bump Skate FrontStep "
+    "Teresa Talk DarkDamage".split()))
+# the "key value" fields of the line's tail both sides print (an older log without one: not compared). Rush host and
+# held object by presence only: the original names them by mName, the port by class.
+KEYS = {"pm": "mode", "jk": "jkind", "rh": "rush", "ho": "held"}
 
 
 def parse(path, enc):
+    return parse_lines(open(path, encoding=enc, errors="replace"))
+
+
+def parse_lines(lines):
     out = {}
-    for line in open(path, encoding=enc, errors="replace"):
+    for line in lines:
         t = line.split()
         if len(t) < 20 or t[0] != "m":
             continue
@@ -32,6 +41,7 @@ def parse(path, enc):
                               "anim": t[13], "xanime": t[14], "frame": float(t[15]), "ground": int(t[16]),
                               "jumping": int(t[17]), "wall": int(t[18]), "walling": int(t[19]), "seed": int(t[-1], 16),
                               "extra": " ".join(t[20:-1])}
+            out[int(t[1])].update({v: t[i + 1] for i, k in enumerate(t[20:-2], 20) for kk, v in KEYS.items() if k == kk})
         except ValueError:
             continue
     return out
@@ -56,6 +66,10 @@ def fields(n, p):
     r = {k: (v > LIM[k], f"{v:.2f}") for k, v in d.items()}
     for k in ("ground", "jumping", "wall", "walling"):
         r[k] = (n[k] != p[k], f"{n[k]} vs {p[k]}")
+    for k in KEYS.values():
+        if k in n and k in p:
+            a, b = (n[k] != "-", p[k] != "-") if k in ("rush", "held") else (n[k], p[k])
+            r[k] = (a != b, f"{n[k]} vs {p[k]}")
     r["status"] = (n["status"] != p["status"], f"{STATUS.get(n['status'], n['status'])} vs {STATUS.get(p['status'], p['status'])}")
     # the same animation: the Xanime name (a blend group: its name, 基本) or the BCK (a group's BCK says nothing)
     same = n["xanime"] == p["xanime"] or (n["anim"].lower() == p["anim"].lower() and p["xanime"] == p["anim"])
@@ -114,7 +128,9 @@ def report(nat, ps2, off=0, g0=0, g1=None):
     else:
         lines.append("no divergence over the thresholds")
     lines.append("per field: first divergence (native g), frames differing")
-    for k in ("pos", "vel", "grav", "status", "anim", "frame", "ground", "jumping", "wall", "walling"):
+    for k in ("pos", "vel", "grav", "status", "anim", "frame", "ground", "jumping", "wall", "walling") + tuple(KEYS.values()):
+        if k in KEYS.values() and not (k in nat[gs[0]] and k in ps2[gs[0] + off]):
+            continue
         f = first.get(k)
         lines.append(f"  {k:8} {('g %d: %s' % f) if f else '-':40} {100.0 * share[k] / len(gs):5.1f} %")
     lines.append("position drift (native g: distance)")
@@ -146,6 +162,14 @@ def _selftest():
     assert "FIRST DIVERGENCE: g 40, field pos" in r, r
     assert "native: 2.00" in r and "port: 1.00" in r, r
     assert "Wait/Wait vs Run/Run: 40" in r, r
+    # the tail's fields: parsed by key, the rush host by presence (names differ), the jump kind by value
+    head = "m 3 0 0 0 0 0 0 0 -1 0 2 - Wait Wait 0 1 0 0 0"
+    a = parse_lines([head + " pm 0 jk 1 rh スピンドライバー ho - 0000abcd"])
+    b = parse_lines([head + " pm 0 jk 2 rh SpinDriver ho - 0000abcd"])
+    assert a[3]["status"] == 2 and a[3]["rush"] == "スピンドライバー" and a[3]["jkind"] == "1", a
+    f = fields(a[3], b[3])
+    assert not f["rush"][0] and f["jkind"][0] and not f["mode"][0] and f["status"][1] == "Damage vs Damage", f
+    assert "rush" not in fields(a[3], parse_lines([head + " 0000abcd"])[3])
     shifted = {g + 7: v for g, v in nat.items()}
     assert best_offset(nat, shifted) == 7
     print("ok")
