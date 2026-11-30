@@ -58,32 +58,32 @@ Ground and walls:
 - [x] A14 ceiling checks: Fur ceiling flag (`_15`); Wait vs Bury.
 - [x] C1 slope walk: the wall-slope push. C2 slope dash: `_A`, `_1E`.
 - [x] D1 wall stick / slide: isInhibitWall bits, CubeCamera arg1 1 / 2 draw states. D3 / B8: sendPunch to the wall's
-      sensor (D3 / B8 still open).
+      sensor (D3 / B8 done 2026-11-30).
 Jumps:
-- [ ] B10 forced jumps 0xC / 0xD with their delays; endBind variants (not all m_power_jump; also H14).
-- [ ] B13 the slide jump's `_428`. B16 consecutive-stomp counter (SE, 1-ups), KoopaJrShip shell count.
+- [x] B10 forced jumps 0xC / 0xD with their delays; endBind variants (not all m_power_jump; also H14).
+- [x] B13 the slide jump's `_428`. B16 consecutive-stomp counter (SE, 1-ups), KoopaJrShip shell count.
 Ledges, poles, ropes:
 - [x] E1 hang: `_380`, `_F` / `_17`, checkStrikePointToMap, ThroughWall, `_400`, Teresa's thick ball.
-- [ ] E3 / E5 isMsgRushCancel; NoModel poles' collision. E4 / E5 rails cut at 7600 / 4750. E7 items by the trapeze's
+- [x] E3 / E5 isMsgRushCancel; NoModel poles' collision. E4 / E5 rails cut at 7600 / 4750. E7 items by the trapeze's
       sensor. E8 the branch jump's world Y.
 Swimming / shell / carry:
-- [ ] F4 / M1 shell: sendPunch / tryJetAttack on walls, thrown shell homing, rebound off walls, gravity in flight.
+- [x] F4 / M1 shell: sendPunch / tryJetAttack on walls, thrown shell homing, rebound off walls, gravity in flight.
 Spin / attack:
 - [x] G1 / G2 spin hit through the new body sensor (A16); homing target at the sensor's place. G5 bury from all landing
       types, not only doLanding's type 1.
 Transport:
-- [ ] H1 / H2 launch / sling star: anything beyond visuals the port skips (check). H3 Pull Star: Mario's pose spin and the
+- [x] H1 / H2 launch / sling star: anything beyond visuals the port skips (check). H3 Pull Star: Mario's pose spin and the
       gap fill onto the capture point; IS_NO_BREAK walls. H8 spring stand turned to the stick. H10 recovery: `_96A`
       setNotSafetyTimer (respawn point). H12 bubble: enemy attacks, goal / switch areas. H17 Screw joint collision.
-      H21 dome star slerp from the bind start. (H3 and H21 done 2026-11-29; the rest open.)
+      H21 dome star slerp from the bind start. (H3 and H21 done 2026-11-29, the rest 2026-11-30; H12 goal / switch areas are placed nowhere.)
 Suits:
-- [ ] J3 Bee on Fur walls: `_15` / `_19` (the merged fix/bee-pullstar-anim reads them as off), Mario.cpp's getGravityVec
+- [x] J3 Bee on Fur walls: `_15` / `_19` (the merged fix/bee-pullstar-anim reads them as off), Mario.cpp's getGravityVec
       override on a bee wall.
-- [ ] J6 Boo: per-enemy answers to Teresa Mario. J8 / J10 Ice skate and Spring: the old 50 sphere and its ground (port
-      their sensors as the original's). J13 tornado countdown `_544` (done 2026-11-29: Petari has none; J6 / J8 / J10 open).
+- [x] J6 Boo: per-enemy answers to Teresa Mario. J8 / J10 Ice skate and Spring: the old 50 sphere and its ground (port
+      their sensors as the original's). J13 tornado countdown `_544` (done 2026-11-29: Petari has none; J6 / J8 / J10 done 2026-11-30).
 Damage / gravity / views:
-- [ ] K12 BlackHoleCamera for holes without their own; K15 CometRetryButton and the star-pointer death mode.
-- [ ] L3 2D planes: `_628` kept.
+- [x] K12 BlackHoleCamera for holes without their own; K15 CometRetryButton and the star-pointer death mode.
+- [x] L3 2D planes: `_628` kept.
 
 ## 5. Open divergences of the Good Egg reference runs (from #832; code reading first)
 
@@ -115,3 +115,19 @@ Finished items:
   E9 out of the water up a slope (OceanRingGalaxy); L5 a gravity / area on a moving part (needs the slice.py FOLT
   repack); H15 a TwisterSan / Sandstorm jump (SandClockGalaxy); H3 StarDustGalaxy/1's Pull Star; H21 a dome's blue
   star; D1 a CubeCamera area with arg1 1 / 2 (needs camera.py's CARE repack); A11 a Move joint / CoconutTreeLeaf ride.
+- Section 4, batch of 2026-11-30 (mt/s4-*: B10 B13 B16 D3/B8 E3 E4 E5 E7 E8 F4 M1 H1 H2 H8 H10 H12 H17 J3 J6 J8 J10 K12
+  K15 L3). First: B10 (about 30 bind ends and jumps switched to the original's variant) and J10 (every Spring landing
+  through checkGround): pipe exits, JumpStand, Pole / Plant / Creeper / Trapeze / SwingRope ends, BigBubble, GCapture,
+  dome star, WaterRoad, SlingShooter, QuestionCoin arg1 0, a Begoman hip drop (a tiny hop), TripodBoss's shell break;
+  Spring hops / high jump / wall bounce / hip drop. Then: KoopaJrShipLv1 five shell stomps -> 1-up (B16); a slide
+  jump ignores the stick 30 frames (B13); CosmosGardenGalaxy/1 every beanstalk grows and climbs (E4, 8 Plants);
+  long creepers HoneyBeeKingdom/3, ReverseKingdom/3; a miss while on a pole / vine lets go (E3/E5); NoModel poles
+  invisible and climbable (CosmosGarden/1, Factory/3, IceVolcano/2); a 1-up / star chip taken from a trapeze (E7);
+  a spin into a WoodBox / PunchBox side breaks it (D3/B8); a red shell homes (TearDropGalaxy/1, OceanRing/1), a green
+  one does not; swim with a shell into a closed chest (F4); SW_A launch stars wait for their switch (BattleShip/2,
+  Factory/1) and the Observatory greens wait for all greens (H1/H2); JumpStand turns Mario to the stick (H8); a push
+  by an edge then a fall: the respawn is not the pushed spot (H10); CubeBubbleExLv2 bubble into Birikyu / HomingKiller
+  / flame bursts (H12); after the repack the screw / valve collisions on their joints (Factory, OceanFloaterLand,
+  OceanRing: H17); HoneyBeeExGalaxy/1 Bee stays on the Fur wall (J3); Boo Mario touching a Kabokuri / BasaBasa
+  bounces and loses the suit (J6, PhantomGalaxy/1); Ice skate strokes / land back (J8); a black hole with no camera
+  (K12); a comet miss: retry buttons with the cursor (K15).
