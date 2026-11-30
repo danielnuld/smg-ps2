@@ -17430,7 +17430,7 @@ static void m_check_wall_push(Player *m);
  * spin), MarioActor.cpp updateSwingAction / MarioActorPunch.cpp trySpinPunch; constants MC (tools/mario_const.py).
  * The gravity is -up; mJumpVec is hvel + up x vup. m->vel is the frame's move (mVelocity).
  * The map: MarioActor's Binder, checkGround, checkAllWall, calcFrontFloor, calcShadowPos (see update_mario_).
- * ponytail: skating, as Rabbit / Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
+ * ponytail: as Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
  * the height over the ground in the air is a probe. The quad walk blend (基本: WalkSoft / Walk / Run / Wait at
  * sWeightTable, its tracks blended by anim.c's calcBlend). mMovementStates._34 (decideInertiaOnIce /
  * decideOnIceAnimation) is never set in Petari (no write but the word's clears in Mario's constructor and
@@ -17454,7 +17454,8 @@ static float m_sz; /* (mStickPos.z, below) */
  * (only ObjNameTable names it): not ported.
  * The sudden gravity turn (updateGravityVec, m_gravity_turn) sets _10.turning, which clears the 2D stick on the ground.
  * A moving part's face in 2D pushes him: createAtField (m_create_at_field).
- * ponytail: checkForceGrounding and beforeJumping2D's _628 (read nowhere) are not kept */
+ * beforeJumping2D's _628 (set there, zeroed by clear2DStick) is read nowhere in Petari: nothing to keep.
+ * ponytail: checkForceGrounding's 2D branch (mDrawStates._0: the move kept along the gravity) is not kept */
 static struct {
     int on, circ, was, was_circ;   /* mMovementStates._37, _10._15; last frame's (_20._37, _28 bit 10) */
     V3 fx, fy, fz;                 /* _F4: the area's rotation (its columns) */
@@ -22869,11 +22870,15 @@ static void m_map_info(Player *m)
     m_check_all_wall(m);
     m_calc_shadow(m);
 }
-/* updateFloorCode (_960, _41C) and mDrawStates._C from his ground's codes and normal */
+/* updateFloorCode (_960, _41C) and mDrawStates._C from his ground's codes and normal. On a bee wall (mBeeWallWalk)
+ * _41C is held at 15 and the slope never turns his floor code to slip (0x80): getGravityVec's grounded branch (its
+ * mAirGravityVec answer on a bee wall) reads that code. The port has no getGravityVec of its own: the ground
+ * alternative _374 is not kept (m_check_ground), so the gravity is always m->up (mAirGravityVec), the bee wall's answer */
 static void m_floor_code(Player *m, int attr, V3 n)
 {
     m->floor = attr & 0x3F;
-    if (angle_d(m, n) > MC.mSlipAngle) {
+    if (m->bee_wall) m->slip_keep = SLIP_KEEP; /* mBeeWallWalk: _41C 15, return */
+    else if (angle_d(m, n) > MC.mSlipAngle) {
         if (angle_d(m, n) > MC.mForceWallAngle) m->slip_keep = 0;
         if (m->slip_keep) m->slip_keep--;
         if (!m->slip_keep) m->floor = 0x80;
@@ -25650,8 +25655,9 @@ static void update_mario(void)
  * camera's -z, his distance x (180 - step) / (181 - step), his scale 1 - mBlackHoleScaleSpeed x step (down to
  * mBlackHoleScaleLimit); step 60 the miss (マリオ奈落 / ゲームオーバー: miss() with the abyss's voice), step
  * mBlackHoleHideTime he is hidden (_482) with ブラックホール消滅 (MarioDieBlackHoleVanish).
- * ponytail: no BlackHoleCamera (startBlackHoleCamera) for a hole without its own camera, no star pointer death mode,
- * a build without the miss events (MISS_EVENTS) ends it at the miss */
+ * A hole without its own camera starts the BlackHoleCamera (camera_event_black_hole) unless in a PlaneModeCube.
+ * Its first step starts the star pointer's DemoMarioDeath mode (startStarPointerModeDemoMarioDeath: game_tick).
+ * ponytail: a build without the miss events (MISS_EVENTS) ends it at the miss */
 static void bh_start(Player *m, const Inst *in)
 {
     memset(&bh, 0, sizeof bh);
@@ -25663,7 +25669,7 @@ static void bh_start(Player *m, const Inst *in)
         V3 x, z;
         row_axes(&sc->objs[in->row], &x, &z);
         camera_actor_start(sc->types + 32 * sc->objs[in->row].type, "", (unsigned short)row_camset[in->row], m->up, z, bh.pos);
-    }
+    } else if (!m2.on) camera_event_black_hole(bh.pos, m->pos); /* startBlackHoleCamera (not in a PlaneModeCube: _37) */
     m_anim("ブラックホール落下"); /* changeAnimationNonStop */
     mario_smoke(SMOKE_BLACKHOLE);
     mario_sound("ブラックホール吸い込まれ");
@@ -26379,7 +26385,8 @@ static void update_mario_(void)
     }
     /* updateGroundInfo: on his feet (or waiting out mDropWaitTime) he checks his ground before the action */
     V3 p270 = m->pos; /* MarioActor _270: his place before the update */
-    int pgc = !swimming && !m->skate && !m->rabbit && !m->teresa && !fo.on, landed = 0;
+    int pgc = !swimming && !m->teresa && !fo.on, landed = 0; /* (isEnableCheckGround: not swimming;
+                                                              * MarioSkate's and MarioRabbit's ground is checkGround's) */
     if (pgc) {
         int was = m->grounded;
         m->grounded = m_check_ground(m);
@@ -26397,10 +26404,10 @@ static void update_mario_(void)
             ground_inst = m_gtri.inst; ground_sub = m_gtri.sub; ground_prism = m_gtri.prism; ground_attr = tri_attr(&m_gtri);
             se_map_code(KCL_SOUND(ground_attr));
             if (m->hip == HIP_FALL) m_hip_land(m);
-            else if (!m->hip && !dmg.st) m_do_landing(m);
+            else if (!m->hip && !m->rabbit && !dmg.st) m_do_landing(m);
             m->spin_lock = 0; /* checkTornado: after procJump, on the ground (the spin back for the next jump) */
             if (!m->hip) { m->vup = 0; m->hvel = v3(0, 0, 0); }
-            landed = 1;
+            landed = !m->rabbit; /* (MarioRabbit: no procJump; its update reads this frame's ground) */
         }
     }
     /* checkMap's end: sliding on 30 degrees or more, a line from 100 up his ground's normal 150 down the slide (_904)
@@ -26496,7 +26503,7 @@ static void update_mario_(void)
 
     /* MarioActor's Binder (initBinder 60, setBinderOffsetVec _2C4): radius 60 round his place + _2C4, up x 70 on the
      * ground (50 squatting), eased 0.1 a frame to -gravity x 70 off it; checkGround keeps him on the ground. Hanging his
-     * binder is off (MarioHang _F44). Skating, as Rabbit / Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
+     * binder is off (MarioHang _F44). As Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
      * _984), the 0.5 ease on _10._23 / _934 not kept */
     if (m2.on || m2.circ) { /* writeBackPhyisicalVector in 2D: his place on the plane through _688, eased to the centre */
         V3 d = vsub(m->pos, m2.v688);
@@ -26794,11 +26801,13 @@ static void miss_after_wipe(void)
 {
     if (mev.pf == 30) { /* requestEndMissDemo: a comet's scenario has the CometRetryButton (its own PlayerMissLeft) */
         miss_retry = cur_comet()[0] && menu_comet_retry_appear(lives);
+        if (miss_retry) menu_wipe_circle_force(0); /* exeCometRetryAfterMiss: forceOpenWipeCircle */
         if (!miss_retry && !cur_comet()[0]) menu_miss_left_start(lives);
     }
     if (mev.pf++ < 30) return;
     if (miss_retry) { /* CometRetryButton::exeEnd: requestChangeStageAfterMiss / requestChangeStageGoBackAstroDome */
         int r = menu_comet_retry_result();
+        if (r) menu_wipe_circle_force(1); /* CometRetryButton::kill: forceCloseWipeCircle */
         if (r == 1) seq_galaxy_move(SEQ_MISS, NULL, -1, -1, 0);
         else if (r == 2) seq_galaxy_move(SEQ_GALAXY_OUT, NULL, 1, -1, 0);
     } else if (menu_miss_left_dead()) seq_galaxy_move(SEQ_MISS, NULL, -1, -1, 0);
@@ -27687,6 +27696,23 @@ static int m_punch_ok(const void *id, V3 c)
         V3 v = vtangent(vsub(c, mw.c), vmul(mario->up, -1.0f));
         if (vlen(v) > 1e-6f && ang_abs(vnorm(v), mario->face) >= 3.1415927f / 4.0f) return 0;
     }
+    return 1;
+}
+/* MarioActor::attackOrPushSensor as Teresa (MarioActorOffensiveMsg.cpp:95), past the hip drop / punch / trample
+ * tries: a sensor (c, r) within r + mTeresaBodyRadius of his centre _2A0 reflects him off it (doTeresaReflection, not
+ * an auto-rush sensor; ACTMES_TERESA_PLAYER_TOUCH, which only Teresa and Banekiti take), and an enemy sensor (its body
+ * or its attack: isSensorEnemy) ends Boo Mario (setPlayerMode(Normal)). 1 when he touched it: the caller's own
+ * contact (attack, push) is the non-Teresa branch, skipped. selectTeresaThru (auto_efx_bitmap's テレサ時は無視) holds
+ * only for ポール / ポール（鉄骨）, none of these callers; tryGetItem is the items' own */
+static void teresa_reflect(Player *m, V3 n, int effect);
+static int teresa_touch(V3 c, float r, int enemy)
+{
+    if (player_mode != PM_TERESA) return 0;
+    V3 off = vsub(mw.c, c);
+    float sep = vlen(off);
+    if (sep >= r + MC.mTeresaBodyRadius) return 0;
+    if (sep > 1e-4f) teresa_reflect(mario, vmul(vnorm(off), r + MC.mTeresaBodyRadius - sep), 0); /* setLength */
+    if (enemy) set_player_mode(PM_NORMAL, 1);
     return 1;
 }
 static int mario_offence(const void *id, V3 c, float r, V3 grav)
@@ -31808,6 +31834,7 @@ static void basa_update(Kuribo *k)
         return;
     }
     if (msg == MSG_HITALL && !icy) { m_punch(k, k->pos, 0); bb_punch(k, mario->pos, 1); return; }
+    if (teresa_touch(k->pos, 90.0f, 1)) return; /* as Teresa: its body (the attack's 60 inside it) */
     if (k->nrv == BB_HITBACK) return; /* attackSensor: not in HitBack */
     if (vlen(vsub(msens.c, k->pos)) < 60.0f + HIT_BODY_R) {
         if (mario->hip != HIP_FALL && mario_attack(ice ? ATK_FREEZE : swimming ? ATK_STRONG : ATK_ENEMY, k->pos)) { /* BasaBasa.cpp attackSensor: Freeze (ice), EnemyAttackStrong swimming, else EnemyAttack */
@@ -34342,6 +34369,7 @@ static void strspider_update(Kuribo *k)
             m_punch(k, body, 0);
             if (k->nrv == SR_SPINNED) { ss_blow(k, mario->pos); printf("string spider row %d blown\n", k->row); }
             else if (ss_spin_hit(k, mario->pos)) { w_nrv(k, SR_SPINNED); printf("string spider row %d spun\n", k->row); }
+        } else if (teresa_touch(body, 80.0f * s, 1)) { /* as Teresa: its body */
         } else if (vlen(vsub(mc, body)) < 80.0f * s + HIT_BODY_R) {
             V3 up = k->qy, top = vadd(k->pos, vmul(up, 80.0f * s)), tu = vsub(mc, top);
             int above = vlen(tu) > 1e-6f && vdot(up, vnorm(tu)) > 0.25f; /* isPlayerExistUp */
@@ -36053,7 +36081,8 @@ static void update_kfires(void)
         fx_named("KabokuriFire", "KabokuriFire", m, NULL, &kfs[i]);
         kfs[i].lv = se_level(SE_OJ_LV_PHANTOM_TOACH_BURN, &kfs[i].pos.x, kfs[i].lv);
         V3 c = vadd(kfs[i].pos, vmul(kfs[i].up, 90.0f));
-        if (!mario->hurt_timer && vlen(vsub(mc, c)) < 40.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, c); /* sendMsgEnemyAttackFire */
+        if (teresa_touch(c, 40.0f, 1)) ; /* as Teresa: its body (an enemy sensor) */
+        else if (!mario->hurt_timer && vlen(vsub(mc, c)) < 40.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, c); /* sendMsgEnemyAttackFire */
         if (++kfs[i].t > 320) kfs[i].alive = 0;
     }
 }
@@ -36152,6 +36181,7 @@ static void kabo_update(Kuribo *k)
         return;
     }
     if (msg == MSG_TRAMPLE) { w_nrv(k, KB_TRAMPLED); mario_trample(); return; }
+    if (teresa_touch(body, 100.0f * sy, 1) || teresa_touch(att, 70.0f * sy, 1)) return; /* as Teresa: its body, its attack */
     if (enable_attack && !mario->hurt_timer && mario->hip != HIP_FALL && mario_touch(att, 70.0f * sy)) { hurt_mario(att, 15.0f); w_nrv(k, KB_ATTACKSUCCESS); } /* sendMsgEnemyAttack */
 }
 
@@ -60108,7 +60138,8 @@ static void update_km_beams(void)
             b->pos = p;
             km_fx("BossKameckBeam", turt ? "BeamTurtle" : "BeamFire", b->pos, g, b); /* emitBeamEffect */
             if (mario->spin_timer > 0 && vlen(vsub(mc, b->pos)) < 500.0f && turt) { if (!kmb_turtle(i)) kmb_kill(i); break; } /* requestStorm */
-            if (vlen(vsub(mc, b->pos)) < r + HIT_BODY_R) { /* attackSensor */
+            if (teresa_touch(b->pos, r, 1)) ; /* as Teresa: its attack sensor (an enemy one) */
+            else if (vlen(vsub(mc, b->pos)) < r + HIT_BODY_R) { /* attackSensor */
                 if (mario_attack(turt ? ATK_STRONG : b->kind >= KB_FIRE1 ? ATK_FIRERUN : ATK_ENEMY, b->pos)) {
                     if (b->kind != KB_NONE) km_hit_beam(b->lis);
                     kmb_kill(i);
@@ -60170,7 +60201,8 @@ static void update_km_beams(void)
             if (vdot(f->vel, vmul(g, -1.0f)) >= 1.0f) km_se(p, SE_BM_KAMECK_FIRE_BOUND);
         }
         f->pos = p;
-        if (vlen(vsub(mc, f->pos)) < 58.0f + HIT_BODY_R && mario_attack(ATK_FIRERUN, f->pos)) { km_hit_beam(f->lis); kmf_kill(i); continue; }
+        if (teresa_touch(f->pos, 58.0f, 1)) ; /* as Teresa: its attack sensor (an enemy one) */
+        else if (vlen(vsub(mc, f->pos)) < 58.0f + HIT_BODY_R && mario_attack(ATK_FIRERUN, f->pos)) { km_hit_beam(f->lis); kmf_kill(i); continue; }
         float depth;
         if (f->st > 180 || in_water(f->pos, vmul(g, -1.0f), &depth)) kmf_kill(i); /* sLife */
     }
@@ -60212,7 +60244,8 @@ static void update_km_beams(void)
                 printf("kameck turtle %d: trampled, its shell out\n", i);
                 continue;
             }
-            if (mario_touch(body, 50.0f)) { /* attackSensor */
+            if (teresa_touch(body, 50.0f, 1)) ; /* as Teresa: its body (an enemy sensor) */
+            else if (mario_touch(body, 50.0f)) { /* attackSensor */
                 if (st < 300) { /* isEnableAttack (sEnableAttackTime) */
                     if (mario_attack(ATK_FLIP_JUMP, body)) {
                         V3 n = vtangent(vsub(mc, body), g);
@@ -60376,6 +60409,7 @@ static void kameck_update(Kuribo *k)
         else if ((msg == MSG_TRAMPLE || msg == MSG_HIPDROP) && km_down_ok(k)) { /* requestPressDown */
             if (msg == MSG_TRAMPLE) mario_trample();
             km_reset_beam(k); k->bind_off = 0; k->lvt[2] = 1; w_nrv(k, KM_PRESSDOWN);
+        } else if (teresa_touch(body, 120.0f, 1) || teresa_touch(k->pos, 80.0f, 1)) { /* as Teresa: its body, its attack */
         } else if (mario->hip != HIP_FALL && mario_touch(k->pos, 80.0f)) { /* attackSensor: requestAttack */
             if (km_attack_ok(k)) { if (mario_attack(ATK_ENEMY, k->pos)) { km_reset_beam(k); w_nrv(k, KM_HIT); } else mario_push_out(k->pos, 80.0f); }
         }
@@ -62654,7 +62688,7 @@ void game_update(void)
        * DemoMarioDeath (MarioActor's miss) / PowerStarGetDemo) */
         menu_pointer_request(SPM_GAME);
         if (demo_on || in_opening) menu_pointer_request(SPM_DEMO);
-        if (mev.on) menu_pointer_request(SPM_DEMOMARIODEATH);
+        if (mev.on || bh.on) menu_pointer_request(SPM_DEMOMARIODEATH); /* (the game over nerves; the black hole's from its first step) */
         if (star_demo) menu_pointer_request(SPM_POWERSTARGETDEMO);
     }
     if (!opening_on && starter >= 0 && game_frame == 2) { /* ScenarioStarter::exeRailMove: the flight in (SpinDriverShootPath) */
