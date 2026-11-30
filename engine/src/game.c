@@ -10708,10 +10708,10 @@ static int gcap_update(Player *m)
 /* JumpBranch.cpp / SwingRopePoint.cpp: Mario in the air whose body is within 80 of the branch's axis (its X, the
  * grab point clamped 50 along it) and 70 of its plane grabs it: a point 30 from the axis, thrown on at his speed,
  * swings round it (gravity 0.2 a frame, strained to 30, friction 0.995) and he hangs under it, the branch at his
- * hands. X jumps off (16 up, plus 10 along the branch's front by the stick), a spin lets go; then it ignores him 30
- * frames (WaitInvalid). jb.inst -1 none. Mario's clips JumpBranchWait / FrontSpin / BackSpin (startBckPlayer), SE_PM_GRAB_OBJ and
- * SE_PM_SPIN at the grab (stopped at the release), SE_PM_JUMP_M / SE_PV_JUMP_S at the jump. ponytail:
- * gravity's up for the jump's world Y */
+ * hands. X jumps off (16 up the world's Y: sJumpSpeedOffsetY added to the vector's y, plus 10 along the branch's front
+ * by the stick), a spin lets go; then it ignores him 30 frames (WaitInvalid). jb.inst -1 none. Mario's clips
+ * JumpBranchWait / FrontSpin / BackSpin (startBckPlayer), SE_PM_GRAB_OBJ and SE_PM_SPIN at the grab (stopped at the
+ * release), SE_PM_JUMP_M / SE_PV_JUMP_S at the jump */
 static int jbranch_try(Player *m)
 {
     if (jb.cool) { jb.cool--; return 0; }
@@ -10753,7 +10753,7 @@ static int jbranch_update(Player *m)
         V3 cam_fwd = vnorm(vtangent(vsub(m->pos, cam_pos), m->up)), cam_right = vnorm(vcross(cam_fwd, m->up));
         V3 stick = vadd(vmul(cam_right, pad_lx()), vmul(cam_fwd, pad_ly()));
         float proj = vlen(stick) > 0.1f ? vdot(vnorm(stick), jb.front) : 0.0f;
-        V3 v = jump ? vadd(vmul(jb.front, 10.0f * proj), vmul(m->up, 16.0f)) : v3(0, 0, 0);
+        V3 v = jump ? vadd(vmul(jb.front, 10.0f * proj), v3(0, 16.0f, 0)) : v3(0, 0, 0); /* sJumpSpeed, sJumpSpeedOffsetY on y */
         m->hvel = vtangent(v, m->up); m->vup = vdot(v, m->up);
         m->grounded = 0; m->jump_kind = 0; m->air_timer = 0; m->spin_lock = 0;
         V3 fr = jb.rev ? vmul(jb.front, -1.0f) : jb.front; /* updateBind: the jump's clip by its way against his front */
