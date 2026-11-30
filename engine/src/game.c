@@ -19238,7 +19238,7 @@ static int m_combo; /* MarioActor _989: 全滅用クリボー stomped in a row (
  * tornado's air walk and the spin back (_402, _2B), trampleJump. Its combo (_989: playSoundTrampleCombo, a 1-up at the
  * fifth 砲弾 / eighth 全滅用クリボー) counts only those two actors: 砲弾 is KoopaJrShip's boss shell (the port's cannon
  * shells are IronCannonShell, キャノン弾砲台の弾: no combo) and 全滅用クリボー, the ExterminationKuriboKeySwitch's
- * ChildKuribo (mario_trample_child). ponytail: no 砲弾 count (KoopaJrShip's boss shell not ported) */
+ * ChildKuribo (mario_trample_child), and KoopaJrShip's shells (mario_trample_shell) */
 static void mario_trample(void)
 {
     Player *m = mario;
@@ -19269,6 +19269,14 @@ static void mario_trample_child(void)
 {
     if (m_combo < 7) { u32 h = se_start(SE_SY_TRAMPLE_COMBO, NULL); if (h) se_port(h, 11, (u16)m_combo); }
     if (++m_combo >= 8) { lives++; request_one_up(); printf("trample combo: 1-up, lives %d\n", lives); }
+    mario_trample();
+}
+/* doTrampleJump on 砲弾 (KoopaJrShipCannonShell, KoopaJrShip's): playSoundTrampleCombo(_989), _989 + 1, at the
+ * fifth a 1-up and _989 back to 0, then trampleJump. ponytail: no マリオ連続踏み counter (CollectCounter's layout) */
+static void mario_trample_shell(void)
+{
+    if (m_combo < 7) { u32 h = se_start(SE_SY_TRAMPLE_COMBO, NULL); if (h) se_port(h, 11, (u16)m_combo); }
+    if (++m_combo == 5) { m_combo = 0; lives++; request_one_up(); printf("trample combo: 1-up, lives %d\n", lives); }
     mario_trample();
 }
 /* doTrampleJump on an ATYPE_PLAYER_AUTO_JUMP sensor (a spring: JumpBeamer, JumpGuarder, BegomanSpring): _988 0,
