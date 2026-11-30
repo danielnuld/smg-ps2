@@ -77,7 +77,7 @@ static int rws_update(void) /* RabbitStateWaitStart: 1 once it is dead */
     V3 body = trk_spine();
     trk.re.atk = 1; /* isMsgStarPieceAttack */
     int f = npc_react(&trk.re, body, 70.0f, k->qy, k->pos, 0.0f, 0);
-    int storm = mario->spin_timer > 0 && mario->spin_t < 15 && vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), body)) < 70.0f + 600.0f;
+    int storm = mario->spin_timer > 0 && mario->spin_t < 15 && vlen(vsub(msens.c, body)) < 70.0f + 600.0f;
     if (rws_enable()) {
         if (f & 1) rws_set(RWS_TRAMPLE);
         else if (f & (16 | 2)) rws_set(RWS_HIT);

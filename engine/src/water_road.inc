@@ -286,7 +286,7 @@ static void wrd_update(void)
     float c = nrail_nearest(wrd.rail.pts, wrd.rail.np, wrd.rail.cl, mario->pos);
     V3 sp = wrd_at(c, &d);
     if (sp.y < start.y + 300.0f) sp.y = start.y + 300.0f; /* sSensorOffsetY */
-    if (vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), sp)) >= wrd.radius + HIT_BODY_R || !mode_rush("WaterRoad")) return;
+    if (!mario_rush_near(sp, wrd.radius) || !mode_rush("WaterRoad")) return;
     wrd.rail.coord = c; /* moveCoordToNearestPos */
     wrd.ride = 1;
     mario->hip = 0; mario->spin_timer = 0; mario->jumping = 0; mario->hvel = v3(0, 0, 0); mario->vup = 0;

@@ -372,7 +372,7 @@ static void kp_plates_update(void) /* KoopaBattleMapDamagePlate: Break 180 (burn
             kp_plate_fx(i, "LavaBubble", &kpl[i]); /* (kept until Recover deletes it) */
             if (st > 30) { /* attackSensor: sendMsgEnemyAttackFire (its sensor 250, 150 under it) */
                 V3 c = vsub(kpl[i].pos, vmul(vnorm(vsub(kpl[i].pos, kp_pc)), 150.0f));
-                if (vlen(vsub(mw.c, c)) < 250.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, c);
+                if (vlen(vsub(msens.c, c)) < 250.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, c);
             }
             if (st == 180) { kpl[i].nrv = 2; kpl[i].st = -1; }
         } else {
@@ -553,7 +553,7 @@ static void kp_fire_short_update(void)
             kp_fire_short_fly(i);
             if (st < 50) f->pos = vadd(f->pos, vmul(f->grav, 4.0f));
             if (st > f->dur) { f->nrv = 1; f->st = 0; f->f = 0; se_start(SE_OJ_KOOPA_BULLET_EXPLODE, &f->pos.x); }
-            else if (f->valid && vlen(vsub(mw.c, f->pos)) < 80.0f + HIT_BODY_R && mario_attack(ATK_FIRERUN, f->pos)) { /* sendMsgEnemyAttackFire */
+            else if (f->valid && vlen(vsub(msens.c, f->pos)) < 80.0f + HIT_BODY_R && mario_attack(ATK_FIRERUN, f->pos)) { /* sendMsgEnemyAttackFire */
                 f->speed = 0; f->vel = v3(0, 0, 0); f->nrv = 1; f->st = 0; f->f = 0; f->valid = 0;
                 se_start(SE_OJ_KOOPA_BULLET_EXPLODE, &f->pos.x);
             }
@@ -602,7 +602,7 @@ static void kp_shock_update(void)
         r = rot_axis(r, v3(0, 0, 1), w->ang * 0.0174533f);
         r = rot_axis(r, v3(0, 1, 0), deg * 0.0174533f);
         w->sp = vadd(kp_pc, vadd(vadd(vmul(ax, r.x), vmul(ay, r.y)), vmul(az, r.z)));
-        if (st > 0 && mario->grounded && vlen(vsub(mw.c, w->sp)) < 15.0f + HIT_BODY_R && mario_attack(ATK_ENEMY, w->sp)) kbm_player_damage(); /* attackSensor */
+        if (st > 0 && mario->grounded && vlen(vsub(msens.c, w->sp)) < 15.0f + HIT_BODY_R && mario_attack(ATK_ENEMY, w->sp)) kbm_player_damage(); /* attackSensor */
         if (st >= 360) w->on = 0;
     }
 }
@@ -622,7 +622,7 @@ static void kp_sensors_place(void)
     }
 }
 static V3 kp_sc(int s) { return v3(kp.sens[s][0], kp.sens[s][1], kp.sens[s][2]); }
-static int kp_touch(int s) { return vlen(vsub(mw.c, kp_sc(s))) < kp.sens[s][3] + HIT_BODY_R; } /* the two sensors meet */
+static int kp_touch(int s) { return vlen(vsub(msens.c, kp_sc(s))) < kp.sens[s][3] + HIT_BODY_R; } /* the two sensors meet */
 /* the messages to Mario (sendMsgPush, sendMsgEnemyAttack(Maximum / Flip / FlipMaximum)) */
 static int kp_push(int s) { mario_push_out(kp_sc(s), kp.sens[s][3]); return 1; }
 static int kp_try_push(int s) { return kp_sdef[s].type == KPT_PUSH && kp_push(s); }                                       /* tryKoopaPushPlayer */

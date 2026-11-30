@@ -5,6 +5,9 @@
   python tools/logicdiff.py native.log ps2.log [--offset k] [--auto] [--from g] [--to g]
     --offset k   the port's frame g + k is compared with native's g (k > 0: the port is k frames late)
     --auto       pick the offset in -90..90 that makes the first 200 compared frames' positions closest
+    --align EV   the offset from an event: the first frame each side matches EV, compared from there. EV is
+                 status=Hang (a name or number), rush / held (any host / object: the names differ by side),
+                 rush=Name / held=Name, anim=Clip (the BCK or the Xanime name), jk=1, pm=2
   python tools/logicdiff.py --selftest
 
 Prints the first frame and field where they part, then per field its first divergence and the share of frames that
@@ -104,6 +107,25 @@ def best_offset(nat, ps2):
     return best[0] if best else 0
 
 
+def matches(r, ev):
+    k, _, v = ev.partition("=")
+    k = {"jk": "jkind", "pm": "mode"}.get(k, k)
+    if k == "status":
+        return str(r["status"]) == v or STATUS.get(r["status"], "").lower() == v.lower()
+    if k == "anim":
+        return v.lower() in (r["anim"].lower(), r["xanime"].lower())
+    if k not in r:
+        return False
+    return r[k] != "-" if not v else r[k] == v
+
+
+def align(nat, ps2, ev):
+    """(offset, native g) from the first frame each side matches ev; None when a side never does"""
+    gn = next((g for g in sorted(nat) if matches(nat[g], ev)), None)
+    gp = next((g for g in sorted(ps2) if matches(ps2[g], ev)), None)
+    return None if gn is None or gp is None else (gp - gn, gn)
+
+
 def report(nat, ps2, off=0, g0=0, g1=None):
     gs = [g for g in sorted(nat) if g >= g0 and (g1 is None or g <= g1) and g + off in ps2]
     if not gs:
@@ -172,6 +194,13 @@ def _selftest():
     assert "rush" not in fields(a[3], parse_lines([head + " 0000abcd"])[3])
     shifted = {g + 7: v for g, v in nat.items()}
     assert best_offset(nat, shifted) == 7
+    # --align: native enters Hang at g 30, the port at g 34 (offset 4, compared from native's g 30)
+    nat2 = {g: dict(rec(g, 0.0, s[0]), status=5 if g >= 30 else 0) for g in range(60)}
+    ps22 = {g: dict(rec(g, 0.0, s[0]), status=5 if g >= 34 else 0, rush="Pole" if g >= 50 else "-") for g in range(60)}
+    assert align(nat2, ps22, "status=Hang") == (4, 30) and align(nat2, ps22, "status=5") == (4, 30)
+    assert align(nat2, ps22, "rush") is None and align({3: a[3]}, {9: b[3]}, "rush") == (6, 3)
+    assert align({3: a[3]}, {9: b[3]}, "anim=wait") == (6, 3) and align({3: a[3]}, {9: b[3]}, "jk=2") is None
+    assert "native g 30..55, port offset +4" in report(nat2, ps22, *align(nat2, ps22, "status=hang"))
     print("ok")
 
 
@@ -184,4 +213,9 @@ if __name__ == "__main__":
     nat, ps2 = parse(a[0], "shift_jis"), parse(a[1], "utf-8")  # the original's names are SJIS
     opt = {k: int(a[a.index(k) + 1]) for k in ("--offset", "--from", "--to") if k in a}
     off = best_offset(nat, ps2) if "--auto" in a else opt.get("--offset", 0)
+    if "--align" in a:
+        al = align(nat, ps2, a[a.index("--align") + 1])
+        if al is None:
+            sys.exit(f"--align {a[a.index('--align') + 1]}: not reached on both sides")
+        off, opt["--from"] = al[0], max(al[1], opt.get("--from", 0))
     print(report(nat, ps2, off, opt.get("--from", 0), opt.get("--to")))

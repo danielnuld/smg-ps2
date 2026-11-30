@@ -566,7 +566,7 @@ static void mm_update(Kuribo *k)
     if (k->phase || k->nrv == MM_DOWN || k->nrv == MM_FLATDOWN) return;
     /* the sensors: Mario's attacks on its body (receiveMsgPlayerAttack / receiveMsgPush), his spin (SpinStormRange),
      * its attack sensor on him (attackSensor) */
-    V3 body = k->pos, mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 body = k->pos, mc = msens.c;
     float br = 55.0f * s;
     int off = mario_offence(k, body, br, k->grav);
     if (off == MSG_TRAMPLE || off == MSG_HIPDROP) { /* requestFlatDown */

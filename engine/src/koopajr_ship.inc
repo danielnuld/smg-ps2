@@ -147,7 +147,7 @@ static void kj_main_explode(int i) /* explosion(): its effect group is KoopaJrSh
 static void kj_kill_shells(void) { for (int i = 0; i < KJ_SHELLS; i++) kj.sh[i].state = 0; for (int i = 0; i < KJ_MAINS; i++) kj.ms[i].on = 0; } /* killActiveShells */
 static void kj_update_shells(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < KJ_SHELLS; i++) {
         KjShell *o = &kj.sh[i];
         if (!o->state) continue;
@@ -231,7 +231,7 @@ static void kj_killer_break(KjKiller *q)
 }
 static void kj_update_killers(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < KJ_KILLERS; i++) {
         KjKiller *q = &kj.kl[i];
         Killer *k = &q->k;

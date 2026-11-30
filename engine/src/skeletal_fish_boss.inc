@@ -220,7 +220,7 @@ static void sfg_set(SfGuard *g, int n) { g->nrv = n; g->st = -1; }
 static void sfg_se(SfGuard *g, u32 id) { se_start(id, &g->pos.x); }
 static void sfg_lv(SfGuard *g, int k, u32 id) { g->lv[k] = se_level(id, &g->pos.x, g->lv[k]); }
 static void sfg_bck(SfGuard *g, const char *c) { sfk_bck(g->a, "SkeletalFishGuard", c, 0); }
-static V3 sfg_player(void) { return vadd(mario->pos, vmul(mario->up, HIT_BODY_H)); } /* getPlayerCenterPos */
+static V3 sfg_player(void) { return mw.c; } /* getPlayerCenterPos: _2A0 */
 static void sfg_target(SfGuard *g, V3 *a1, V3 *a2, V3 *a3, int step) /* calcTarget */
 {
     float c = g->off.z + sfk.rc.coord + sfk.rc.speed * step;

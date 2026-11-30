@@ -48,7 +48,7 @@ static Kuribo *mk_find(void)
         if (kuribo[i].kind == WALK_MERAKING && kuribo[i].state != KURIBO_DEAD) return &kuribo[i];
     return NULL;
 }
-static V3 mk_center(void) { return vadd(mario->pos, vmul(mario->up, HIT_BODY_H)); } /* getPlayerCenterPos */
+static V3 mk_center(void) { return mw.c; } /* getPlayerCenterPos: _2A0 */
 static V3 mk_joint(const Kuribo *k, int j) /* a joint's world place from its last pose (AllRoot 0, Center 1, JointRoot 2, Top 7) */
 {
     if (!mk.w || j >= mk.nw) return vadd(k->pos, vmul(mk.up, mk.r));
@@ -190,7 +190,7 @@ static void mk_ices_update(const Kuribo *k)
         Hit h[1];
         c->bound = c->nrv >= 2 && kcl_query(c->pos, 60.0f * 1.3f, h, 1) > 0; /* initBinder 60 x 1.3 */
         /* attackSensor (body 80 x 1.3) */
-        if (vlen(vsub(mk_center(), c->pos)) < 80.0f * 1.3f + HIT_BODY_R && !mario->hurt_timer &&
+        if (vlen(vsub(msens.c, c->pos)) < 80.0f * 1.3f + HIT_BODY_R && !mario->hurt_timer &&
             mario_attack(player_mode == PM_ICE ? ATK_STRONG : ATK_FREEZE, c->pos))
             mk_ice_break(c, 1);
     }
@@ -448,7 +448,7 @@ static void mk_update(Kuribo *k)
         } else w_nrv(k, MK_DAMAGE);
     }
     /* attackSensor: the body on Mario */
-    else if (vlen(vsub(mc, body)) < mk.r + HIT_BODY_R) {
+    else if (vlen(vsub(msens.c, body)) < mk.r + HIT_BODY_R) {
         int push = k->nrv == MK_DAMAGE || k->nrv == MK_EXTINGUISH || mk_escaping(k) || k->nrv == MK_PRERECOVER || k->nrv == MK_RECOVER ||
                    k->nrv == MK_DEATHWAIT || k->nrv == MK_ANGRY1 || k->nrv == MK_ANGRY2 || k->nrv == MK_DEATH || player_mode == PM_ICE;
         if (push || mario->hurt_timer || !mario_attack(ATK_FREEZE, body)) mario_push_out(body, mk.r); /* sendMsgPush / EnemyAttackFreeze */
@@ -462,8 +462,8 @@ static void mk_update(Kuribo *k)
         else {
             V3 sp = vsub(mk.shock_p, vmul(mk.up, 100.0f)); /* both sensors (0, -100, 0) */
             float pr = HIT_BODY_R;
-            if (vlen(vsub(mc, sp)) < mk.shock_r[0] + pr && !(vlen(vsub(sp, mc)) < mk.shock_r[1] + pr)) {
-                V3 v = vsub(mc, sp);
+            if (vlen(vsub(msens.c, sp)) < mk.shock_r[0] + pr && !(vlen(vsub(sp, msens.c)) < mk.shock_r[1] + pr)) {
+                V3 v = vsub(msens.c, sp);
                 if (fabsf(vdot(v, mk.up)) < 200.0f && !mario->hurt_timer) {
                     v = vtangent(v, mk.up);
                     mario_attack(ATK_FLIP_MAXIMUM, vsub(mario->pos, v)); /* sendMsgEnemyAttackFlipMaximumToDir */

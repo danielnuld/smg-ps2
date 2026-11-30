@@ -11,6 +11,22 @@ Four agents in worktrees D:/smg-ps2-wt/{perf,release,goodegg,gaps} (branches age
 build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode>.elf, take PCSX2 in turns through
 `mkdir D:/smg-ps2-wt/pcsx2.lock`; only the release agent writes out/packs). From Git Bash call WSL as
 `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/d/...` (else the /mnt path is rewritten: E_INVALIDARG). Merged:
+- Mario's movement, the code-only batch of 2026-11-29 (mario-todo sections 1-4; branches mt/*, PR from mt/transport;
+  build, memcheck (_end -773120 B against the baseline), host tests, logicdiff --selftest; **not run in PCSX2 nor
+  against smg-native**). One commit per item, its message names the Petari functions: MLOG_FIND (suit items, rush
+  hosts, ledge candidates, floor codes) and logicdiff.py --align EV (1.2 / 1.3); H21 the dome blue star's 45-frame
+  slerp; B9 slip-up off a wall; H3 GCapture's bind, fillGapBindTrans and pose spin; A6 _4C8 / MarioActor _3E5; A14
+  checkHeadPoint's Fur flag _15; A5 forceSetHeadVecKeepSide / isNonFixHeadVec; A12 addVelocityFromArea skips every
+  rush (_934); A11 previous matrices for Move joints and CoconutTreeLeaf; C1 the wall-slope push (_17, _2C4); A16 / G1
+  the body sensor r 100 at _2A0 (60 at Spine1 hanging) and every use switched to it, auto rushes at
+  getNearestRushTarget's reach; G2 the spin hip drop's homing sensor; C2 mDrawStates._A; G5 landing type 1 off a
+  SuperSpinDriver; D1 CubeCamera arg1 (camera.py CARE: a pad byte, 0 in older packs); A2 / A10 _34 has no setter in
+  Petari (its ice branches dead); C5 hip / jump drop slide; D2 Ice Mario's ice wall; A9 checkGround's WKFALL nudges and
+  _414; E9 MarioClimb 0x1D; E2 tryDrop's carried-frame skip; E1 Teresa's wall balls, ThroughWall, checkStrikePointToMap
+  (_400 has no setter); J13 _544 has no countdown; H15 Sandstorm's camera and startTornadoCentering; L5 gravity / area
+  followers (slice.py FOLT, game.c fol_*). J5 MarioStick, A7 MarioBump, A8 MarioFrontStep: never reached in the US
+  main.dol (left out, comments say why). Needs the repack for L5 (slice.py) and D1 (camera.py); the rest is engine
+  only. What to run later: the end of docs/mario-todo.md.
 - MLOG: every MarioStatus, the jump kind, the rush host and the held object (mario-todo 1, 2026-11-29; code only, not
   run). game.c mlog_status: the status on top of the original's stack from the port's flags (talk: TalkDirector _59,
   td.demo; dark damage; dmg.st's Damage .. Flow; recovery / warp / point warp 0x13; step; sukekiyo / bury; first
