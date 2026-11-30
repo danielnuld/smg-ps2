@@ -527,7 +527,6 @@ static int tmk_offence;
 /* mario_launcher.inc: MarioLauncher (the cannon Mario rides) */
 static void ml_init(const Scene *s), ml_update(void), ml_landing(int damage), ml_draw_sight(void);
 static int ml_bind(Player *m), ml_bound(void), ml_flying(void);
-static V3 ml_head(void);
 static void basis_matrix(float m[16], V3 pos, V3 up, V3 fwd, float angle);
 static void dome_init(void);
 /* slice.py BRK_ARG: a class whose colour is its BRK stopped at the frame one of its args gives (setBrkFrameAndStop) draws
@@ -2758,6 +2757,8 @@ static int m_3AA; /* updateGravityVec's _3AA: frames left of the binder offset's
 static int m_334, m_flip1A; /* its _334 (frames the gravity is held), Mario _10._1A (drop off at the next move) */
 static V3 m_30C;           /* its _30C: the head at the turn */
 static V3 m_headv;         /* mHeadVec as the gravity turns it (Mario.cpp:662-768: eased to -gravity, not there at once) */
+static V3 m_land_head;     /* _1FC as the rush that set _3E 1 ended (endRush: mHeadVec); ponytail: kept, not eased by
+                            * postureCtrl over the fall */
 static V3 carry_d;         /* (below: the carried move, _184) */
 static float m_984; /* MarioActor _984: the bind ratio (updateBindRatio) */
 static V3 m_978, m_270; /* its _978: last frame's mVelocity (the move asked of the binder); _270 his place then */
@@ -10034,6 +10035,8 @@ static int update_launch(Player *m)
      * the path ends under a raised ground, not run again) */
     m_power_jump(m, step);
     if (L->starter) m->land_type = 2; /* MarioActor::endRush: ATYPE_SCENARIO_STARTER_BIND */
+    else if (L->start >= 45) { m->land_type = 1; m_land_head = vlen(m_headv) > 0.5f ? m_headv : m->up; } /* SuperSpinDriver's
+                              * ATYPE_SPIN_CANNON_BIND, a land-effect rush sensor, flags 0xC0000000: _3E 1 */
 
 #ifdef REPLAY
     printf("launch end: pos %d %d %d step %.1f %.1f %.1f\n", (int)m->pos.x, (int)m->pos.y, (int)m->pos.z, step.x, step.y, step.z);
@@ -19057,9 +19060,10 @@ static void m_proc_hip(Player *m)
 /* MarioSukekiyo / MarioBury (MarioSukekiyo.cpp; MarioStatus_Sukekiyo 0x1A head first, MarioStatus_Bury 0x1B to his
  * feet: one class) on a Sand floor: stuck with スケキヨ / 埋まり, his posture the ground's normal and his side (_14,
  * _20), until A or a spin (_4A: スケキヨ脱出 / 埋まり脱出 to its end); off the sand it closes. Bury starts from a hip
- * drop on Sand (procHipDrop) and from a hard landing on it (doLanding). ponytail: Sukekiyo starts only from doLanding's
- * landing type 1 head down (_3E 1: endRush off a land-effect rush sensor / MarioLauncher), which the port does not
- * have; MarioActor::_F44 and forceSetHeadVecKeepSide (his head is his up) not kept */
+ * drop on Sand (procHipDrop) and from a hard landing on it (doLanding, any landing type). Sukekiyo starts from
+ * doLanding's landing type 1 head down on floor code 13 / 30 / 5 / 23 (_3E 1: endRush off a land-effect rush sensor,
+ * MarioLauncher or SuperSpinDriver). ponytail: MarioActor::_F44 and forceSetHeadVecKeepSide (his head is his up) not
+ * kept; _1FC there is the head as the rush ended (m_land_head), not eased over the fall */
 static struct { int on, out; V3 up, side; } suke; /* on: 1 Sukekiyo, 2 Bury; out: _4A */
 static int sw_anim_busy(void);
 static void mario_material_fx(int k, V3 up, V3 at);
@@ -19277,7 +19281,7 @@ static void m_do_landing(Player *m)
         mario_named_fx("SuperSpinDriverEnd", NULL); mario_smoke(SMOKE_LAND_BIG); /* スーパースピンドライバ終了, 共通着地大 */
         if (!(m_sz > 0.9f)) keep = 1; /* !isStickFull */
         hard = 1;
-        if (vdot(ml_head(), m->ground_n) < 0.0f) {
+        if (vdot(m_land_head, m->ground_n) < 0.0f) {
             if (m->floor == 0x0D || m->floor == 0x1E || m->floor == 5 || m->floor == 0x17) { suke_start(m, 0); return; } /* changeStatus(mSukekiyo) */
             m_stop_walk(m);
             camera_shake(SHAKE_STRONG); /* startCamVib(4) */
@@ -25678,7 +25682,7 @@ static void update_mario_(void)
         m->grounded = m_check_ground(m);
         /* Mario::updateGroundInfo (Mario.cpp:1948): off a MarioLauncher (_3E 1) going down head first (_1FC along
          * gravity) within 170 of the ground under him, into it: he is put on it (setTrans(mShadowPos)) */
-        if (!m->grounded && m->land_type == 1 && m->height < 170.0f && vdot(m_jv(m), m->up) < 0.0f && vdot(ml_head(), m->up) < 0.0f) {
+        if (!m->grounded && m->land_type == 1 && m->height < 170.0f && vdot(m_jv(m), m->up) < 0.0f && vdot(m_land_head, m->up) < 0.0f) {
             V3 at, gn;
             if (map_drop(m->pos, m->up, 0.0f, 170.0f, &at, &gn) && vdot(m_jv(m), gn) < 0.0f) { m->pos = at; m->grounded = m_check_ground(m); }
         }
