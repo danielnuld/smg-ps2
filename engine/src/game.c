@@ -21812,10 +21812,46 @@ static void m_check_all_wall(Player *m)
  * (mVerticalSpeed, 500 at most) of his shadow, the last whose host has auto_efx_bitmap's SHDホーミング許可(地形) bit
  * (MarioActor::selectHomingInSuperHipDrop; the classes of those names by ObjNameTable): his jump is turned to its
  * sensor from his centre at the same speed, or, while he moves against his jump, turned back across the gravity. A
- * wall (front, side, back) ends the homing.
- * ponytail: the host's sensor taken at its instance's place; with no such part Petari homes on MarioActor::_4A8, the
- * sensor under him that his body sensor met (attackSensor, MarioActorOffensiveMsg.cpp:186): no sensor list here, each
- * class tests Mario itself */
+ * wall (front, side, back) ends the homing. The host's sensor: its first in the sensor list (hs_last), else its
+ * instance's place. With no such part MarioActor::_4A8 (m_homing_sensor). ponytail: a host with several sensors homes
+ * on the first it added, not on the one its collision was given
+ */
+/* MarioActor::selectNotHomingSensor: auto_efx_bitmap's names without SHDホーミング許可(地形) (bit 3), by their classes
+ * (ObjNameTable; the names no placed class has: わたげ発生源, ダミー敵, 電撃レール点, the 宝箱 kinds, アイス床,
+ * タマコロチュートリアル, 電撃ビリビリレール, 飾り足, タコヘイ墨, the run-time star pieces: as StarPiece) */
+static int m_not_homing(const char *cls)
+{
+    static const char *const t[] = {"PhantomTorch", "PhantomCandlestand", "TeresaMansionCandlestand", "CandlestandIceVolcano", "FireBubble",
+                                    "Pole", "PoleSquare", "OnimasuPivot", "Onimasu", "MarioLauncher", "SuperSpinDriver", "SpinDriver", "Plant",
+                                    "Trapeze", "Creeper", "EarthenPipe", "TimerPieceBlock", "TrampleStar", "ElectricRail", "Birikyu",
+                                    "CutBushGroup", "FlowerGroup", "FlowerBlueGroup", "SmallStone", "CircleShell", "CircleStrawberry",
+                                    "CoinFlower", "TreasureSpot", "ShootingStar", "SpinLeverSwitch", "CrystalCageS", "CrystalCageM",
+                                    "CrystalCageL", "FireBar", "StarPiece", "StarPieceGroup", "NeedlePlant", "UnizoLand", "ElectricBall",
+                                    "Mogu", "Butterfly", "MechaKoopaPartsRollerA"};
+    for (unsigned k = 0; k < sizeof t / sizeof *t; k++) if (!strcmp(cls, t[k])) return 1;
+    return 0;
+}
+/* MarioActor::_4A8 (attackOrPushSensor's end, MarioActorOffensiveMsg.cpp:189; cleared in movement, set by doObjCol on
+ * the last frame's pairs): of the sensors his eye (600 at _2A0; 1000 in a tornado) met, not in a damage (_InDamage) or
+ * a rush, the one under him (isUnderTarget: his place over it along its gravity) not selectNotHomingSensor, nearest to
+ * his gravity from _2A0 within 45 degrees (_4AC). 0 none, else its place in *at */
+static int m_homing_sensor(Player *m, V3 *at)
+{
+    float best = 3.1415927f / 4.0f, eye = m->tornado ? 1000.0f : 600.0f;
+    int has = 0;
+    if (dmg.st != DMS_NONE || tmk_riding()) return 0;
+    for (int i = 0; i < hs_nlast; i++) {
+        const HSen *e = &hs_last[i];
+        V3 d = vsub(e->c, mw.c);
+        if (vlen(d) >= eye + e->r || vlen(d) < 1e-6f) continue;
+        if (vdot(up_at(e->c, m->up), vsub(m->pos, e->c)) < 0.0f) continue; /* isUnderTarget */
+        if (e->kind == HS_SIMPLE && e->r == 30.0f) continue;             /* a star piece (hs_flip) */
+        if (e->host >= 0 && m_not_homing(sc->types + 32 * sc->objs[e->host].type)) continue;
+        float a = ang_abs(vnorm(d), vmul(m->up, -1.0f));
+        if (a < best) { best = a; *at = e->c; has = 1; }
+    }
+    return has;
+}
 static void m_hip_homing(Player *m)
 {
     static const char *const cls[] = {"PicketSwitch", "StinkBugSmall", "StinkBugParent", "Kabokuri", "SurfRay", "MagnumKiller", "SnowMan",
@@ -21828,9 +21864,16 @@ static void m_hip_homing(Player *m)
         for (unsigned k = 0; k < sizeof cls / sizeof *cls; k++)
             if (!strcmp(tn, cls[k])) target = h[i].inst; /* (diffAngleAbs under 45: it gives radians, always) */
     }
+    V3 sp;
+    int has = 0;
     if (target >= 0) {
         const float *im = insts[target].m;
-        V3 jv = m_jv(m), tj = vsub(v3(im[12], im[13], im[14]), mw.c); /* its sensor - _2A0 */
+        sp = v3(im[12], im[13], im[14]);
+        for (int i = 0; i < hs_nlast; i++) if (hs_last[i].host == insts[target].row) { sp = hs_last[i].c; break; }
+        has = 1;
+    } else has = m_homing_sensor(m, &sp);
+    if (has) {
+        V3 jv = m_jv(m), tj = vsub(sp, mw.c); /* its sensor - _2A0 */
         if (vlen(tj) > 1e-6f) tj = vmul(vnorm(tj), vlen(jv));
         if (vdot(m->last_move, jv) < 0.0f) m->hvel = vmul(m->hvel, -1.0f); /* -mJumpVec, its gravity part put back */
         else if (vdot(jv, tj) > 0.0f) m_set_jv(m, tj);
