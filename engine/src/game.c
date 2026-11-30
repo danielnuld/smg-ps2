@@ -2296,7 +2296,7 @@ static int kcl_each(V3 c, float radius, KclEach fn, void *ctx)
         if (!in->kcl || in->row == kcl_off_row || in->nokcl) continue;
         if (kcl_ml == -2 ? !in->movelimit : in->movelimit && in->row != kcl_ml) continue;
         if (in->beeflower && row_turn && row_turn[in->row] >= 3) continue; /* BeeFlowerHover: its collision off (HardTouch, Recover) */
-        if (in->screw == 2 && row_turn && row_turn[in->row] == 3) continue; /* ScrewSwitchReverse: invalidateCollisionParts at its throw */
+        if ((in->kparent >= 0 ? insts[in->kparent].screw : in->screw) == 2 && row_turn && row_turn[in->row] == 3) continue; /* ScrewSwitchReverse: invalidateCollisionParts at its throw */
         if (in->otamagma && ota.nrv == OTA_DEAD) continue;            /* drawn till then (game_draw) */
         if (in->tdoor && !door_solid(in)) continue;
         if (in->clipp && !ca_solid(in)) continue;                    /* SimpleClipPartsObj: its SW_A */
@@ -6831,7 +6831,7 @@ static void game_rebind_(void)
                                                * pose, the pool full at rebind: kcl_query poses it once it has one) */
         const Inst *o = &insts[i];
         const char *cn = o->md ? s->types + 32 * s->objs[o->row].type : "";
-        if (!o->md || !o->md->skin || o->kparent >= 0 || (strcmp(cn, "HoneyQueen") && strcmp(cn, "SandUpDownTriRock") && strcmp(cn, "SeaBottomTriplePropeller") && strcmp(cn, "BeamGoRoundPlanet") && strcmp(cn, "SnowMan") && strcmp(cn, "BumpAppearPlanet"))) continue;
+        if (!o->md || !o->md->skin || o->kparent >= 0 || (strcmp(cn, "HoneyQueen") && strcmp(cn, "SandUpDownTriRock") && strcmp(cn, "SeaBottomTriplePropeller") && strcmp(cn, "BeamGoRoundPlanet") && strcmp(cn, "SnowMan") && strcmp(cn, "BumpAppearPlanet") && strncmp(cn, "ScrewSwitch", 11) && strcmp(cn, "ValveSwitch"))) continue;
         for (int j = 0; j < o->md->skin->njoints; j++)
             for (int p = 0; ninsts < insts_cap; p++) {
                 char kn[48];
@@ -11042,7 +11042,8 @@ static void jet_reset(Inst *in, int reason) /* JetTurtle::reset */
 /* ScrewSwitch.cpp / ScrewSwitchReverse.cpp: Mario standing on the screw (its binder, 150 up) spins: he is drawn
  * to its middle (Adjust, 3 frames) and held while it screws (ScrewSwitchOn: 34 frames, the reverse one 75), then
  * its SW_A goes on and he is let go; it stays done. row_turn 0 waiting, 1 screwing, 2 done; row_step its frames.
- * ponytail: its collision does not follow the Screw joint, no ScrewSwitchOn animation for Mario
+ * Its collisions on their joints (slice.py JOINT_KCL_ONLY: ScrewCol on Screw, ScrewReceiveCol on ScrewReceive;
+ * ScrewReverseCol on Screw; ValveSwitch: ValveCol on Valve), following the clip
  * On the bind TWIST_START / SPIN_ATTACK; Screw: its clip, the MOVE level SE (30 / 25 frames), then ON, a very strong
  * rumble and shakeCameraNormal; ScrewSwitch: SW_A at the clip's end and Mario let go; ScrewSwitchReverse: at step 25
  * its collision goes and Mario is thrown 28 along its up (endBindAndPlayerJump), at the clip's end EXPLODE_S, SW_A,
@@ -16481,7 +16482,7 @@ static void update_screws(void)
             top = vadd(v3(jm[12], jm[13], jm[14]), vmul(up, 75.0f));
         }
         if (row_turn[row] == 0) {
-            int on = mario_ground == i || (!valve && mario->grounded && vlen(vsub(mario->pos, top)) < (in->screw == 2 ? 120.0f : 150.0f));
+            int on = mario_ground == i || (mario_ground >= 0 && insts[mario_ground].kparent == i) || (!valve && mario->grounded && vlen(vsub(mario->pos, top)) < (in->screw == 2 ? 120.0f : 150.0f));
             /* isOnPlayer(binder): its sensor (150, 150 up; the reverse one 120, 130 up). ponytail: his ground is often
              * the planet under its Screw joint collision, so standing in its binder counts */
             if (on && mario->spin_timer > 0) { row_turn[row] = 1; row_step[row] = 0; /* isMsgRushBegin on its binder */
