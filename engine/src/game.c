@@ -21698,16 +21698,17 @@ static int slider_update(Player *m) /* MarioSlider::update: 0 ends it */
 }
 
 /* tryDrop: off a ledge (cDropFrontSpeed 2); a front / side wall within 80 of his ground place keeps him on the ground,
- * pushed off it a tenth of the rest. The carried move (_184) across the gravity goes into the jump (a tenth of it
+ * pushed off it a tenth of the rest, unless a moving part carried him this frame (mDrawStates._B: checkEnforceMove's
+ * relative move, the port's carry_inst). The carried move (_184) across the gravity goes into the jump (a tenth of it
  * when it points at his ground place); _428 15 after the slope slides' clips; the Bee's mBeeGravityPowerTimeD and
- * air walk wait; ショート着地 keeps the slide (_23). _340 is read nowhere. ponytail: mDrawStates._B is not kept */
+ * air walk wait; ショート着地 keeps the slide (_23). _340 is read nowhere */
 static void m_try_drop(Player *m)
 {
-    if (mw.w8) {
+    if (mw.w8 && carry_inst < 0) {
         V3 h = vtangent(vsub(mw.p4E8, mw.ground_pos), m->up), n = tri_n(&mw.front);
         if (vdot(h, n) < 0.0f && vlen(h) < 80.0f) { m->grounded = 1; m->s350 = vadd(m->s350, vmul(n, (80.0f - vlen(h)) * 0.1f)); return; }
     }
-    if (mw.w1A) {
+    if (mw.w1A && carry_inst < 0) {
         V3 h = vtangent(vsub(mw.p500, mw.ground_pos), m->up), n = tri_n(&mw.side);
         if (vdot(h, n) < 0.0f && vlen(h) < 80.0f) { m->s350 = vadd(m->s350, vmul(n, (80.0f - vlen(h)) * 0.1f)); m->grounded = 1; return; }
     }
