@@ -1079,7 +1079,7 @@ static int st_manhole_upper(int i)
 static void st_manhole(Inst *in, StSt *g, int i)
 {
     if (in->kcl) g->kcl = in->kcl;
-    V3 p = v3(in->m[12], in->m[13], in->m[14]), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 p = v3(in->m[12], in->m[13], in->m[14]), mc = msens.c;
     if ((g->n == 0 || g->n == 2) && hip_hit && hip_inst == i) {
         g->n = 1; g->st = 0; obj_play(in, "rotation", 0, 0); in->kcl = NULL; /* invalidateCollisionParts */
         printf("manhole cover %d: open%c", in->row, 10);
@@ -1649,7 +1649,7 @@ static void st_bb_ring(Inst *in, StBb *o, StBbRing *b) /* RingBeam::exeSpread, a
         }
         b->lv = se_level(SE_EM_LV_RINGBEAM_MOVE, &sp.x, b->lv);
     }
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), d = vsub(mc, b->ec);
+    V3 mc = msens.c, d = vsub(mc, b->ec);
     if (vlen(d) < b->rad + HIT_BODY_R && !mario->hurt_timer && !mario_hidden) { /* the sensors meet */
         V3 h = vtangent(d, y);
         if (vlen(h) > 1e-6f && vlen(vsub(vmul(vnorm(h), b->rad), d)) <= 5.0f + HIT_BODY_R) {
@@ -1704,8 +1704,8 @@ static void st_bbeamers_update(void)
         for (int b = 0; b < ST_BB_RINGS; b++) if (o->b[b].on) st_bb_ring(in, o, &o->b[b]);
         /* attackSensor: its body pushes Mario (sendMsgPush) */
         V3 y = vnorm(v3(in->m[4], in->m[5], in->m[6])), body = vsub(v3(in->m[12], in->m[13], in->m[14]), vmul(y, 20.0f));
-        V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), out = vtangent(vsub(mc, body), mario->up);
-        float l = vlen(out), want = 120.0f + HIT_BODY_R * 0.6f;
+        V3 mc = msens.c, out = vtangent(vsub(mc, body), mario->up);
+        float l = vlen(out), want = 120.0f + 35.0f;
         if (vlen(vsub(mc, body)) < 120.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
 }
@@ -1900,7 +1900,7 @@ static int st_ccm(Inst *in, StSt *g) /* 1: the instances were bound again */
     rush = game_frame >= 400;
 #endif
     if (!st_ccm_end(g->n) && rush) { /* receiveOtherMsg ACTMES_RUSH_PLAYER_TOUCH: crashMario */
-        V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), sp = pos; /* updateHitSensor */
+        V3 mc = msens.c, sp = pos; /* updateHitSensor */
         float rad = 350.0f;
         if (g->on) {
             rad = 30.0f;
@@ -2687,7 +2687,7 @@ static void st_sboxes_update(void)
         if (!b) continue;
         int st = ++b->st, onp = mario_ground == i;
         float s = r->scale[0], dep;
-        V3 up = vmul(b->grav, -1.0f), body = vadd(b->pos, vmul(b->qy, -40.0f * s)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), side;
+        V3 up = vmul(b->grav, -1.0f), body = vadd(b->pos, vmul(b->qy, -40.0f * s)), mc = msens.c, side;
         /* control */
         if (in_death(b->pos) || in_water(b->pos, up, &dep)) { st_sb_kill(in, b); continue; }
         V3 sd = b->slidedir, norm;
@@ -3184,7 +3184,7 @@ static void st_bfs_update(void)
         o->g = vmul(up_at(o->pos, o->y), -1.0f);
         if (o->nrv == BF_WAIT) {
             if (st == 0) { o->vel = v3(0, 0, 0); o->nbs = 0; if (in) obj_play(in, "appearance", 0, 0); se_start(SE_EM_BLNFISH_PRE_DASH, &o->pos.x); }
-            V3 t = vsub(vadd(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), vmul(vadd(mario->hvel, vmul(mario->up, mario->vup)), 10.0f)), o->pos);
+            V3 t = vsub(vadd(msens.c, vmul(vadd(mario->hvel, vmul(mario->up, mario->vup)), 10.0f)), o->pos);
             float ratio = (float)o->nbs / 120.0f;
             o->s = (1.0f - ratio) * 1.0f + ratio * 1.5f;
             if (vlen(t) > 1e-3f) st_bf_frame_turn(o, o->z, vnorm(t), 0.1f); /* blendQuatFrontUp: its Z toward the target */
@@ -3207,7 +3207,7 @@ static void st_bfs_update(void)
             o->nbs++;
         }
         o->pos = vadd(o->pos, o->vel);
-        V3 b = st_bf_body(o), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 b = st_bf_body(o), mc = msens.c;
         if (vlen(vsub(mc, b)) < 100.0f * o->s + HIT_BODY_R) { /* attackSensor */
             if (o->nrv == BF_WAIT && st < 82) mario_push_out(b, 100.0f * o->s);
             else if (!mario_attack(ATK_MAXIMUM, b)) mario_push_out(b, 100.0f * o->s);

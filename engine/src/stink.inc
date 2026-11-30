@@ -255,7 +255,7 @@ static void stink_update(Kuribo *k)
     }
     if (!k->lvt[2]) return;
     /* Mario's messages */
-    V3 body = k->item ? vadd(k->pos, vmul(k->qy, 10.0f * s)) : k->pos, ms = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 body = k->item ? vadd(k->pos, vmul(k->qy, 10.0f * s)) : k->pos, ms = msens.c;
     float br = k->item ? 110.0f * s : 0.0f;
     int invinc = player_mode == PM_INVINCIBLE;
     if (in && sb_on_player(k) && (hip_hit || invinc)) { w_nrv(k, SBS_HIPDROPDOWN); return; } /* isMsgPlayerHipDropFloor; FloorTouch invincible */

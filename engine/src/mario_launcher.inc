@@ -32,7 +32,6 @@ static struct {
     V3 tp;                  /* mCameraTargetMtx's place (its axes the launcher's) */
     V3 pp, pu, pf;          /* mPlayerMtx: place, Y, Z */
     V3 sp, sv, sy, sz, reb; /* the shell: place, velocity, mBaseMtx's Y / Z, mReboundDir */
-    V3 head;                /* Mario's head vector as the bind ended (_1FC) */
     float rx, ry, bx, by;   /* CameraDPD mRealPointPos / mBlendPointPos */
     float mx;               /* the launcher's m[12] while its model is hidden */
     u32 lv_aim, lv_fly;
@@ -43,7 +42,6 @@ static struct {
 static void ml_set(int n) { mla.nrv = n; mla.st = -1; }
 static int ml_flying(void) { return mla.row >= 0 && mla.bound && mla.nrv == ML_FLIGHT; }
 static int ml_bound(void) { return mla.row >= 0 && mla.bound; }
-static V3 ml_head(void) { return mla.head; }
 static void ml_show_model(Inst *in, int on) /* showModel / hideModel */
 {
     if (!in || on == !mla.hidden) return;
@@ -117,7 +115,7 @@ static void ml_landing(int damage) /* doLanding(msg): damage the msg's (endBindA
     if (mario_anim) anim_play(mario_anim, "wallhit", 1.0f, 0, 15); /* !isBindedGround (the shell has no gravity: never) */
     /* MarioActor::endRush (mode 2: tryForceFreeJump), its front the base matrix's Z; ATYPE_MARIO_LAUNCHER_BIND: _3E 1,
      * mJumpVec = _938 (his last bound move) */
-    mla.bound = 0; mla.head = mla.pu;
+    mla.bound = 0; m_land_head = mla.pu; /* _1FC */
     mario_hidden = 0;
     m->pos = mla.pp;
     m->up = up_at(m->pos, m->up);
@@ -293,8 +291,8 @@ static void ml_update(void)
         Inst *in = row_inst(row);
         if (!in || m->launch >= 0 || pipe_seq || mario_hidden || demo_on || warp.from >= 0 || jb.inst >= 0 || coc.inst >= 0) continue;
         V3 y = vnorm(v3(in->m[4], in->m[5], in->m[6]));
-        V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H)), s = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(y, 20.0f)); /* sSensorOffsetY */
-        if (vlen(vsub(c, s)) >= 80.0f + HIT_BODY_R || !mode_rush("MarioLauncher")) continue; /* sSensorRadius */
+        V3 s = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(y, 20.0f)); /* sSensorOffsetY */
+        if (!mario_rush_near(s, 80.0f) || !mode_rush("MarioLauncher")) continue; /* sSensorRadius */
         ml_ready(row);
     }
     if (mla.row >= 0) ml_nerve();

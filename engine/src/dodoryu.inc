@@ -225,7 +225,7 @@ static void dd_rumble(void) /* tryRumblePad */
     float d = vlen(vsub(mario->pos, dd.pos));
     if (d < 500.0f) m_pad_vib(0); else if (d < 1000.0f) m_pad_vib(1); /* sRumblePadNearDist / FarDist */
 }
-static V3 dd_mc(void) { return vadd(mario->pos, vmul(mario->up, HIT_BODY_H)); }
+static V3 dd_mc(void) { return msens.c; }
 /* --- the rail --- */
 static V3 dd_rail_at(float c) { return rail_at(dd.rail, dd.rn, c); }
 static V3 dd_rail_dir(float c) /* calcRailDirectionAtCoord */
