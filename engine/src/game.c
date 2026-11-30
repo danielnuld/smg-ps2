@@ -17382,7 +17382,8 @@ static float m_sz; /* (mStickPos.z, below) */
  * (only ObjNameTable names it): not ported.
  * The sudden gravity turn (updateGravityVec, m_gravity_turn) sets _10.turning, which clears the 2D stick on the ground.
  * A moving part's face in 2D pushes him: createAtField (m_create_at_field).
- * ponytail: checkForceGrounding and beforeJumping2D's _628 (read nowhere) are not kept */
+ * beforeJumping2D's _628 (set there, zeroed by clear2DStick) is read nowhere in Petari: nothing to keep.
+ * ponytail: checkForceGrounding's 2D branch (mDrawStates._0: the move kept along the gravity) is not kept */
 static struct {
     int on, circ, was, was_circ;   /* mMovementStates._37, _10._15; last frame's (_20._37, _28 bit 10) */
     V3 fx, fy, fz;                 /* _F4: the area's rotation (its columns) */
