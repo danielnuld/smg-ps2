@@ -83,6 +83,7 @@ static V3 polar(float len, float pitch, float yaw) /* CameraCalc.cpp:25-29 */
     return v3(len * cosf(pitch) * sinf(yaw), len * sinf(pitch), len * cosf(pitch) * cosf(yaw));
 }
 static const CamParam *param(void) { return cur >= 0 ? &cams[cur] : &null_cam; }
+static CamParam bh_cam; /* the black hole's event chunk (camera_event_black_hole); its roll moves (CameraBlackHole::calc) */
 
 /* rotate v about unit axis k by angle a (TQuat4f::setRotate(axis, angle) + transform), Rodrigues */
 static V3 rot_axis(V3 v, V3 k, float a)
@@ -600,6 +601,24 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *eye = type_eye; *watch = dw; *up = du;
         break;
     }
+    case CAM_BLACK_HOLE: { /* CameraBlackHole.cpp: reset: the watch point the hole (WPoint); the eye on the line from
+                           * it through Mario (BasePos), at his distance + 0.7 of what the last eye's is past it, the
+                           * up turned as the view turns there (setRotate(watchDir, camWatchDir)); either way zero:
+                           * the eye and up kept. calc: the fovy and roll kept, the roll + 0.002 a frame */
+        static V3 be, bw, bu;
+        if (fresh) {
+            V3 wp = vec(p->wpoint), d = vsub(vec(p->axis), wp), wd = vsub(type_eye, type_watch);
+            bw = wp; be = type_eye; bu = type_up;
+            if (vlen(d) > 1e-6f && vlen(wd) > 1e-6f) {
+                float cd = vlen(d), td = vlen(vsub(type_eye, wp));
+                bu = rotate_between(vnorm(wd), vnorm(d), type_up);
+                be = vadd(wp, vmul(vnorm(d), cd + (td - cd) * 0.7f));
+            }
+        }
+        if (p == &bh_cam) bh_cam.roll += 0.002f;
+        *eye = be; *watch = bw; *up = bu;
+        break;
+    }
     case CAM_EYEPOS_FIX_THERE: { /* CameraFixedThere.cpp: the eye stays where the last camera left it */
         *eye = type_eye;
         V3 f = vnorm(vsub(w, type_eye));
@@ -867,6 +886,23 @@ void camera_event_death(int abyss)
     ev_first = 0; ev_n = 1;
     cur = -3;
     timer = 0; camint = ev_code->camint; fresh = 1;
+    type_eye = f_eye; type_watch = f_watch; type_up = pose_up;
+}
+
+void camera_event_black_hole(V3 hole, V3 pos)
+{
+    float roll = ev_on ? ev_cam()->roll : param()->roll; /* CameraLocalUtil::getRoll(mCameraMan) */
+    memset(&bh_cam, 0, sizeof bh_cam);
+    bh_cam.kind = 'e'; bh_cam.type = CAM_BLACK_HOLE; bh_cam.camint = 240; bh_cam.evfrm = -1; bh_cam.fovy = 45.0f;
+    bh_cam.flags = 16 | 64; /* collisionoff, enableErpFrame */
+    bh_cam.wpoint[0] = hole.x; bh_cam.wpoint[1] = hole.y; bh_cam.wpoint[2] = hole.z;
+    bh_cam.axis[0] = pos.x; bh_cam.axis[1] = pos.y; bh_cam.axis[2] = pos.z;
+    bh_cam.roll = roll;
+    ev_code = &bh_cam;
+    ev_on = 1; ev_ending = 0; ev_i = 0; ev_t = 0; ev_player = 1;
+    ev_first = 0; ev_n = 1;
+    cur = -3;
+    timer = 0; camint = bh_cam.camint; fresh = 1;
     type_eye = f_eye; type_watch = f_watch; type_up = pose_up;
 }
 

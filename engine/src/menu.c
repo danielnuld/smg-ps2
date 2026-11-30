@@ -5171,8 +5171,8 @@ static void bt_draw(void) { if (bt.alive) { render_world_done(); lyt_draw(bt.l);
 /* --- CometRetryButton (Screen/CometRetryButton.cpp: "RetryButton"; GameScene::exeCometRetryAfterMiss, a comet's
  * scenario): MissLeftWait (its PlayerMissLeft till it is dead, then the buttons), Wait (SE_SY_TALK_SELECT_YES / NO),
  * Decided, End (the buttons gone: requestChangeStageAfterMiss / requestChangeStageGoBackAstroDome: crb.result 1 / 2,
- * game.c miss_after_wipe). ponytail: forceOpenWipeCircle / forceCloseWipeCircle not made (the miss's wipe stays shut
- * under it) */
+ * game.c miss_after_wipe, which forces the wipe circle open at appear and shut at kill: forceOpenWipeCircle /
+ * forceCloseWipeCircle, under the miss's closed Koopa wipe). The pad picks a button with game_cursor_menu's cursor */
 enum { CRB_MISSLEFTWAIT, CRB_WAIT, CRB_DECIDED, CRB_END };
 static struct { LytInst *l; Btn yes, no; u8 alive, result; int left; Nrv n; } crb;
 static void crb_init(void)
