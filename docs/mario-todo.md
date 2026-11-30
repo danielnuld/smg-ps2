@@ -13,9 +13,10 @@ image size in mind (memcheck); describe the original, do not paste it.
 
 ## 1. Harness groundwork that is only code (phase 0)
 
-- [ ] Port's MLOG: write MarioStatus for every status (today only 10; damage, step, flow, warp, recovery, bury, talk,
+- [x] Port's MLOG: write MarioStatus for every status (today only 10; damage, step, flow, warp, recovery, bury, talk,
       first-person and wait print 0), plus player mode, jump kind (`_430`), rush host and held object, so every later
-      comparison can align on them.
+      comparison can align on them. (Done: game.c mlog_status / mlog_rush / mlog_held, `pm jk rh ho` on both
+      lines; not ported, so never printed: FireDamage, AbyssDamage, Stick, Climb, Bump, FrontStep.)
 - [ ] `MLOG_FIND`: every suit item (Bee/Boo/Fire/Ice/Spring/Rainbow/Flying), rush host (launch/sling/pull star, pods,
       cannon, pipe, poles, ropes), ledge candidates and floor/wall codes per galaxy, printed from the packs.
 - [ ] `tools/logicdiff.py`: an align-on-event option (compare from the first frame both sides enter a status).
@@ -101,3 +102,9 @@ One line per finished item: replay name, galaxy/scenario, what must match. Known
   through the put hook crashes the original.
 - Pull Star: StarDustGalaxy/1, first GCaptureTarget at (-1603, -20936, -19707).
 - Good Egg egg-walk / egg-slope: tools/logicref/egg-walk.json, egg-slope.json.
+
+Finished items:
+- MLOG statuses (section 1): rebuild smg-native's ref ELF (ref-wt, oracle_mario.cpp with `jk rh ho`), rerun egg-walk
+  on both: the status column must stay None / matching, `rh` ScenarioStarter at g 0 on both sides only if the
+  original's flight still binds then, `jk` equal at each jump (0 / 1 / 2 / 5 ...). Then a launch star and a Pole run
+  for `rh`, a BombHei pick-up for `ho`.
