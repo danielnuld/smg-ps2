@@ -5797,9 +5797,25 @@ static void m_power_jump(Player *m, V3 v);
  * normal jump status; HipDropBound (BoundHipDrop, LAND_L) sinks him 6 - ease out a frame for 15 steps, then 43 along
  * its up (TrampolineJumpHigh, BOUND_L, PV_JUMP_JOY); the sub stick steers the throw (3 x its length across it). A
  * star piece: StarPieceBound (Bound, LAND_S). Back to Wait at its clip's end. row_turn: 0 wait, 1 trample, 2 high
- * trample, 3 hip drop, 4 star piece; row_step its step; jstand_pos the held place. ponytail: the bound actor's base
- * matrix is not turned to the stick (updateBindActorMtx); its collision stays on while it holds him */
+ * trample, 3 hip drop, 4 star piece; row_step its step; jstand_pos the held place. While it holds him his base matrix
+ * turns 0.4 a frame (blendMtxRotate) to its gravity's up and the stick's world way (updateBindActorMtx: jstand_q).
+ * ponytail: its collision stays on while it holds him */
 static V3 jstand_pos;
+static Quat jstand_q;
+static Quat q_lerp(Quat a, Quat b, float t), q_from_axes(V3 x, V3 y, V3 z), q_front_up(V3 f, V3 up);
+static void q_axes(Quat q, V3 *x, V3 *y, V3 *z);
+static V3 m_world_pad_dir(float x, float y);
+static void jstand_turn(V3 up) /* updateBindActorMtx: calcMtxFromGravityAndZAxis(its gravity, the stick's world way) */
+{
+    V3 cx, cz;
+    q_axes(jstand_q, &cx, NULL, &cz);
+    V3 z = m_world_pad_dir(pad_lx(), pad_ly()); /* calcPlayerWorldPadDir(getSubPadStickX / Y) */
+    if (vlen(z) < 0.001f) z = cz; /* isNearZero: his base matrix's Z */
+    if (vlen(vcross(z, up)) < 0.001f) z = vcross(cx, up); /* (along the up: his X x the up) */
+    V3 x = vnorm(vcross(up, z)); /* makeMtxUpFrontPos */
+    jstand_q = q_lerp(jstand_q, q_from_axes(x, up, vcross(x, up)), 0.4f);
+    q_axes(jstand_q, NULL, &mario->up, &mario->face);
+}
 static int jstand_prev = -1; /* mario_ground last frame */
 static int jstand_clip_over(const char *clip, int st) { char n[48]; int mode; snprintf(n, sizeof n, "jumpstand/%s", clip); return st >= anim_clip_info(n, &mode); }
 static int jstand_star(V3 p) /* a star piece shot: isMsgStarPieceAttack (not while it holds him): 1 if it took it */
@@ -5830,6 +5846,7 @@ static void update_jumpstands(void)
             if (mario_ground != i || prev == i || mario->launch >= 0) continue;
             *ph = hip_hit ? 3 : 1; *t = 0;
             jstand_pos = mario->pos;
+            jstand_q = q_front_up(mario->face, mario->up); /* his base matrix at the bind */
             pad_rumble(RUMBLE_MIDDLE); /* tryToStartBind */
             obj_play(in, hip_hit ? "boundhipdrop" : "bound", 0, 0);
             printf("jump stand %d: %s\n", in->row, hip_hit ? "hip drop" : "trample");
@@ -5849,15 +5866,13 @@ static void update_jumpstands(void)
             }
             mario->pos = jstand_pos;
             mario->hvel = v3(0, 0, 0); mario->vup = 0; mario->hip = 0;
+            if (*t < hold) jstand_turn(up_at(v3(in->m[12], in->m[13], in->m[14]), mario->up)); /* isMsgUpdateBaseMtx (its mGravity) */
             if (*t == hold) { /* endBindAndShootUp */
                 float v = *ph == 3 ? 43.0f : *ph == 2 ? 32.0f : 26.0f;
                 V3 jv = vmul(*ph == 3 ? up : up_at(mario->pos, mario->up), v); /* High: its up; else -gravity */
                 float sl = sqrtf(pad_lx() * pad_lx() + pad_ly() * pad_ly());
-                if (sl > 0.1f) { /* calcPlayerWorldPadDir x 3 x its length, across the throw */
-                    V3 mu = vnorm(jv), cf = vnorm(vtangent(vsub(mario->pos, cam_pos), mu)), cr = vnorm(vcross(cf, mu));
-                    V3 st = vmul(vadd(vmul(cr, pad_lx()), vmul(cf, pad_ly())), 3.0f * sl);
-                    jv = vadd(jv, vtangent(st, mu));
-                }
+                if (sl > 0.1f) /* calcPlayerWorldPadDir x 3 x its length, across the throw */
+                    jv = vadd(jv, vtangent(vmul(m_world_pad_dir(pad_lx(), pad_ly()), 3.0f * sl), vnorm(jv)));
                 se_start(*ph == 3 ? SE_OJ_JUMP_STAND_BOUND_L : *ph == 2 ? SE_OJ_JUMP_STAND_BOUND_M : SE_OJ_JUMP_STAND_BOUND_S, &in->m[12]);
                 se_start(*ph == 3 ? SE_PV_JUMP_JOY : *ph == 2 ? SE_PV_JUMP_L : SE_PV_JUMP_M, &mario->pos.x); /* startSoundPlayer */
                 m_power_jump(mario, jv); /* endBindAndPlayerJump */
@@ -17754,6 +17769,12 @@ static void m_stick_margin(float *px, float *py)
         else y = y > 0 ? (y - MC.mStickMarginY) / (1.0f - MC.mStickMarginY) : (y + MC.mStickMarginY) / (1.0f - MC.mStickMarginY);
     }
     *px = x; *py = y;
+}
+static V3 m_world_pad_dir(float x, float y) /* MarioModule::calcWorldPadDir: zero for a still stick, the margins, calcMoveDir */
+{
+    if (fabsf(x) < 0.001f && fabsf(y) < 0.001f) return v3(0, 0, 0);
+    m_stick_margin(&x, &y);
+    return m_move_dir(x, y);
 }
 
 /* Mario::inputStick: x 1.5, clamped, |stick| under 0.01 is 0, angles within mStickAngleMargin of an axis snap to it */
