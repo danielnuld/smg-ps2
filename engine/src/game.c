@@ -25488,8 +25488,8 @@ static void update_mario(void)
  * mBlackHoleScaleLimit); step 60 the miss (マリオ奈落 / ゲームオーバー: miss() with the abyss's voice), step
  * mBlackHoleHideTime he is hidden (_482) with ブラックホール消滅 (MarioDieBlackHoleVanish).
  * A hole without its own camera starts the BlackHoleCamera (camera_event_black_hole) unless in a PlaneModeCube.
- * ponytail: no star pointer death mode,
- * a build without the miss events (MISS_EVENTS) ends it at the miss */
+ * Its first step starts the star pointer's DemoMarioDeath mode (startStarPointerModeDemoMarioDeath: game_tick).
+ * ponytail: a build without the miss events (MISS_EVENTS) ends it at the miss */
 static void bh_start(Player *m, const Inst *in)
 {
     memset(&bh, 0, sizeof bh);
@@ -26607,11 +26607,13 @@ static void miss_after_wipe(void)
 {
     if (mev.pf == 30) { /* requestEndMissDemo: a comet's scenario has the CometRetryButton (its own PlayerMissLeft) */
         miss_retry = cur_comet()[0] && menu_comet_retry_appear(lives);
+        if (miss_retry) menu_wipe_circle_force(0); /* exeCometRetryAfterMiss: forceOpenWipeCircle */
         if (!miss_retry && !cur_comet()[0]) menu_miss_left_start(lives);
     }
     if (mev.pf++ < 30) return;
     if (miss_retry) { /* CometRetryButton::exeEnd: requestChangeStageAfterMiss / requestChangeStageGoBackAstroDome */
         int r = menu_comet_retry_result();
+        if (r) menu_wipe_circle_force(1); /* CometRetryButton::kill: forceCloseWipeCircle */
         if (r == 1) seq_galaxy_move(SEQ_MISS, NULL, -1, -1, 0);
         else if (r == 2) seq_galaxy_move(SEQ_GALAXY_OUT, NULL, 1, -1, 0);
     } else if (menu_miss_left_dead()) seq_galaxy_move(SEQ_MISS, NULL, -1, -1, 0);
@@ -62318,7 +62320,7 @@ void game_update(void)
        * DemoMarioDeath (MarioActor's miss) / PowerStarGetDemo) */
         menu_pointer_request(SPM_GAME);
         if (demo_on || in_opening) menu_pointer_request(SPM_DEMO);
-        if (mev.on) menu_pointer_request(SPM_DEMOMARIODEATH);
+        if (mev.on || bh.on) menu_pointer_request(SPM_DEMOMARIODEATH); /* (the game over nerves; the black hole's from its first step) */
         if (star_demo) menu_pointer_request(SPM_POWERSTARGETDEMO);
     }
     if (!opening_on && starter >= 0 && game_frame == 2) { /* ScenarioStarter::exeRailMove: the flight in (SpinDriverShootPath) */
