@@ -341,6 +341,7 @@ typedef struct {
     float mspin;      /* SuperSpinDriver _13C: the spin over mloop..mend */
     u32 lvc;          /* SE_OJ_LV_SPIN_DRV_CAPTURE's handle */
     int done;         /* SuperSpinDriver arg6 1: its ドライバ出現済み already-done flag (sequence.c), -1 none */
+    int nonact, empty; /* SuperSpinDriver: NonActive until its SW_A (2: its clip started); a Green's offUse (Empty*) */
 } Launch;
 #define LAUNCH_BIND 300.0f
 
@@ -3389,6 +3390,10 @@ void game_init(const Scene *s, const unsigned char *blob)
         L->row = i;
         L->shown = -1; L->shine = 0; L->lv = 0; L->clip_r = 0; L->appear = 0;
         L->done = -1;
+        /* SuperSpinDriver::init: useStageSwitchReadA: NonActive, or EmptyNonActive when not isRightToUse (a Green, colour
+         * 1, before isOnGameEventFlagGreenDriver: SpecialStarGreenAll) */
+        L->nonact = super && r->type != t_starter && r->sw[SW_A] >= 0;
+        L->empty = L->nonact && r->type == t_super[2] && !gd_flag_is_on("SpecialStarGreenAll");
         if (super && r->type != t_starter && r->arg[6] == 1) { /* initAppearState: not appeared at once, arg6 1 */
             int wait = r->sw[SW_APPEAR] >= 0;
             for (int k = 0; k < ngroup_wait; k++) wait |= group_wait[k].row == (int)i; /* joinToGroupArray 惑星出現 */
@@ -26003,6 +26008,8 @@ static void update_mario_(void)
         int on = row_shown(L->row);
         if (on && !L->shown) { /* appear: isUseAppearCamera ? requestStartDemo 出現 : Appear */
             L->appear = launch_appear_frames(L) > 0 ? -1 : 1;
+            L->empty = !small && (int)sc->objs[L->row].type == scene_type(sc, "SuperSpinDriverGreen") &&
+                       !gd_flag_is_on("SpecialStarGreenAll"); /* SuperSpinDriver::appear: offUse, requestEmptyAppear */
             if (L->done >= 0) { seq_done_update(L->done, 1); printf("launch row %d: ドライバ出現済み set" "\n", L->row); } /* updateAlreadyDoneFlag */
         }
         L->shown = on;
@@ -26014,7 +26021,17 @@ static void update_mario_(void)
         else if (L->shine) L->shine--;
         if (on && !L->cool && m->launch != i && L->shine)
             L->lv = se_level(L->start < 45 ? SE_OJ_LV_SPIN_DRV_SHINE : SE_OJ_LV_S_SPIN_DRV_SHINE, &L->pos.x, L->lv);
-        if (!on || L->cool || m->launch == i) L->wait = -1;
+        if (on && !L->appear && L->nonact) { /* exeNonActive / exeEmptyNonActive */
+            if (L->empty && gd_flag_is_on("SpecialStarGreenAll")) L->empty = 0; /* isRightToUse: onUse, NonActive */
+            if (sw_on(&sc->objs[L->row], SW_A)) { /* listenStageSwitchOnA: requestActive (requestAppear / requestEmptyAppear) */
+                L->nonact = 0;
+                L->appear = launch_appear_frames(L) > 0 ? -1 : 1;
+            } else if (!L->empty) {
+                if (L->nonact == 1) { launch_play(L, "nonactive"); L->nonact = 2; } /* first step: startBck NonActive */
+                if (swing) L->rotv = fminf(L->rotv + 0.1f, 0.23f); /* addSwingSignRotateY */
+            }
+        } else if (on && !L->appear && L->empty && gd_flag_is_on("SpecialStarGreenAll")) L->empty = 0; /* exeEmptyWait: onUse, Wait */
+        if (!on || L->cool || m->launch == i || L->appear || L->nonact || L->empty) L->wait = -1; /* not in its Wait nerve */
         else { /* exeWait */
             if (++L->wait == 0) launch_play(L, "wait"); /* first step: startBck Wait */
             if (small) { if (swing) L->rotv += 0.05f; if (L->shine) L->rotv += 0.008f; }
@@ -26037,7 +26054,7 @@ static void update_mario_(void)
             float dist = vlen(vsub(vadd(m->pos, vmul(m->up, BODY_RADIUS)), L->pos));
             if (L->cool || !row_shown(L->row) || dist >= LAUNCH_BIND || !mode_rush(sc->types + 32 * sc->objs[L->row].type))
                 continue;
-            if (L->start >= 45 && L->wait <= 90) continue; /* isNerveEnableBind: sCanBindTime */
+            if (L->wait < 0 || (L->start >= 45 && L->wait <= 90)) continue; /* isNerveEnableBind: in Wait (sCanBindTime) */
             int cap = !swing;
             if (cap && (L->starter || !L->pull || !L->far || dist >= 240.0f)) continue;
             {
