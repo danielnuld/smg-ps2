@@ -919,7 +919,7 @@ static struct { int inst, cool, rev; u32 spin; V3 pt, vel, side, front; } jb = {
 static void drop_carried(void), drop_damage(void); /* rushDropThrowMemoSensor / damageDropThrowMemoSensor */
 static int rush_drop(int bound) { if (bound) drop_carried(); return bound; } /* MarioActor::settingRush on a bind */
 static struct { int inst, phase, t, drop, row, dground, dwall; V3 dir, head, vel, dgrav;
-                V3 d9c, c0, cc, gn, wn, rn; float s8c, om[16]; int gr, wl, rf, gcode, wcode, rcode, wet, oriented; /* Throwing: _9C, _C0, _CC, its binder's faces and wall codes, _8C, its pose */
+                V3 d9c, c0, cc, gn, wn, rn; float s8c, om[16]; int gr, wl, rf, gcode, wcode, rcode, wet, oriented, tk, ti; /* Throwing: _9C, _C0, _CC, its binder's faces and wall codes, _8C, its pose; tk / ti its homing target _98 (jet_cand's kind, 0 none, and index) */
               } jet = {.inst = -1}; /* the JetTurtle Mario holds or threw
                                                                 * (update_jets; row / head / vel kept for a rebind); drop:
                                                                 * MarioSwim::dropJet's releaseThrowMemoSensor asked */
@@ -10979,8 +10979,9 @@ static int cocoon_update(Player *m)
  * of him); a spin throws it along his front (Throwing) at sThrowSpdStraight (30, arg1 0: 20) a frame; it blows away the
  * walkers it touches (JetTurtleAttack: Unizos too) and is gone (reset) on a wall, after sResetStep (300, arg1 0: 480)
  * frames or 10000 from home; then it is back at home (Restart). jet.phase 1 held, 2 thrown. In water Mario jets with it
- * (MarioSwim) and dropJet throws it along his swim front. ponytail: no homing on enemies, no bounding off rebound walls,
- * no gravity in its flight, no BrakeLamp / SwimBubble / BulletWater effects, held at his hands' place as on land
+ * (MarioSwim) and dropJet throws it along his swim front; a red or golden one homes on a SearchTurtle member (exeThrowing,
+ * the eye's attackSensor), it bounds off Rebound faces and bends to the gravity. ponytail: held at his hands' place as on
+ * land
  * attackSensor: the first walker taking its ACTMES_JET_TURTLE_ATTACK (a HitAll: walkers die, Unizo doBreak, Gesso
  * knockOut, Poihana tryShock + stopSceneForDefaultHit 3, Snakehead TurtleDown) ends it: shakeCameraWeak, reset(0);
  * a wall too; sResetStep: reset(1) past 5000 from home, else reset(0); past 10000 reset(1). reset: Explosion /
@@ -16530,6 +16531,8 @@ static void ge_knock(Kuribo *k, V3 from);
 static void w_nrv(Kuribo *k, int n);
 static int noko_turtle(Kuribo *k, V3 p, V3 v);
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
+static float ang_abs(V3 a, V3 b);
+static int jet_cand(int kind, int i, V3 *pos, float *r);
 static void jet_bound(void) /* JetTurtle::bound: _9C off the faces it binds (sBoundReductionXZ 0.8 ground / roof, sBoundReductionY 0.9 wall) */
 {
     float s;
@@ -16637,7 +16640,7 @@ static void update_jets(void)
                 /* receiveMsgThrow: _9C the player's throw vector, _8C his speed for the plain shell (_92 0), _C0 the place */
                 jet.d9c = vnorm(jet.drop ? jet.dir : mario->face);
                 jet.s8c = type == 0 ? vlen(vadd(mario->hvel, vmul(mario->up, mario->vup))) : 0.0f;
-                jet.c0 = in->head; jet.gr = jet.wl = jet.rf = 0;
+                jet.c0 = in->head; jet.gr = jet.wl = jet.rf = 0; jet.tk = 0; /* (_98 none: the player's throw) */
                 in->hvel = vmul(jet.d9c, jet.s8c + (const float[]){30, 20, 30}[type]); /* sThrowSpdStraight */
                 jet.drop = 0;
                 jet.phase = 2; jet.t = 0;
@@ -16669,10 +16672,11 @@ static void update_jets(void)
         if (jet.inst == i && jet.phase == 2) { /* Throwing */
             /* exeThrowing: its speed _8C + sThrowSpdStraight along _9C; a wall or roof resets it unless its wall code
              * is Rebound (bound(): 0.9 off a wall, 0.8 off a roof or ground); _9C bends to the gravity by
-             * sGravityLevel where the gravity changes; no gravity resets it; its pose its velocity ahead, -gravity
-             * up; reset after sResetStep or 10000 from the throw (reason 1 over 5000). Its binder: 35 at 20 along
-             * its Y. ponytail: no homing (the eye sensor's SearchTurtle target, BulletSearch), JET_TURTLE_ATTACK to
-             * the binded faces' sensors only through the hit list below */
+             * sGravityLevel where the gravity changes (not while homing); no gravity resets it; its pose its velocity
+             * ahead, -gravity up; reset after sResetStep or 10000 from the throw (reason 1 over 5000). Its binder: 35
+             * at 20 along its Y. A red or golden shell homes (_98: its eye's SearchTurtle target, jet_cand) at
+             * sThrowSpdHoming. ponytail: JET_TURTLE_ATTACK to the binded faces' sensors only through the hit list
+             * below */
             static const float grav_lv[3] = {0.017f, 0.01f, 0.0055f}; /* sGravityLevel */
             static const char *const blur[3] = {"Blur", "BlurRed", "BlurGold"};
             int st = jet.t++, gone = 0, reason = 0;
@@ -16688,7 +16692,15 @@ static void update_jets(void)
             fx_named("JetTurtle", jet.wet ? "WaterBlur" : blur[shell], in->m, jw, (const char *)in + 2);
             if (st == (const int[]){300, 480, 300}[type]) { gone = 1; reason = fh > 5000.0f; } /* sResetStep */
             else {
-                in->hvel = vmul(vlen(jet.d9c) > 1e-6f ? vnorm(jet.d9c) : jet.d9c, jet.s8c + (const float[]){30, 20, 30}[type]);
+                V3 tp;
+                if (jet.tk && jet_cand(jet.tk, jet.ti, &tp, NULL) <= 0) jet.tk = 0; /* _98 no longer mValidByHost */
+                if (jet.tk) { /* _9C turned 0.2 to its target, at sThrowSpdHoming; Bullet / BulletWater again after BulletSearch */
+                    V3 to = vsub(tp, in->head);
+                    blend_sphere(jet.d9c, vlen(to) > 1e-6f ? vnorm(to) : to, &jet.d9c, 0.2f);
+                    if (in->anim && in->anim->done) obj_play(in, in_water(in->head, mario->up, &dep) ? "bulletwater" : "bullet", 0, 0);
+                    in->hvel = vmul(vlen(jet.d9c) > 1e-6f ? vnorm(jet.d9c) : jet.d9c, jet.s8c + (const float[]){24, 20, 24}[type]);
+                } else
+                    in->hvel = vmul(vlen(jet.d9c) > 1e-6f ? vnorm(jet.d9c) : jet.d9c, jet.s8c + (const float[]){30, 20, 30}[type]);
                 if (fh > 10000.0f) { gone = 1; reason = 1; }
                 else {
                     if (jet.wl || jet.rf) {
@@ -16700,8 +16712,10 @@ static void update_jets(void)
                 V3 gv = vmul(up_at(in->head, v3(0, 0, 0)), -1.0f); /* calcGravityVector */
                 if (!gone && vlen(gv) < 0.001f) { gone = 1; camera_shake(SHAKE_WEAK); }
                 if (!gone) {
-                    if (gv.x != jet.cc.x || gv.y != jet.cc.y || gv.z != jet.cc.z) blend_sphere(jet.d9c, gv, &jet.d9c, grav_lv[type]);
-                    jet.cc = gv;
+                    if (!jet.tk) { /* (no target only) */
+                        if (gv.x != jet.cc.x || gv.y != jet.cc.y || gv.z != jet.cc.z) blend_sphere(jet.d9c, gv, &jet.d9c, grav_lv[type]);
+                        jet.cc = gv;
+                    }
                     /* its binder */
                     V3 y = vnorm(v3(in->m[4], in->m[5], in->m[6])), ctr = vadd(in->head, vmul(y, 20.0f)), to = m_bind(ctr, in->hvel, 35.0f);
                     float dg = -1.0f, dw = -1.0f, dr = -1.0f;
@@ -16744,7 +16758,24 @@ static void update_jets(void)
                 if (e->kind == WALK_BEGOLAUNCH) continue; /* (no sensor) */
                 if (jet_hit_walker(e, p, in)) { camera_shake(SHAKE_WEAK); gone = 1; break; } /* shakeCameraWeak, reset(0) */
             }
-            if (gone) { jet.inst = -1; jet.phase = 0; jet.oriented = 0; jet_reset(in, reason); continue; } /* (a NokonokoLand's: hidden, its Koopa back) */
+            if (gone) { jet.inst = -1; jet.phase = 0; jet.oriented = 0; jet.tk = 0; jet_reset(in, reason); continue; } /* (a NokonokoLand's: hidden, its Koopa back) */
+            /* attackSensor of its eye (8, 1000): with no target yet, not the green shell (mShellType 0), the first
+             * SearchTurtle member's sensor it overlaps within 30 degrees of its velocity: _9C turned 0.2 to it, it is
+             * _98, BulletSearch */
+            for (int k = 1; !jet.tk && shell != 0 && k <= 7; k++)
+                for (int j = 0;; j++) {
+                    float rr = 0.0f;
+                    V3 q = in->head;
+                    int v = jet_cand(k, j, &q, &rr);
+                    if (v < 0) break;
+                    V3 to = vsub(q, in->head);
+                    if (!v || vlen(to) >= 1000.0f + rr || ang_abs(in->hvel, to) >= 0.5235988f) continue;
+                    blend_sphere(jet.d9c, vlen(to) > 1e-6f ? vnorm(to) : to, &jet.d9c, 0.2f);
+                    jet.tk = k; jet.ti = j;
+                    obj_play(in, "bulletsearch", 0, 0);
+                    printf("jet turtle row %d: homing on %d/%d" "\n", in->row, k, j);
+                    break;
+                }
             jet_place(in);
             if (jet.oriented) for (int k = 0; k < 12; k++) if (k % 4 != 3) in->m[k] = jet.om[k]; /* (mRotation from its velocity) */
             jet.row = in->row; jet.head = in->head; jet.vel = in->hvel;
@@ -23802,7 +23833,8 @@ static void sw_drop_jet(Player *m, int damage) /* dropJet: the shell thrown (rel
     sw.jet_t = 0;
     if (sw.fspeed > MC.mSwimFrontMaxSpeed) sw.fspeed = MC.mSwimFrontMaxSpeed;
     m_anim(damage ? "水泳ジェット終了" : "水泳亀投げ");
-    jet.drop = 1; jet.dir = vnorm(fo.front); /* (damageDropThrowMemoSensor: never asked) */
+    if (damage) drop_damage(); /* damageDropThrowMemoSensor (tryJetAttack, a ring dash into a wall) */
+    else { jet.drop = 1; jet.dir = vnorm(fo.front); } /* releaseThrowMemoSensor */
     sw.knock_t = 15; sw.knock = v3(0, 0, 0);
     m_pad_vib(0);
 }
@@ -23822,8 +23854,8 @@ static void sw_jet_jump(Player *m, int type) /* doJetJump: out of the water with
     m_anim("水泳ジェット");
 }
 static void sw_jet(Player *m) /* MarioSwim::jet: with a shell he jets (mSwimFrontJetSpeed, Slow), Z brakes (the shell's
-                               * BrakeLamp from the press to the release); else the ring dash. ponytail: no
-                               * setStageBGMStateBit(4); KameckTurtle's shell shows no lamp */
+                               * BrakeLamp from the press to the release); else the ring dash; setStageBGMStateBit(4) while
+                               * jetting. ponytail: KameckTurtle's shell shows no lamp */
 {
     (void)m;
     if (!m_carry_jet()) { sw.jet_t = 0; sw.jet_cool = 0; }
@@ -24165,7 +24197,21 @@ static void sw_add_damage(Player *m, V3 dir) /* addDamage */
     V3 pd = vtangent(dir, m->up);
     if (vlen(pd) > 1e-6f) sw.front = vmul(vnorm(pd), -1.0f);
 }
-static void sw_hit_wall(Player *m, V3 n) /* hitWall (doSwimmingHitCheck's head ball; tryWallPunch) */
+static int m_jet_attack(int inst, V3 *sp);
+/* MarioSwim::tryJetAttack: MarioActor::tryJetAttack (ACTMES_JET_TURTLE_ATTACK from his dummy sensor) to the face's
+ * sensor (its collision's host `inst`, -1 the map: none); taken, dropJet(1) and addDamage from that sensor */
+static int sw_try_jet_attack(Player *m, int inst)
+{
+    V3 sp;
+    if (!m_jet_attack(inst, &sp)) return 0;
+    sw_drop_jet(m, 1);
+    sw_add_damage(m, vsub(m->pos, sp));
+    return 1;
+}
+/* hitWall (doSwimmingHitCheck's head ball; tryWallPunch): `inst` the face's collision host (-1 the map). With the shell,
+ * sendPunch then tryJetAttack to the face's sensor first. ponytail: sendPunch (here and for the spins) is not sent: the
+ * hosts tryJetAttack reaches take no ACTMES_PLAYER_PUNCH, the punch to other collision hosts is D3 / B8 (open) */
+static void sw_hit_wall(Player *m, V3 n, int inst)
 {
     float fd = -vdot(n, vmul(m->up, -1.0f));
     if (!sw.on_surface && fd > 0.70700002f) { sw.b1F = 1; return; }
@@ -24181,8 +24227,8 @@ static void sw_hit_wall(Player *m, V3 n) /* hitWall (doSwimmingHitCheck's head b
         else if (sw_stick_y() >= 0.0f) sw.vangle += 0.1f;
     }
     sw.wall_t = 6; sw.dash_t = 0;
-    if (sw.jet_t || (vlen(sw.stream_dir) > 1e-6f && sw.lock_t)) { /* with the shell, or a stream pressing him on it.
-        * ponytail: the shell's sendPunch / tryJetAttack on the wall's sensor first (map faces have none here) */
+    if (sw.jet_t || (vlen(sw.stream_dir) > 1e-6f && sw.lock_t)) { /* with the shell, or a stream pressing him on it */
+        if (sw.jet_t && sw_try_jet_attack(m, inst)) return;
         float into = vdot(fo.up, vmul(n, -1.0f));
         V3 tang = vadd(vsub(fo.up, vmul(vmul(n, -1.0f), into)), vmul(n, into * 1.5f)), va = vtangent(tang, m->up);
         float spr = MC.mTurboReductionHitWall;
@@ -24226,6 +24272,7 @@ static void sw_hit_wall(Player *m, V3 n) /* hitWall (doSwimmingHitCheck's head b
         hit = 1;
     }
     if (sw.ring_t) {
+        if (sw.jet_t) sw_drop_jet(m, 1);
         sw.fspeed = 0.0f;
         m_anim("水泳壁ヒット");
         mario_named_fx("WallHit", NULL);
@@ -24247,8 +24294,20 @@ static void sw_hit_poly(Player *m, V3 n) /* hitPoly (the other balls) */
     float inv = -vdot(n, vmul(m->up, -1.0f));
     if (inv >= 0.5f && ang_abs_h(vmul(n, -1.0f), sw.front, m->up) <= 3.1415927f / 4) sw.b22 = 1;
 }
-static void sw_hit_head(Player *m, V3 n, V3 hp) /* hitHead (checkHeadPoint) */
+static void sw_hit_head(Player *m, V3 n, V3 hp, int inst) /* hitHead (checkHeadPoint) */
 {
+    if (sw.jet_t) { /* with the shell: sendPunch (never taken, see sw_hit_wall), tryJetAttack to the face's sensor; a
+                     * face against the gravity turns his front along it (his _1FC off it 1.5 times, at least 10) */
+        if (sw_try_jet_attack(m, inst)) return;
+        V3 g = vmul(m->up, -1.0f);
+        if (vdot(n, g) > 0.0f) {
+            float e = vdot(fo.up, vmul(n, -1.0f));
+            V3 vp = vadd(vsub(fo.up, vmul(vmul(n, -1.0f), e)), vmul(n, e * 1.5f));
+            if (vlen(vp) < 10.0f) vp = vlen(vp) > 1e-6f ? vmul(vnorm(vp), 10.0f) : vp; /* setLength (a zero vector stays) */
+            V3 d = vsub(vp, vmul(g, vdot(vp, g)));
+            if (vlen(d) > 1e-6f) sw.front = vnorm(d);
+        }
+    }
     V3 pb = vsub(m->pos, hp);
     pb = vsub(pb, vmul(n, vdot(pb, n)));
     if (vlen(pb) > 1e-6f) sw_add_vel(m, vmul(vnorm(pb), 5.0f));
@@ -24739,17 +24798,18 @@ static int swim_update(Player *m)
     for (int b = 0; b < 3 && sw.on; b++) {
         Hit h[8];
         int n = kcl_query(at[b], rad[b], h, 8);
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < n && sw.on; i++) {
             if (vdot(m->vel, vmul(h[i].n, -1.0f)) < 0.0f) continue;
             sw_add_vel_s(m, h[i].n, h[i].dist); /* mSwim->addVelocity(normal, depth) */
-            if (b == 0) sw_hit_wall(m, h[i].n); else sw_hit_poly(m, h[i].n);
+            if (b == 0) sw_hit_wall(m, h[i].n, h[i].inst); else sw_hit_poly(m, h[i].n);
         }
     }
     V3 c = vadd(vadd(m->pos, vmul(m->up, BODY_RADIUS)), m->vel), gn, wn;
     int wall = 0;
     Hit hh[8];
     int nh = kcl_query(vadd(c, vmul(fo.head, 40.0f)), 40.0f, hh, 8); /* checkHeadPoint */
-    for (int i = 0; i < nh; i++) if (vdot(hh[i].n, m->up) < -0.5f) sw_hit_head(m, hh[i].n, vsub(vadd(c, vmul(fo.head, 40.0f)), vmul(hh[i].n, 40.0f - hh[i].dist)));
+    for (int i = 0; i < nh && sw.on; i++) if (vdot(hh[i].n, m->up) < -0.5f) sw_hit_head(m, hh[i].n, vsub(vadd(c, vmul(fo.head, 40.0f)), vmul(hh[i].n, 40.0f - hh[i].dist)), hh[i].inst);
+    if (!sw.on) return 0; /* (addDamage on the surface closed the swim: tryJetAttack) */
     /* the Binder (radius calcCenterPos's, round his place + _2C4): its deepest floor and wall */
     m_upd_2C4(m);
     m_978 = m->vel;
@@ -24765,8 +24825,9 @@ static int swim_update(Player *m)
     if (wall) { /* a walkable face ahead: mDrawStates._F, _380 */
         float ad = angle_d(m, wn);
         if (ad > 5.0f && ad < 80.0f && vdot(wn, sw.front) < 0.0f) { sw.shore = 1; sw.shore_n = wn; }
-        if (pad_pressed(PAD_SQUARE) || m->spin_timer) sw_hit_wall(m, wn); /* tryWallPunch (in the punch's frames) */
+        if (pad_pressed(PAD_SQUARE) || m->spin_timer) sw_hit_wall(m, wn, b_tri[bw].inst); /* tryWallPunch (in the punch's frames) */
     } else if (ground && ang_abs(gn, m->up) > 0.0873f && vdot(gn, sw.front) < 0.0f) { sw.shore = 1; sw.shore_n = gn; }
+    if (!sw.on) return 0; /* (the same) */
     m->hvel = vtangent(m->vel, m->up); m->vup = vdot(m->vel, m->up);
     /* postureCtrl: _1FC eased to the head */
     if (ang_abs(fo.up, fo.head) > MC.mHeadAngleFixMargin && !blend_sphere(fo.up, fo.head, &fo.up, MC.mHeadRotateRatio))
@@ -60825,6 +60886,97 @@ static void update_appears(void)
 #include "trample_star.inc" /* TrampleStar: trs_* */
 #include "syati.inc" /* Syati / TalkSyati, PrizeRing: sy_*, prg_* */
 #include "surf.inc" /* SurfRay, SurfRayTutorial, PenguinCoach 2 / 3: sr_*, srt_*, pcs_* */
+/* The thrown JetTurtle's eye (attackSensor): the sensors of the AttributeGroupSearchTurtle members the port has, by
+ * kind (1 the walkers that join it: Gesso, Jellyfish, JellyfishElectric, Kameck, Kanina, Pukupuku, Snakehead, TakoHei,
+ * Unizo, NokonokoLand, Poihana; 2 SkeletalFishBaby's four; 3 SkeletalFishBossHead's body and its 16 wounds; 4
+ * SkeletalFishGuard; 5 TreasureBoxCracked; 6 BreakableCage; 7 BossKameck) and index i: -1 past the last, 0 not valid
+ * (dead, hidden, its sensors off), 1 pos / r its sensor. ponytail: the other members (KoopaJrShip, WaterBazooka and
+ * its capsule, HomingKiller, Kiraira, OtaRock, PunchBox, SwitchBox, Shellfish, PenguinRacer, the NPCs) are not
+ * searched, a thrown shell flies straight past them */
+static int jet_cand(int kind, int i, V3 *pos, float *r)
+{
+    float rr = 0.0f;
+    V3 p = v3(0, 0, 0);
+    if (kind == 1) {
+        if (i >= nkuribo) return -1;
+        const Kuribo *e = &kuribo[i];
+        int k = e->kind;
+        if (k != WALK_GESSO && k != WALK_JELLYFISH && k != WALK_JELEC && k != WALK_KAMECK && k != WALK_KANINA && k != WALK_PUKUPUKU &&
+            k != WALK_SNAKEHEAD && k != WALK_TAKOHEI && k != WALK_UNIZO && k != WALK_NOKO && k != WALK_POIHANA) return 0;
+        if (e->state == KURIBO_DEAD || !row_shown(e->row)) return 0;
+        p = vadd(e->pos, vmul(e->up, 60.0f)); rr = 80.0f; /* (the shell's hit list's walker sensor) */
+    } else if (kind == 2) {
+        if (i >= nsfb * 4) return -1;
+        const SfBaby *b = &sfb[i / 4];
+        if (b->dead || !row_shown(b->row) || !b->rc.p) return 0;
+        p = sfb_sensor_pos(b, i % 4); rr = sfb_sensor[i % 4].r;
+    } else if (kind == 3) {
+        if (i > 16) return -1;
+        if (sfk.row < 0 || !sfk.alive || sfk.dead || sfk.hidden || sfk.head_dead || !sfk.hd->skin) return 0;
+        if (i == 0) { p = tb_mulp(sfk.head, v3(0, -120.0f, 320.0f)); rr = 400.0f; }
+        else {
+            float jw[16];
+            sfk_joint_w(sfk.hd, sfk.head, sfk_wound[i - 1].jow ? 3 : 0, jw);
+            p = tb_mulp(jw, vmul(v3(sfk_wound[i - 1].x, sfk_wound[i - 1].y, sfk_wound[i - 1].z), 0.9f)); rr = 270.0f;
+        }
+    } else if (kind == 4) {
+        if (i >= 4) return -1;
+        const SfGuard *g = &sfk.g[i];
+        if (sfk.row < 0 || !g->alive || g->hidden || g->nrv == SG_KILL || g->nrv == SG_WAIT || (g->nrv == SG_NORMAL && g->st < 2)) return 0;
+        p = g->pos; rr = 120.0f;
+    } else if (kind == 5 || kind == 6) {
+        if (i >= ninsts) return -1;
+        const Inst *in = &insts[i];
+        if (!row_shown(in->row)) return 0;
+        if (kind == 5) {
+            if (!in->tbox || row_turn[in->row]) return 0; /* (OpenWait: invalidateHitSensors) */
+            p = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 50.0f)); rr = 200.0f;
+        } else {
+            const char *name = sc->types + 32 * sc->objs[in->row].type;
+            if (in->breaks != 5 || row_dead[in->row] || strncmp(name, "Breakable", 9)) return 0;
+            p = v3(in->m[12], in->m[13], in->m[14]);
+            rr = (!strcmp(name, "BreakableCageL") ? 600.0f : !strcmp(name, "BreakableFixation") ? 425.0f : 300.0f) * in->s;
+        }
+    } else if (kind == 7) {
+        if (i > 0) return -1;
+        if (bk.row < 0 || bk.dead || bk.bn == BKB_DEAD) return 0;
+        p = bk.pos; rr = 300.0f;
+    } else return -1;
+    *pos = p;
+    if (r) *r = rr;
+    return 1;
+}
+/* MarioActor::tryJetAttack to a face's sensor: the collision host `inst` (-1 the map: no sensor) taking
+ * ACTMES_JET_TURTLE_ATTACK from his dummy sensor; *sp that sensor's place. The hosts with a collision that take it and
+ * that he can swim into: TreasureBoxCracked (not the gold one: his sensor is no ATYPE_SPECIAL_WEAPON, its refusal),
+ * BreakableCage (tryBreak), WaterfallCaveCover (Wait: Break). (KoopaJrShip and WaterBazooka are not met swimming) */
+static int m_jet_attack(int inst, V3 *sp)
+{
+    if (inst < 0 || inst >= ninsts) return 0;
+    Inst *in = &insts[inst];
+    if (!row_shown(in->row)) return 0;
+    const char *name = sc->types + 32 * sc->objs[in->row].type;
+    if (in->tbox) {
+        if (row_turn[in->row]) return 0; /* OpenWait / AlwaysOpen */
+        int ok = sc->objs[in->row].arg[2] != 1; /* mOpenCondition */
+        tbox_open(in, 1);
+        *sp = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 50.0f));
+        return ok;
+    }
+    if (in->breaks == 5 && !row_dead[in->row] && !strncmp(name, "Breakable", 9)) {
+        cage_jet_row = in->row; cage_jet_sc = sc; /* (broken by break_boxes) */
+        *sp = v3(in->m[12], in->m[13], in->m[14]);
+        return 1;
+    }
+    if (st_kind(sc->objs[in->row].type) == ST_WCC) {
+        StSt *g = st_get(in->row);
+        if (g->n) return 0;
+        st_wcc_break(in, g);
+        *sp = v3(in->m[12], in->m[13], in->m[14]);
+        return 1;
+    }
+    return 0;
+}
 /* Test builds: Mario in the boss's SwitchCylinder until it starts, then dropped in a hip drop on its BodyHipDrop part
  * whenever a hit is open; game_bsb_state: sequencer x 100 + nerve */
 int game_test_bsb(void)
