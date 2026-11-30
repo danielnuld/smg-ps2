@@ -291,8 +291,8 @@ static void ml_update(void)
         Inst *in = row_inst(row);
         if (!in || m->launch >= 0 || pipe_seq || mario_hidden || demo_on || warp.from >= 0 || jb.inst >= 0 || coc.inst >= 0) continue;
         V3 y = vnorm(v3(in->m[4], in->m[5], in->m[6]));
-        V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H)), s = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(y, 20.0f)); /* sSensorOffsetY */
-        if (vlen(vsub(c, s)) >= 80.0f + HIT_BODY_R || !mode_rush("MarioLauncher")) continue; /* sSensorRadius */
+        V3 s = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(y, 20.0f)); /* sSensorOffsetY */
+        if (!mario_rush_near(s, 80.0f) || !mode_rush("MarioLauncher")) continue; /* sSensorRadius */
         ml_ready(row);
     }
     if (mla.row >= 0) ml_nerve();

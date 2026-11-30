@@ -1014,7 +1014,7 @@ static void tmk_update_mario_mtx(void) /* updateBindActorMatrix (ACTMES_UPDATE_B
 static int tmk_try(Player *m)
 {
     if (tmk.row < 0 || tmk.nrv != TMK_STANDBYBIND || !tmk.bind_sensor || !row_shown(tmk.row)) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
+    V3 c = msens.c;
     if (vlen(vsub(c, tmk.pos)) >= TMK_R + 15.0f + HIT_BODY_R) return 0;
     V3 to = vsub(c, tmk.pos);
     tmk_normz(&to);
@@ -1211,7 +1211,7 @@ static void tmt_sensors(void) /* its body (enemy, 100 at 100 up) and push (200, 
     V3 body = vadd(tmk.tpos, vmul(tmk.tup, 100.0f));
     int trample = tmk.tnrv == TMT_TRAMPLEFRONT || tmk.tnrv == TMT_TRAMPLEBACK;
     if (tmk.push_on && !trample) { /* push: at the ball's place raised to Mario's centre along its up */
-        V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), p = vadd(tmk.pos, vmul(tmk.tup, vdot(tmk.tup, vsub(mc, tmk.pos))));
+        V3 mc = msens.c, p = vadd(tmk.pos, vmul(tmk.tup, vdot(tmk.tup, vsub(mc, tmk.pos))));
         mario_push_out(p, 200.0f);
     }
     if (!trample) mario_push_out(body, 100.0f);

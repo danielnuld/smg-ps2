@@ -361,9 +361,18 @@ enum { ATK_ENEMY, ATK_STRONG, ATK_MAXIMUM, ATK_EXPLOSION, ATK_FLIP_VERYWEAK, ATK
        ATK_FREEZE, ATK_CRUSH, ATK_COUNTER_SPIN, ATK_COUNTER_HIPDROP, ATK_EXTRA_DAMAGE };
 static int mario_attack(int msg, V3 from);
 #define BODY_RADIUS 50.0f        /* ponytail: one sphere for Mario's body; SMG uses several collision checks */
-#define HIT_BODY_H 80.0f          /* Mario's hit sensor for touches: centre this high, radius HIT_BODY_R (the
-                                   * collision sphere is lower and smaller); ponytail: one sphere, not his sensors */
-#define HIT_BODY_R 70.0f
+/* MarioActor::setupSensors / updateHitSensor: Mario's "body" sensor (ATYPE_PLAYER), the one the others' sensors meet
+ * (their attackSensor on it; pReceiver of what they send him), worked out once a frame after his move
+ * (mario_sensor_update; Petari: SensorHitChecker after the actors' movement): at his centre _2A0 (m_center), moved by
+ * his jump vector in a hip drop off the ground (mMovementStates._B, not _1), radius 100; hanging (MarioStatus_Hang) at
+ * his Spine1, 60. His "eye" (600 at _2A0; 1000 in a tornado, 2000 swimming) and "ex-eye" (the scouter) are his
+ * offence's ranges from _2A0 (mario_offence, m_hip_homing, the auto rushes' mario_rush_near); "dummy" the push's
+ * (mario_push_out: cylinderHitCheck from _2A0; the inline push-outs put him r + _4B0 35 off the pushing sensor). The
+ * others' sensor checks take msens.c and HIT_BODY_R; getPlayerCenterPos is _2A0 (mw.c) */
+static struct { V3 c; float r; int centred; } msens = {{0.0f, 60.0f, 0.0f}, 100.0f, 0}; /* centred: m_center ran */
+static int mario_rush_near(V3 c, float r); /* an auto rush's reach (getNearestRushTarget) */
+#define HIT_BODY_R (msens.r)
+#define HIT_BODY_H 80.0f          /* no sensor: the height the tests and a few placements put Mario's middle at */
 
 static const Scene *sc;
 /* Placed static models (planets and every class without behaviour yet): drawn, and collided if they have a KCL */
@@ -4136,7 +4145,7 @@ static void rumble_shake_weak(V3 at, int strong, int weak, float d1, float d2) /
  * row_turn the nerve (0 Wait, 1 Charge, 2 Shoot, 3 Attack), row_step its step. ponytail: the charge BTK is not shown */
 static void update_kgunners(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, kgun) {
         const Inst *in = &insts[i];
         if (!in->kgun || !row_shown(in->row)) continue;
@@ -4226,7 +4235,7 @@ static void bubble_burst(Inst *in)
 
 static void update_ibubbles(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, ibubble) {
         Inst *in = &insts[i];
         if (!in->ibubble || !row_shown(in->row)) continue;
@@ -4286,7 +4295,7 @@ static void ki_explode(Inst *in, V3 p) /* explode */
     memcpy(m, in->m, 64);
     m[12] = p.x; m[13] = p.y; m[14] = p.z;
     if (row_turn[in->row] & KI_FORCED) { /* sendMsgExplosionToNearActor(its eye sensor, 600): every sensor it holds */
-        V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 mc = msens.c;
         walker_explosion(p); /* ponytail: the walkers within cExplosionDistance 250, not the eye's 600 */
         if (vlen(vsub(mc, p)) < 600.0f + HIT_BODY_R) mario_attack(ATK_EXPLOSION, p);
         for (int i = 0; i < ninsts; i++) { /* the other Kirairas' bodies (120): BeExploded */
@@ -4321,7 +4330,7 @@ static int kiraira_shot(V3 at, float rad, int shell)
 }
 static void update_kiraira(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, kiraira) {
         Inst *in = &insts[i];
         if (!in->kiraira) continue;
@@ -4436,7 +4445,7 @@ static V3 meteor_pos(const Inst *in, V3 *dir)
 
 static void update_meteor(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, meteor) {
         Inst *in = &insts[i];
         if (!in->meteor || !row_shown(in->row)) continue;
@@ -4551,7 +4560,7 @@ static V3 killer_target(const Killer *k, V3 grav, float h) /* calcFrontVecToTarg
 }
 static void update_killers(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->killer || !row_shown(in->row)) continue;
@@ -4820,7 +4829,7 @@ static V3 prom_pos(const Inst *in)
 
 static void update_prom(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, prom) {
         const Inst *in = &insts[i];
         if (!in->prom || !row_shown(in->row)) continue;
@@ -5126,7 +5135,7 @@ static V3 giver_sensor(const Inst *in)
 
 static void update_givers(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, giver) {
         Inst *in = &insts[i];
         if (!in->giver) continue;
@@ -5229,7 +5238,7 @@ static void biri_group(const Inst *from, int start)
 
 static void update_birikyu(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, biri) {
         Inst *in = &insts[i];
         if (!in->biri) continue;
@@ -5355,7 +5364,7 @@ static void punch_ball(const Inst *in, Anim *a)
 
 static void update_punch(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->punch || !row_shown(in->row)) continue;
@@ -5573,7 +5582,7 @@ static void update_coconuts(void)
 {
     static const Scene *seen;
     if (seen != sc) { seen = sc; memset(coco_am, 0, sizeof coco_am); }
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->coco || !row_shown(in->row)) continue;
@@ -5607,7 +5616,7 @@ static void update_coconuts(void)
                 se_start(SE_OJ_COCONUT_FLIP_M, &in->head.x);
                 mario->hip = 0; mario->vup = 20.0f; mario->hvel = vmul(vnorm(vtangent(vmul(to, -1.0f), up)), 5.0f);
                 printf("coconut %d hip dropped" "\n", row);
-            } else if (d < rad + HIT_BODY_R * 0.6f) {
+            } else if (d < rad + 35.0f) {
                 V3 mv = mario->hvel;
                 float ms = vlen(mv), along = ms > 1e-3f ? vdot(vnorm(to), vmul(mv, 1.0f / ms)) : 0;
                 float cs = *ph == 1 ? vlen(vadd(vmul(in->cfront, in->cspd), vmul(up, -in->cfall))) : 0;
@@ -5620,7 +5629,7 @@ static void update_coconuts(void)
                 } else { /* sendMsgPush: Mario is pushed out */
                     V3 out = vtangent(vmul(to, -1.0f), up);
                     float l = vlen(out);
-                    if (l > 1e-3f) mario->pos = vadd(mario->pos, vmul(out, (rad + HIT_BODY_R * 0.6f - d) / l));
+                    if (l > 1e-3f) mario->pos = vadd(mario->pos, vmul(out, (rad + 35.0f - d) / l));
                 }
             }
         }
@@ -7134,7 +7143,7 @@ int game_test_orock(void) /* the first OtaRock: Mario 700 in front, spinning at 
             }
         V3 at = vadd(orocks[k].pos, vmul(dir, 700.0f));
         if (vlen(vsub(mario->pos, at)) > 300.0f) { mario->pos = vadd(at, vmul(orocks[k].up, 100.0f)); mario->hvel = v3(0, 0, 0); mario->vup = 0; }
-        V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 c = msens.c;
         for (int b = 0; b < 4; b++)
             if (orocks[k].ball[b].state == 1 && vlen(vsub(orocks[k].ball[b].pos, c)) < 380.0f) mario->spin_timer = SPIN_TIME;
         mario->hurt_timer = 8;
@@ -8297,7 +8306,7 @@ int game_test_ota(void)
             V3 step = vtangent(vsub(on, mario->pos), mario->up);
             if (vdot(rel, d) > 0 && vlen(step) < 700.0f) mario->pos = vadd(mario->pos, step);
         }
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int b = 0; b < OTA_BALLS; b++)
         if ((ota.ball[b].state == 1 || ota.ball[b].state == 3) && vlen(vsub(ota.ball[b].pos, c)) < 380.0f) mario->spin_timer = SPIN_TIME;
     mario->hurt_timer = 8; /* the test watches the rallies: fire balls and bubbles do not wear him down */
@@ -10186,7 +10195,7 @@ static V3 row_axis_y(const Row *r)
 
 static void warp_try(Player *m)
 {
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, warppod) {
         const Inst *in = &insts[i];
         if (!in->warppod) continue;
@@ -10602,7 +10611,7 @@ static int jbranch_try(Player *m)
 {
     if (jb.cool) { jb.cool--; return 0; }
     if (m->grounded || m->launch >= 0) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, jbranch) {
         const Inst *in = &insts[i];
         if (!in->jbranch) continue;
@@ -10611,7 +10620,7 @@ static int jbranch_try(Player *m)
         float along = vdot(d, side);
         along = along < -50 ? -50 : along > 50 ? 50 : along;
         V3 grab = vadd(bar, vmul(side, along)), off = vsub(c, grab);
-        if (vlen(off) > 80.0f + HIT_BODY_R * 0.5f || fabsf(vdot(off, front)) > 70.0f) continue;
+        if (!mario_rush_near(grab, 80.0f) || fabsf(vdot(off, front)) > 70.0f) continue; /* its bind (80) at grab */
         V3 radial = vtangent(off, side);
         radial = vlen(radial) > 1e-3f ? vnorm(radial) : vmul(m->up, -1.0f);
         V3 v = vadd(m->hvel, vmul(m->up, m->vup));
@@ -10742,12 +10751,11 @@ static void update_cocoons(void)
 static int cocoon_try(Player *m)
 {
     if (coc.inst >= 0 || m->grounded || m->launch >= 0) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
     FOR_KIND(i, cocoon) {
         Inst *in = &insts[i];
         if (!in->cocoon || coc.wait == i) continue;
         V3 up = vnorm(v3(in->m0[4], in->m0[5], in->m0[6])), b = vadd(in->head, vmul(up, 100.0f));
-        if (vlen(vsub(c, b)) > 200.0f + HIT_BODY_R * 0.5f) continue;
+        if (!mario_rush_near(b, 200.0f)) continue; /* its Bind (200, 100 up) */
         coc.inst = i; coc.phase = 1; coc.t = 0;
         cocoon_cam(in, "ウェイト"); /* exeBindLand */
         mario_se(SE_PV_CATCH); se_start(SE_OJ_SPACE_COCOON_ATTACH, &in->head.x);
@@ -11056,7 +11064,7 @@ static V3 stray_turn(V3 f, V3 to, V3 up, float deg) /* turnDirectionDegree: f to
 }
 static void update_strays(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     int t = scene_type(sc, "CollectTico"), st = scene_type(sc, "StrayTico");
     if (ctd.row >= 0) { /* exeCompleteDemo / exeFlash */
         int s = ctd.step++, idx = 0;
@@ -11210,7 +11218,7 @@ static void bubble_break(V3 p) /* AirBubble::exeBreak */
 }
 static void update_bubbles(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         int row = in->row;
@@ -11937,7 +11945,7 @@ static void update_dino(void)
     if (dino_cam && (dino.row < 0 || dino.nrv != DN_DAMAGE)) { camera_event_stop(); dino_cam = 0; }
     if (dino.row < 0 || dino.seq == DSEQ_GONE || !row_shown(dino.row)) return;
     const Row *r = &sc->objs[dino.row];
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     dino.up = up_at(dino.pos, dino.up);
     dino.f = vnorm(vtangent(dino.f, dino.up));
     V3 up = dino.up, side = vcross(up, dino.f), body = vadd(dino.pos, vmul(up, 200.0f)), head = dino_head();
@@ -12574,7 +12582,7 @@ static void update_fbubs(void)
             nfbubs++;
         }
     }
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < nfbubs; i++) {
         typeof(&fbubs[0]) q = &fbubs[i];
         /* (its row's still instance is invisible from game_rebind: drawn from here) */
@@ -12676,7 +12684,7 @@ static int orock_hit(V3 p, float rad, int how)
 }
 static void update_orocks(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->orock || row_dead[in->row]) continue;
@@ -12826,7 +12834,7 @@ static void update_ota(void)
         ota_set(OTA_APPEARDEMO); ota.yaw = 30.0f; ota.turn = 0; /* cAppearDemoRotate */
         printf("ota king: appears" "\n");
     }
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     ota.t++;
     /* control: dirToPlayer, except in the demos and Down */
     if (ota.nrv == OTA_DOWN || ota.nrv == OTA_APPEARSTAR || ota.nrv == OTA_APPEARDEMO || ota.nrv == OTA_DOWNDEMO) ota.turn = 0;
@@ -13175,7 +13183,7 @@ static void sambo_turn(int k, float deg) /* dirToPlayer */
 }
 static void update_sambos(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, sambo) {
         Inst *in = &insts[i];
         if (!in->sambo) continue;
@@ -13462,7 +13470,7 @@ static void talk_place(int k, const float m[16]) { if (k >= 0) memcpy(talkers[k]
 static int tk_in_area(const Talker *t)
 {
     if (t->msg < 0 || tk_msg[t->msg].a < 0) return 0;
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     int r = area_obj("MessageAreaCube", c);
     if (r < 0) r = area_obj("MessageAreaCylinder", c);
     return r >= 0 && sc->objs[r].arg[0] == tk_msg[t->msg].a && t->row >= 0 && sc->objs[r].zone == sc->objs[t->row].zone;
@@ -13475,7 +13483,7 @@ static int tk_near(const Talker *t, float dist)
     if (t->dist < 0) return 1;
     if (dist <= 0) dist = t->talk == 3 ? 2.0f * t->dist : t->dist;
     V3 p = tk_pos(t), up = up_at(p, v3(t->m[4], t->m[5], t->m[6]));
-    V3 d = vsub(p, vadd(mario->pos, vmul(mario->up, HIT_BODY_H)));
+    V3 d = vsub(p, msens.c);
     float along = vdot(d, up);
     V3 across = vsub(d, vmul(up, along));
     if (fabsf(along) <= dist && vdot(across, across) < dist * dist) {
@@ -13924,7 +13932,7 @@ static void ts_update_button(void) /* TalkStateNormal::updateButton: over Mario 
     V3 ce, cw, cu;
     float fovy;
     camera_pose(&ce, &cw, &cu, &fovy);
-    V3 f = vnorm(vsub(cw, ce)), c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 f = vnorm(vsub(cw, ce)), c = msens.c;
     float k = 224.0f / tanf(fovy * 0.5f * 0.0174533f), z = vdot(vsub(c, ce), f);
     if (z < 1.0f) return;
     V3 r = vnorm(vcross(f, cu)), u = vcross(r, f);
@@ -15675,7 +15683,7 @@ static void update_ticofat(void)
         V3 front = vnorm(v3(f->m0[8], f->m0[9], f->m0[10]));
         V3 mid = vadd(base, vmul(up, 100.0f * f->scale)), mouth = vadd(base, vadd(vmul(up, 130.0f * f->scale), vmul(front, 60.0f * f->scale)));
         /* TalkMessageCtrl::isNearPlayer: within the talk distance across the gravity and along it, from his centre */
-        V3 rc = vsub(base, vadd(mario->pos, vmul(mario->up, HIT_BODY_H)));
+        V3 rc = vsub(base, msens.c);
         float talk = 280.0f * fminf(f->scale, 1.5f), dm = fabsf(vdot(rc, up)) <= talk ? vlen(vtangent(rc, up)) : 1e9f;
         /* updateGuidance / updatePointing (the pointer: the cursor's ray within 110 x scale of it) */
         int near = dm < talk;
@@ -15959,7 +15967,7 @@ static void update_fountains(void)
         V3 up = vnorm(v3(in->m0[4], in->m0[5], in->m0[6])), base = v3(at[0], at[1], at[2]);
         V3 a0 = vadd(base, vmul(up, 60.0f)); /* updateHitSensor: the foot from Mario on 60 .. 600 up */
         float t = vdot(vsub(mario->pos, a0), up);
-        V3 sp = vadd(a0, vmul(up, t < 0 ? 0 : t > 540.0f ? 540.0f : t)), c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 sp = vadd(a0, vmul(up, t < 0 ? 0 : t > 540.0f ? 540.0f : t)), c = msens.c;
         if (vlen(vsub(c, sp)) >= 60.0f + HIT_BODY_R) continue; /* its sensor on Mario's */
         if (player_mode == PM_BEE) { /* isPlayerElementModeBee */
             if (mario_attack(mario->grounded ? ATK_FLIP_WEAK : ATK_FLIP, sp)) { b->timer = 0; b->sens = 0; }
@@ -15991,7 +15999,7 @@ static int dx_first(int p), dx_last(int p), dx_has_cast(int row), dx_request(con
 static void bgm_state(int state, int frames);
 static void jet_water_touch(V3 at, V3 up, V3 s) /* attackSensor: s its sensor's centre */
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     if (vlen(vsub(c, s)) >= 300.0f + HIT_BODY_R) return; /* the sensors apart */
     V3 h = vadd(at, vmul(up, 350.0f)), ax = vsub(c, at);   /* sHitSphereOffsetY */
     float proj = vdot(ax, up) / 280.0f, ortho = vlen(vsub(ax, vmul(up, vdot(ax, up)))); /* HitCylinder::getParams */
@@ -16063,7 +16071,7 @@ int game_test_jwater(int phase)
 
 static void update_candles(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, candle) {
         Inst *in = &insts[i];
         if (!in->candle) continue;
@@ -16221,7 +16229,7 @@ static void update_torches(void)
     if (t[0] < 0 && t[1] < 0) return;
     static u32 tlv[48]; /* their burn level sounds, in the rows' order (ponytail: the first 48 lit ones) */
     int nlv = 0;
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (u32 i = 0; i < sc->nobjs; i++) {
         const Row *r = &sc->objs[i];
         if ((r->type != t[0] && r->type != t[1]) || !row_shown(i)) continue;
@@ -16475,7 +16483,7 @@ static int jet_hit_walker(Kuribo *e, V3 p, const Inst *in)
 }
 static void update_jets(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, jet) {
         Inst *in = &insts[i];
         if (!in->jet) continue;
@@ -16749,7 +16757,7 @@ static void fluff_place(Inst *in)
 
 static void update_fluffs(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     update_fluff_winds();
     FOR_KIND(i, fluff) {
         Inst *in = &insts[i];
@@ -16791,10 +16799,9 @@ static void update_fluffs(void)
 static int fluff_try(Player *m) /* receiveOtherMsg isMsgAutoRushBegin */
 {
     if (flf.inst >= 0 || m->grounded || m->launch >= 0) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
     FOR_KIND(i, fluff) {
         Inst *in = &insts[i];
-        if (!in->fluff || row_turn[in->row] != 1 || vlen(vsub(c, in->head)) > 150.0f + HIT_BODY_R * 0.5f) continue;
+        if (!in->fluff || row_turn[in->row] != 1 || !mario_rush_near(in->head, 150.0f)) continue; /* its bind (150) */
         V3 up = up_at(in->head, m->up), v = vadd(m->hvel, vmul(m->up, m->vup));
         if (vdot(v, up) < 0) v = vtangent(v, up); /* no falling speed */
         in->hvel = v;
@@ -18586,7 +18593,7 @@ static int fireball_wall_attack(V3 p);
 static void fire_shoot(Player *m)
 {
     if (m_anim_on("ファイア投げ") || m_anim_on("ファイアスピン")) return;
-    if (m->wall) { fireball_wall_attack(vadd(vadd(m->pos, vmul(m->up, HIT_BODY_H)), vmul(m->wall_n, -BODY_RADIUS))); m_anim("ファイアスピン"); return; }
+    if (m->wall) { fireball_wall_attack(vadd(msens.c, vmul(m->wall_n, -BODY_RADIUS))); m_anim("ファイアスピン"); return; }
     int b = 0;
     while (b < MAX_FIREBALLS && fireballs[b].t) b++;
     if (b == MAX_FIREBALLS) return;
@@ -20682,7 +20689,7 @@ static int mario_touch_jump(V3 from)
 {
     Player *m = mario;
     if (dmg.st != DMS_NONE) return 0;
-    V3 v = vsub(vadd(m->pos, vmul(m->up, HIT_BODY_H)), from);
+    V3 v = vsub(msens.c, from);
     if (!m->jumping) {
         v = vtangent(v, m->up);
         v = vlen(v) > 1e-6f ? vmul(vnorm(v), MC.mMsgJumpGroundPowerXZ) : v;
@@ -20715,7 +20722,7 @@ static int mario_attack(int msg, V3 from)
     case ATK_FREEZE: return m_freeze(m);
     case ATK_CRUSH: dmg.req_crush = 1; return 1; /* requestCrush */
     }
-    V3 d = vsub(vadd(m->pos, vmul(m->up, HIT_BODY_H)), from);
+    V3 d = vsub(msens.c, from);
     if (vlen(d) < 1e-3f) d = m->face;
     d = vmul(vnorm(d), 30.0f);
     switch (msg) {
@@ -21114,10 +21121,24 @@ static void m_update_joint_rumble(Player *m) /* updateJointRumble */
  * the centre 20 over it); hanging his Spine1 */
 static void m_center(Player *m)
 {
+    msens.centred = 1;
     if (hg.on) { mw.c = mario_joint_drawn(10); return; } /* Spine1 */
     float val = mw.binder_r = m->squat ? 0.8f * mw.binder_r + 0.2f * 40.0f : 0.9f * mw.binder_r + 0.1f * 60.0f;
     if (player_mode == PM_TERESA) { mw.binder_r = 0.8f * mw.binder_r + 0.2f * 100.0f; val = 20.0f + mw.binder_r; } /* mPlayerMode 6 */
     mw.c = vadd(m->pos, vmul(m->up, val));
+}
+/* MarioActor::updateHitSensor's ATYPE_PLAYER case (the "body" sensor, msens), once a frame after his move: hanging his
+ * Spine1, radius 60; else his centre _2A0, plus mJumpVec in a hip drop off the ground (mMovementStates._B, not _1),
+ * radius 100. A frame m_center did not run (the port's binds and rushes return before it; calcCenterPos takes Spine1
+ * while rushing, _934) his Spine1 */
+static void mario_sensor_update(Player *m)
+{
+    int centred = msens.centred;
+    msens.centred = 0;
+    if (hg.on) { msens.c = mario_joint_drawn(10); msens.r = 60.0f; return; } /* getRealPos("Spine1") */
+    V3 c = centred ? mw.c : mario_joint_drawn(10);
+    if (m->hip && !m->grounded) c = vadd(c, m_jv(m));
+    msens.c = c; msens.r = 100.0f;
 }
 
 /* retainMoveDir: _D once the stick has kept its angle 30 frames (_40E) */
@@ -24900,6 +24921,7 @@ static void update_mario(void)
     if (swing_inhibit) swing_inhibit--; /* MarioActor::movement: _EF6 */
     update_mario_();
     update_tornado_mario(mario);
+    mario_sensor_update(mario); /* SensorHitChecker: his sensors after his move */
     carry_inst = -1; carry_d = v3(0, 0, 0);
     kcl_pm_save();
     m_blend_step();
@@ -26538,7 +26560,7 @@ static void unizo_fire(Kuribo *k, V3 at) /* isMsgFireBallAttack: doBreak at sea,
 static void unizo_update(Kuribo *k, V3 to, float d)
 {
     const float R = 126.36f, rate = k->dir == 1 ? 0.8f : 0.15f;
-    V3 up = k->up, c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), center = vadd(k->pos, vmul(up, R));
+    V3 up = k->up, c = msens.c, center = vadd(k->pos, vmul(up, R));
     k->len += 1.0f; /* control: mFrame++ */
     k->step++;
     k->act_t += k->act_rate;
@@ -26845,6 +26867,15 @@ static int m_cylinder(V3 c, float r, float w, float h)
 }
 /* attackOrPushSensor's cylinder: width 20 + _4B0 35, height _4B4 60, 70 jumping */
 static int mario_touch(V3 c, float r) { return m_cylinder(c, r, 55.0f, mario->grounded ? 60.0f : 70.0f); }
+/* MarioActor::getNearestRushTarget(true) for an auto rush (ACTMES_AUTORUSH_BEGIN) on the rush sensor (c, r) his eye
+ * met (addRushSensor: within r + mSensorRadiusAttack 120 of _2A0): his cylinder touching it (attackOrPushSensor's
+ * touching), or it within r + 20 of the nearest of his place, his centre _2A0 and his cap _2AC */
+static int mario_rush_near(V3 c, float r)
+{
+    float d = vlen(vsub(c, mario->pos)), d2 = vlen(vsub(c, mw.c)), d3 = vlen(vsub(c, mario_joint_drawn(13)));
+    if (d2 >= r + 120.0f) return 0;
+    return (d2 < d ? d2 : d) <= r + 20.0f || d3 <= r + 20.0f || mario_touch(c, r);
+}
 /* MarioActor::_3E5: a spin's own clip on (spin2nd; not terminated: the jump of kind 8, 地上ひねり, サマーソルト, 水泳スピン,
  * 水上スピン, しゃがみスピン, フーファイタースピン) */
 static int m_spin_clip(void)
@@ -27232,7 +27263,7 @@ static void vine_accel(int k, int swing) /* tryAccelHangUp */
 static int vine_try(Player *m)
 {
     if (m->launch >= 0) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int k = 0; k < nvines; k++) {
         typeof(&vines[0]) o = &vines[k];
         int n = o->nrv;
@@ -27245,7 +27276,7 @@ static int vine_try(Player *m)
             float d = vlen(vsub(o->info[i].pos, m->pos));
             if (d < bd) { bd = d; best = i; }
         }
-        if (vlen(vsub(o->info[best].pos, c)) > 100.0f + HIT_BODY_R) continue;
+        if (!mario_rush_near(o->info[best].pos, 100.0f)) continue; /* its bind (100) */
         o->rider = 1; vine_ride = k;
         o->coord = vrail_nearest(k, m->pos); o->pos = vrail_pos(k, o->coord);
         o->front = m->face;
@@ -27489,11 +27520,10 @@ static void pole_step(int k) /* its nerve while Mario holds it */
 static int pole_try(Player *m)
 {
     if (m->launch >= 0 || m->grounded) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
     for (int k = 0; k < npoles; k++) {
         typeof(&poles[0]) o = &poles[k];
         if (o->nrv != PO_FREE || !row_shown(o->row)) continue;
-        if (vlen(vsub(o->pos, c)) > 60.0f + HIT_BODY_R) continue;
+        if (!mario_rush_near(o->pos, 60.0f)) continue;
         if (!mode_rush(sc->types + 32 * sc->objs[o->row].type)) continue;
         V3 vel = vadd(m->hvel, vmul(m->up, m->vup)), vxz = vtangent(vel, o->up);
         float sxz = vlen(vxz), sy = vdot(o->up, vel);
@@ -27556,7 +27586,7 @@ static void pole_top(int k, float top) /* updateTopPos; the instance drawn that 
 }
 static void update_poles(void) /* Free / FreeInvalid: its point follows Mario's centre along it */
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int k = 0; k < npoles; k++) {
         typeof(&poles[0]) o = &poles[k];
         if (k == pole_ride) continue;
@@ -27589,7 +27619,7 @@ static void update_vines(void)
 {
     int swing = pad_pressed(PAD_SQUARE) || vine_test_sq; /* isPadSwing */
     vine_test_sq = 0;
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, vine) {
         Inst *in = &insts[i];
         if (!in->vine) continue;
@@ -27960,11 +27990,10 @@ static int cr_hang_up(int k, float rot, int swing) /* updateHangUp */
 static int creeper_try(Player *m)
 {
     if (m->launch >= 0) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
     for (int k = 0; k < ncreepers; k++) {
         typeof(&creepers[0]) o = &creepers[k];
         if (o->nrv == CR_FREEINVALID || (m->spin_timer <= 0 && m->grounded)) continue; /* isPlayerSwingAction, isOnGroundPlayer */
-        if (vlen(vsub(o->pos, c)) > 100.0f + HIT_BODY_R) continue;
+        if (!mario_rush_near(o->pos, 100.0f)) continue; /* its bind (100) */
         o->rider = 1; creeper_ride = k;
         se_start(SE_PV_CATCH, &m->pos.x); se_start(SE_PM_GRAB_OBJ, &m->pos.x);
         o->coord = rail_nearest(o->rail, o->rail_n, m->pos); o->pos = rail_at(o->rail, (u32)o->rail_n, o->coord);
@@ -28269,7 +28298,7 @@ static int hhp_reflects(V3 p, float rad) /* isMsgStarPieceReflect on any of its 
 
 static void update_hhps(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->hhp || row_dead[in->row]) continue;
@@ -28572,7 +28601,7 @@ static void hit_mark_between(const char *cls, V3 s1, float r1, V3 s2, float r2)
     d = dist > 1e-6f ? vmul(d, 1.0f / dist) : v3(0, 0, 0);
     hit_mark_at(cls, vadd(s1, vmul(d, (r1 + r2 - dist) / 2.0f + r1)));
 }
-static void w_hit_mark(Kuribo *k, V3 s, float r) { hit_mark_between(walker_cls(k), s, r, vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), HIT_BODY_R); }
+static void w_hit_mark(Kuribo *k, V3 s, float r) { hit_mark_between(walker_cls(k), s, r, msens.c, HIT_BODY_R); }
 
 /* The walker kit's kill: DeathSmokeKuribo, its switch, its item (ItemGenerator: 1 a coin, 2 three star pieces) */
 static void w_kill(Kuribo *k)
@@ -28735,7 +28764,7 @@ static void kuribo_update(Kuribo *k)
         mario_kicked();
         printf("kuribo %d kicked\n", k->row);
     } else if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE)) && mario->hip != HIP_FALL && !mario->hurt_timer &&
-               vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), c)) < 45.0f * s + HIT_BODY_R) { /* attackSensor */
+               vlen(vsub(msens.c, c)) < 45.0f * s + HIT_BODY_R) { /* attackSensor */
         hurt_mario(c, 15.0f);
         w_nrv(k, KN_ATTACKSUCCESS);
     }
@@ -28837,7 +28866,7 @@ static void kmini_update(Kuribo *k)
         w_nrv(k, KN_BLOWDOWN);
         mario_kicked();
     } else if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE)) && mario->hip != HIP_FALL && !mario->hurt_timer &&
-               vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), c)) < 40.0f + HIT_BODY_R) {
+               vlen(vsub(msens.c, c)) < 40.0f + HIT_BODY_R) {
         hurt_mario(c, 15.0f);
         w_nrv(k, KN_ATTACKSUCCESS);
     }
@@ -29309,7 +29338,7 @@ static void kchief_update(Kuribo *k)
     /* sensors */
     V3 c[6]; float r[6];
     kchief_sensors(k, c, r);
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (mario->spin_timer <= 0) k->lvt[0] = 0;
     if (!kc_down(k) && !k->lvt[0] && mario->spin_timer > 0 && vlen(vsub(mc, c[5])) < r[5] + 120.0f && mario_touch(c[5], r[5])) { /* Punch: isMsgPlayerHitAll */
         m_pad_vib(1);
@@ -29519,7 +29548,7 @@ static void takobo_update(Kuribo *k, V3 to, float d)
         k->vel = v3(0, 0, 0);
         if (st >= 85 && st < 90) { /* the attack sensor: sendMsgEnemyAttackStrong */
             V3 fist = w_joint(k, m_takobo, 7, v3(10.0f, 2.0f, 0.0f));
-            if (!mario->hurt_timer && vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), fist)) < 80.0f * s + HIT_BODY_R)
+            if (!mario->hurt_timer && vlen(vsub(msens.c, fist)) < 80.0f * s + HIT_BODY_R)
                 mario_attack(ATK_STRONG, fist);
         }
         if (w_bck_stopped(k)) w_nrv(k, TN_WAIT);
@@ -29559,7 +29588,7 @@ static void takobo_update(Kuribo *k, V3 to, float d)
     k->up = k->qy;
     w_bind(k, 80.0f * s);
     /* sensors */
-    V3 c = vsub(k->pos, vmul(k->grav, 70.0f * s)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = vsub(k->pos, vmul(k->grav, 70.0f * s)), mc = msens.c;
     if (k->nrv == TN_PRESS || k->nrv == TN_HITPUNCH) return;
     int msg = mario_offence(k, c, 70.0f * s, k->grav);
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) {
@@ -29814,7 +29843,7 @@ static void kari_update(Kuribo *k, V3 to, float d)
     int n = k->nrv;
     V3 c = vsub(k->pos, vmul(k->grav, 30.0f));
     if ((n == RN_WAIT || n == RN_PREPURSUE || n == RN_PURSUE) && kari_cling < 5 &&
-        vlen(vsub(c, vadd(mario->pos, vmul(mario->up, HIT_BODY_H)))) < 80.0f) {
+        vlen(vsub(c, msens.c)) < 80.0f) {
         for (int i = 0; i < 5; i++)
             if (kari_slot[i] < 0) { kari_slot[i] = (int)(k - kuribo); k->dir = i; kari_cling++; break; }
         k->vel = v3(0, 0, 0);
@@ -30010,7 +30039,7 @@ static void packun_update(Kuribo *k)
     } else if (msg == MSG_HITALL) { m_punch(k, head, 0); scene_stop = 5; packun_punch(k, mario->pos); } /* stopSceneForDefaultHit(5), punchDown */
     else if (msg == MSG_NONE && (k->nrv == PN_SWOONSTART || k->nrv == PN_SWOON) && mario_kick(head, 90.0f * s)) {
         scene_stop = 5; packun_punch(k, mario->pos); mario_kicked(); /* receiveOtherMsg: isMsgPlayerKick while swooning (stopSceneForDefaultHit 5) */
-    } else if (vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), head)) < 50.0f * s + HIT_BODY_R) { /* attackSensor */
+    } else if (vlen(vsub(msens.c, head)) < 50.0f * s + HIT_BODY_R) { /* attackSensor */
         if (mario_attack(ATK_STRONG, head) && mario->hip != HIP_FALL) { w_hit_mark(k, head, 50.0f * s); w_nrv(k, PN_HITWAITFORATTACK); } /* sendMsgEnemyAttackStrong */
         else mario_push_out(head, 50.0f * s); /* sendMsgPush */
     }
@@ -30249,7 +30278,7 @@ static void petari_pieces(Kuribo *k, int all) /* appearStarPieceGradually / All 
 }
 static void petari_escape_dir(Kuribo *k) /* calcEscapeDirection, meander, avoidPlayer, avoidWall */
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), d = vsub(k->tcenter, c);
+    V3 c = msens.c, d = vsub(k->tcenter, c);
     k->ttarget = vlen(d) > 1e-3f ? vnorm(d) : k->front;
     if (k->step == k->sstep) { k->to = frand(-90.0f, 90.0f); k->sstep = k->step + mr_random_i(60, 121); }
     k->ttarget = rot_axis(k->ttarget, vmul(k->grav, -1.0f), k->to * 0.0174533f);
@@ -30331,7 +30360,7 @@ static void petari_update(Kuribo *k)
         if (st == 0 && !k->phase) pt_fx(k, "StartSmoke", NULL); /* hideModel, StartSmoke */
         if (st == 0) k->phase = 1;
         pt_fx(k, "WalkSmoke", &k->lvt[0]); /* emitted at its first step, deleted at Approach's end: what shows the hidden one */
-        V3 d = vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->tcenter);
+        V3 d = vsub(msens.c, k->tcenter);
         k->ttarget = vlen(d) > 1e-3f ? vnorm(d) : k->front; /* calcApproachDirection */
         petari_move(k, k->ttarget, 0.5f, 1.3f, 0.92f, 3.0f);
         w_se_lv(k, SE_EM_LV_PETARI_RUN);
@@ -30343,7 +30372,7 @@ static void petari_update(Kuribo *k)
         if (st == 0) { if (k->nrv == PT_ESCAPE) k->phase = 1; k->sstep = 0; }
         if (k->nrv == PT_ESCAPE) pt_fx(k, "RunSmoke", &k->lvt[1]); /* emitted at its first step, deleted at Escape's end */
         petari_escape_dir(k);
-        float dc = vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->tcenter)) * 0.01f, b = 4.0f / (dc * dc);
+        float dc = vlen(vsub(msens.c, k->tcenter)) * 0.01f, b = 4.0f / (dc * dc);
         b = b > 1 ? 1 : b;
         if (k->nrv == PT_ESCAPE) { petari_move(k, k->ttarget, 0.45f + 0.45f * 0.5f * b, 1.3f, 0.97f, st == 0 ? 180.0f : 10.0f); w_se_lv(k, SE_EM_LV_PETARI_RUN); }
         else petari_move(k, k->ttarget, 1.0f, 1.3f, 0.99f, st == 0 ? 180.0f : 10.0f);
@@ -30353,7 +30382,7 @@ static void petari_update(Kuribo *k)
     }
     case PT_SWOONSTART:
         if (st == 0) { /* calcSpinOutVelocity(5) */
-            V3 d = vtangent(vsub(k->tcenter, vadd(mario->pos, vmul(mario->up, HIT_BODY_H))), k->grav);
+            V3 d = vtangent(vsub(k->tcenter, msens.c), k->grav);
             if (vlen(d) > 1e-3f) { k->front = vnorm(vmul(d, -1.0f)); k->vel = vmul(vnorm(d), 5.0f); }
             k->phase = 0; w_act(k, "Appearance");
             w_se(k, SE_PM_SPIN_HIT); w_se(k, SE_EM_PETARI_APPEAR); /* startBlowHitSound */
@@ -30403,7 +30432,7 @@ static void petari_update(Kuribo *k)
     k->up = k->qy;
     /* sensors */
     if (mario->spin_timer <= 0) k->bshow = 0;
-    V3 body = vadd(k->pos, vmul(k->qy, 60.0f)), c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 body = vadd(k->pos, vmul(k->qy, 60.0f)), c = msens.c;
     int msg = mario_offence(k, body, 60.0f, k->grav);
     if (k->nrv == PT_SWOON && msg == MSG_HITALL && !k->bshow) { k->bshow = 1; m_punch(k, body, 0); petari_blow(k, mario->pos, PT_SPINOUT); return; }
     if (k->nrv == PT_SWOON && msg == MSG_NONE && mario_kick(body, 60.0f)) { petari_blow(k, mario->pos, PT_KICKOUT); mario_kicked(); return; } /* receiveOtherMsg: isMsgPlayerKick */
@@ -30672,7 +30701,7 @@ static void gesso_update(Kuribo *k)
     if (k->nrv == GE_PUNCHDOWN) return;
     int msg = mario_offence(k, k->pos, 100.0f, k->grav);
     if (msg == MSG_HITALL) { m_punch(k, k->pos, 0); ge_knock(k, mario->pos); return; }
-    if (vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->pos)) < 100.0f + HIT_BODY_R && !mario->hurt_timer) { /* attackSensor */
+    if (vlen(vsub(msens.c, k->pos)) < 100.0f + HIT_BODY_R && !mario->hurt_timer) { /* attackSensor */
         mario_attack(ATK_STRONG, k->pos); /* sendMsgEnemyAttackStrong */
         w_hit_mark(k, k->pos, 100.0f);
         k->vel = vmul(vnorm(vsub(k->pos, mario->pos)), 25.0f);
@@ -30705,9 +30734,9 @@ static V3 bb_target(Kuribo *k) /* _B4: 0 Mario's centre, 1 its rail's point, 2 h
 {
     if (k->phase == 2) return k->tcenter;
     if (k->phase == 1) { u32 n; int cl; const float *p = bb_rail(k, &n, &cl); if (p) return rail_at(p, n, k->lva[1]); }
-    return vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    return msens.c;
 }
-static int bb_near_target(Kuribo *k, float d) { return vlen(vsub(k->phase == 0 ? vadd(mario->pos, vmul(mario->up, HIT_BODY_H)) : bb_target(k), k->pos)) < d; }
+static int bb_near_target(Kuribo *k, float d) { return vlen(vsub(k->phase == 0 ? msens.c : bb_target(k), k->pos)) < d; }
 static float bb_ground(const Kuribo *k) /* getShadowProjectionLength: down along gravity to the map, -1 none */
 {
     for (float d = 25.0f; d <= 2000.0f; d += 25.0f) {
@@ -30940,7 +30969,7 @@ static void basa_update(Kuribo *k)
     }
     if (msg == MSG_HITALL && !icy) { m_punch(k, k->pos, 0); bb_punch(k, mario->pos, 1); return; }
     if (k->nrv == BB_HITBACK) return; /* attackSensor: not in HitBack */
-    if (vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->pos)) < 60.0f + HIT_BODY_R) {
+    if (vlen(vsub(msens.c, k->pos)) < 60.0f + HIT_BODY_R) {
         if (mario->hip != HIP_FALL && mario_attack(ice ? ATK_FREEZE : swimming ? ATK_STRONG : ATK_ENEMY, k->pos)) { /* BasaBasa.cpp attackSensor: Freeze (ice), EnemyAttackStrong swimming, else EnemyAttack */
             w_hit_mark(k, k->pos, 60.0f);
             w_nrv(k, BB_HITBACK);
@@ -31028,7 +31057,7 @@ static void bbd_fly(Kuribo *k) /* doFly */
     const float *p = w_rail(k, &n, &cl);
     int search = k->dir;
     if (p) { /* flyAndTurnAlongRailSearchingPlayer */
-        float len = w_rail_len(p, n), cm = w_rail_nearest(p, n, vadd(mario->pos, vmul(mario->up, HIT_BODY_H))), cur = k->from;
+        float len = w_rail_len(p, n), cm = w_rail_nearest(p, n, mw.c), cur = k->from;
         if (cl) { /* setRailDirectionCloseToNearestPos */
             float d1 = cur < cm ? cm - cur : cm + (len - cur), d2 = cur < cm ? cur + (len - cm) : cur - cm;
             k->to = d2 < d1 ? -1.0f : 1.0f;
@@ -31159,7 +31188,7 @@ static void bbd_update(Kuribo *k)
         break;
     case BD_ESCAPE: {
         if (st == 0) w_act(k, "Wait");
-        V3 e = vtangent(vsub(k->pos, vadd(mario->pos, vmul(mario->up, HIT_BODY_H))), vnorm(k->grav));
+        V3 e = vtangent(vsub(k->pos, msens.c), vnorm(k->grav));
         if (vlen(e) > 0.001f) w_move_turn(k, vnorm(e), 0.3f, 1.0f, 0.96f, 4.5836625f); /* moveAndTurnToDirection */
         k->vel = vsub(vmul(k->front, 5.0f), vmul(k->grav, 5.0f)); /* hEscapeVel, hEscapeUpVel */
         if (w_bck_stopped(k)) w_nrv(k, BD_ESCAPE);
@@ -31219,7 +31248,7 @@ static void bbd_update(Kuribo *k)
     }
     /* the body sensor (100 at 100 up): Mario's attacks, then attackSensor */
     if (k->nrv == BD_BLOW || k->nrv == BD_TRAMPLE || k->nrv == BD_SINKDOWN) return;
-    V3 c = vsub(k->pos, vmul(k->grav, 100.0f)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = vsub(k->pos, vmul(k->grav, 100.0f)), mc = msens.c;
     int msg = mario_offence(k, c, 100.0f, k->grav);
     if (bbd_swoon(k)) {
         if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) { if (msg == MSG_TRAMPLE) mario_trample(); w_nrv(k, BD_TRAMPLE); return; }
@@ -31241,7 +31270,7 @@ static void bbd_update(Kuribo *k)
 }
 static void update_bbd_bombs(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < BBD_BOMBS; i++) {
         typeof(&bbd_b[0]) b = &bbd_b[i];
         if (!b->on || pd.name) continue;
@@ -31465,7 +31494,7 @@ static void jelly_update(Kuribo *k)
         w_nrv(k, JF_DEATH);
         return;
     }
-    if (vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), body)) < 100.0f + HIT_BODY_R && !mario->hurt_timer) {
+    if (vlen(vsub(msens.c, body)) < 100.0f + HIT_BODY_R && !mario->hurt_timer) {
         mario_attack(ATK_STRONG, body); /* sendMsgEnemyAttackStrong */
         w_hit_mark(k, body, 100.0f);
         w_nrv(k, JF_ATTACK);
@@ -31578,12 +31607,12 @@ static void jelec_update(Kuribo *k)
     if (vlen(k->qz) < 1e-3f) k->qz = k->front;
     if (k->nrv == JE_DEATH) return;
     V3 body = vadd(k->pos, vmul(k->grav, 60.0f));
-    int touch = vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), body)) < 350.0f + HIT_BODY_R;
+    int touch = vlen(vsub(msens.c, body)) < 350.0f + HIT_BODY_R;
     if (player_mode == PM_INVINCIBLE && touch) { m_invincible_hit(body); k->phase = 1; je_knock(k); return; } /* isMsgInvincibleAttack */
     if (mario_offence(NULL, body, 350.0f, k->grav) == MSG_HITALL) touch = 1; /* isMsgPlayerSpinAttack: tryToAttackElectric */
     if (touch && !mario->hurt_timer && mario_attack(ATK_ELECTRIC, body)) { /* tryToAttackElectric */
         float m[16];
-        basis_matrix(m, vmul(vadd(body, vadd(mario->pos, vmul(mario->up, HIT_BODY_H))), 0.5f), k->up, k->front, 0);
+        basis_matrix(m, vmul(vadd(body, msens.c), 0.5f), k->up, k->front, 0);
         fx_named("JellyfishElectric", "HitMarkNormal", m, NULL, NULL); /* emitEffectHitBetweenSensors */
         w_nrv(k, JE_ATTACK);
         printf("jelec row %d shocks Mario\n", k->row);
@@ -31846,14 +31875,14 @@ static void kanina_update(Kuribo *k)
         return;
     }
     int can = k->nrv != KA_ATTACK && k->nrv != KA_GUARD && k->nrv != KA_GUARDEND; /* isStatePossibleToAttack */
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (can && !ka_backward(k, 30.0f) && !mario->hurt_timer && vlen(vsub(mc, body)) < 80.0f + HIT_BODY_R) { /* tryAttack */
         hurt_mario(body, 15.0f);
         w_hit_mark(k, body, 80.0f);
         w_nrv(k, KA_ATTACK);
     } else if (vlen(vsub(mc, body)) < 100.0f + HIT_BODY_R) { /* sendMsgPush */
         V3 out = vtangent(vsub(mc, body), mario->up);
-        float l = vlen(out), want = 100.0f + HIT_BODY_R * 0.6f;
+        float l = vlen(out), want = 100.0f + 35.0f;
         if (l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
 }
@@ -31883,7 +31912,7 @@ static int mg_hip_near(const Kuribo *k) /* isNearPlayerHipDrop: his hip drop lan
 }
 static int mg_player_up(const Kuribo *k) /* isPlayerExistUp */
 {
-    V3 c = vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->pos);
+    V3 c = vsub(msens.c, k->pos);
     if (vdot(k->qy, c) < 0.0f) return 0;
     return vlen(vtangent(c, mario->up)) < 400.0f;
 }
@@ -31920,7 +31949,7 @@ static void mg_stone(Kuribo *k) /* MoguStone: Taken (in its hand), Throw, Fall *
     k->bpos = vadd(k->bpos, k->bvel);
     Hit h[1];
     if (kcl_query(k->bpos, 40.0f, h, 1)) { mg_stone_break(k, SE_EM_MOGU_SPANA_BREAK); return; } /* isBinded */
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (k->bshow == 2 && mario_offence(&k->bpos, k->bpos, 80.0f, k->grav) == MSG_HITALL) { m_punch(&k->bpos, k->bpos, 0); mg_stone_break(k, SE_BM_ICEMERAKING_STONE_BREAK); return; }
     if (vlen(vsub(mc, k->bpos)) < 80.0f + HIT_BODY_R && !mario->hurt_timer) { /* attackSensor: sendMsgEnemyAttack */
         hurt_mario(k->bpos, 15.0f);
@@ -31967,7 +31996,7 @@ static void mogu_update(Kuribo *k)
     case MG_HIDE:
         if (st == 0) {
             w_act(k, "Hide"); mg_hole(k, MH_HIDE); w_se(k, SE_EM_MOGU_HIDE);
-            V3 v = vsub(k->pos, vadd(mario->pos, vmul(mario->up, HIT_BODY_H)));
+            V3 v = vsub(k->pos, msens.c);
             float len = vlen(v);
             V3 h = vtangent(v, k->grav);
             float dot = vlen(h) > 1e-6f ? vdot(vadd(mario->hvel, vmul(mario->up, mario->vup)), vnorm(h)) : 0.0f;
@@ -31999,7 +32028,7 @@ static void mogu_update(Kuribo *k)
         if (k->bshow == 1) k->bpos = w_joint(k, walker_new_model(k->row), 9, v3(67.38f, 0, 0)); /* FixedPosition ArmR2 */
         if (mg_hip_near(k)) { if (k->bshow == 1) k->bshow = 0; w_nrv(k, MG_SWOONSTART); break; }
         if (st == 47 && k->bshow == 1) { /* emit at 15 */
-            V3 up = k->qy, c = vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->bpos), h = vtangent(c, up);
+            V3 up = k->qy, c = vsub(msens.c, k->bpos), h = vtangent(c, up);
             V3 to = vadd(vadd(k->bpos, vmul(k->front, vlen(h))), vmul(up, vdot(up, c)));
             V3 v = vsub(to, k->bpos);
             if (k->lvt[1]) v = vtangent(v, vmul(up_at(k->bpos, up), -1.0f));
@@ -32075,8 +32104,8 @@ static void mogu_update(Kuribo *k)
     if (player_mode == PM_INVINCIBLE && mario_touch(head, 150.0f * sy)) { m_invincible_hit(head); mg_blow(k); return; } /* isMsgInvincibleAttack */
     if (swoon && (msg == MSG_TRAMPLE || msg == MSG_HIPDROP)) { w_nrv(k, MG_STAMPDEATH); if (msg == MSG_TRAMPLE) mario_trample(); return; }
     if (swoon && msg == MSG_HITALL) { m_punch(k, head, 0); mg_blow(k); return; }
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), out = vtangent(vsub(mc, head), mario->up);
-    float l = vlen(out), want = 150.0f * sy + HIT_BODY_R * 0.6f;
+    V3 mc = msens.c, out = vtangent(vsub(mc, head), mario->up);
+    float l = vlen(out), want = 150.0f * sy + 35.0f;
     if (vlen(vsub(mc, head)) < 150.0f * sy + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
 }
 static void draw_mogu_extras(void) /* its hole (MoguHole) and its stone (MoguStone) */
@@ -32146,7 +32175,7 @@ static void mhill_piece(int h, V3 pos, V3 up, V3 f) /* appearPiece */
 static void mhill_update(int h) /* the mounds: crumbling, Mario on them */
 {
     typeof(&mhills[0]) o = &mhills[h];
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < o->n; i++) {
         if (!o->alive[i]) continue;
         if (o->alive[i] == 2 && ++o->age[i] >= 40) { o->alive[i] = 0; continue; } /* sCrumbleFrame */
@@ -32169,7 +32198,7 @@ static void mhill_update(int h) /* the mounds: crumbling, Mario on them */
             continue;
         }
         V3 out = vtangent(vsub(mc, c), mario->up); /* sendMsgPush */
-        float l = vlen(out), want = 120.0f + HIT_BODY_R * 0.6f;
+        float l = vlen(out), want = 120.0f + 35.0f;
         if (vlen(vsub(mc, c)) < 120.0f + HIT_BODY_R && l > 1e-3f && l < want && mario->hip != HIP_FALL) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
 }
@@ -32273,7 +32302,7 @@ static void mogucchi_update(Kuribo *k)
     /* sensors */
     V3 md0 = k->pos;
     const Model *md = walker_new_model(k->row);
-    V3 head = w_joint(k, md, 6, v3(40.0f, 0, -8.0f)), body = w_joint(k, md, 3, v3(0, 0, 0)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 head = w_joint(k, md, 6, v3(40.0f, 0, -8.0f)), body = w_joint(k, md, 3, v3(0, 0, 0)), mc = msens.c;
     int down = k->nrv == MC_DOWN || k->nrv == MC_APPEARDOWN || k->nrv == MC_DIVE, early = k->nrv == MC_APPEARDOWN && st < 10;
     int spin = mario->spin_timer > 0 && mario_touch(md0, 180.0f), bm = mario_offence(k, body, 120.0f, k->grav), hm = mario_offence(k, head, 83.0f, k->grav);
     if (spin || bm == MSG_HITALL || hm == MSG_HITALL) {
@@ -32296,7 +32325,7 @@ static void mogucchi_update(Kuribo *k)
         return;
     }
     V3 out = vtangent(vsub(mc, body), mario->up);
-    float l = vlen(out), want = 120.0f + HIT_BODY_R * 0.6f;
+    float l = vlen(out), want = 120.0f + 35.0f;
     if (l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
 }
 static void draw_mogucchi_extras(void) /* its hole (MogucchiHole, its clip the mole's) and its mounds */
@@ -32372,7 +32401,7 @@ static int mb_fall_next(const Kuribo *k, V3 dir) /* isFallNextMove(pos, dir, gra
 static int mb_search(Kuribo *k) /* trySearch */
 {
     if (vlen(vsub(mario->pos, k->pos)) >= 800.0f) return 0;
-    if (line_hits(k->pos, vadd(mario->pos, vmul(mario->up, HIT_BODY_H)))) return 0; /* isExistMapCollision */
+    if (line_hits(k->pos, mw.c)) return 0; /* isExistMapCollision */
     if (mb_fall_next(k, vsub(mario->pos, k->pos))) return 0;
     w_nrv(k, MB_SEARCH);
     return 1;
@@ -32535,7 +32564,7 @@ static void jspider_update(Kuribo *k)
     k->up = k->qy;
     if (js_down(k)) return;
     /* receiveMsgPlayerAttack, then attackSensor: its body 100 x scale, 60 x scale up */
-    V3 body = vadd(k->pos, vmul(k->qy, 60.0f * s)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 body = vadd(k->pos, vmul(k->qy, 60.0f * s)), mc = msens.c;
     int msg = mario_offence(k, body, 100.0f * s, k->grav);
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) {
         w_se(k, SE_EM_STOMPED_S); w_se(k, SE_EV_JUMPSPIDER_DEAD);
@@ -32558,7 +32587,7 @@ static void jspider_update(Kuribo *k)
                 k->nrv == JS_STARPIECEHITWAIT || k->nrv == JS_NOPOWEREND;
     if (!quiet && !above && !mario->hurt_timer && mario_attack(ATK_ENEMY, body)) { w_nrv(k, JS_HITTOPLAYER); return; }
     V3 out = vtangent(vsub(mc, body), mario->up); /* sendMsgPush */
-    float l = vlen(out), want = 100.0f * s + HIT_BODY_R * 0.6f;
+    float l = vlen(out), want = 100.0f * s + 35.0f;
     if (l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
 }
 
@@ -32726,7 +32755,7 @@ static void sh_update(Kuribo *k)
     k->up = k->qy;
     if (sh_out(k)) return;
     /* receiveMsgPlayerAttack / receiveOtherMsg, then attackSensor: its body 100 x scale, 100 x scale up */
-    V3 body = vadd(k->pos, vmul(k->qy, 100.0f * s)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 body = vadd(k->pos, vmul(k->qy, 100.0f * s)), mc = msens.c;
     int msg = mario_offence(k, body, 100.0f * s, k->grav);
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) {
         w_se(k, SE_EM_STOMPED_S);
@@ -32751,7 +32780,7 @@ static void sh_update(Kuribo *k)
     if (chase && !above && !mario->hurt_timer && mario_attack(ATK_ENEMY, body)) { w_nrv(k, SH_HITTOPLAYER); return; }
     if (k->nrv == SH_APPEAR && st > 45 && !above && !mario->hurt_timer && mario_attack(ATK_ENEMY, body)) return;
     V3 out = vtangent(vsub(mc, body), mario->up); /* sendMsgPush */
-    float l = vlen(out), want = 100.0f * s + HIT_BODY_R * 0.6f;
+    float l = vlen(out), want = 100.0f * s + 35.0f;
     if (l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
 }
 int game_test_sambo(void) /* SamboHeads in turn: Mario 600 off (it appears, chases, hits him); in its PursueEnd the
@@ -32902,7 +32931,7 @@ static void bt_update(Kuribo *k)
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     if (k->lvt[2]) bt_fx(k, "SpinBlur", k);
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)); /* getPlayerCenterPos */
+    V3 mc = mw.c; /* getPlayerCenterPos */
     float near = vlen(vsub(mario->pos, k->pos));
     if (k->nrv == BT_WAIT || k->nrv == BT_WANDER || k->nrv == BT_CHASE) w_se_lv(k, SE_EM_LV_BOMBTERE_MOVE); /* control */
     int st = ++k->step;
@@ -33337,12 +33366,12 @@ static void metbo_update(Kuribo *k)
         w_nrv(k, MB_SWOONSTART);
         return;
     }
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (vlen(vsub(mc, k->pos)) < 80.0f + HIT_BODY_R) {
         if (mb_normal(k) && !mario->hurt_timer) { hurt_mario(k->pos, 15.0f); w_hit_mark(k, k->pos, 80.0f); w_nrv(k, MB_ATTACK); } /* sendMsgEnemyAttack */
         else {
             V3 out = vtangent(vsub(mc, k->pos), mario->up);
-            float l = vlen(out), want = 80.0f + HIT_BODY_R * 0.6f;
+            float l = vlen(out), want = 80.0f + 35.0f;
             if (l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
         }
     }
@@ -33458,7 +33487,7 @@ static void strspider_update(Kuribo *k)
         w_nrv(k, SR_WAIT);
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), body = ss_body(k);
+    V3 mc = msens.c, body = ss_body(k);
     float near = vlen(vsub(mario->pos, k->pos));
     if (!ss_down(k)) { /* the sensors before the nerve: Mario's attacks, then its attackSensor */
         int msg = mario_offence(k, body, 80.0f * s, k->grav);
@@ -33911,7 +33940,7 @@ static void begospike_update(Kuribo *k)
     }
     if (k->nrv != BG_NOCALCWAIT) k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     float s = w_scale(k), near = vlen(vsub(mario->pos, k->pos)), br = bg_r(k);
-    V3 body = bg_body(k), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 body = bg_body(k), mc = msens.c;
     /* the sensors: Mario's attacks on its body, then its attackSensor */
     if (!bg_down(k) && k->nrv != BG_HIDE) {
         int msg = mario_offence(k, body, br * s, k->grav);
@@ -34259,7 +34288,7 @@ static void begospike_update(Kuribo *k)
         k->vel = vadd(vmul(h, mag * f + (1 - mag)), v);
     }
     /* BegomanBase::control: its target, its up blended 0.1 to the gravity's, its quat (up, face), the spin */
-    V3 t = vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->pos);
+    V3 t = vsub(msens.c, k->pos);
     V3 gup = k->on_ground ? k->gn : vmul(k->grav, -1.0f);
     t = vtangent(t, gup); /* turnDirectionToGround */
     if (vlen(t) > 1e-6f) k->ttarget = vnorm(t);
@@ -34462,7 +34491,7 @@ static void bl_update(Kuribo *k)
 static void bb_launch(Kuribo *k) /* tryLaunchFollower: launchBegomanBabyFromGuarder / launchBegoman (launchBegomanCore) */
 {
     if (!bb_followers_dead(k)) return;
-    V3 v = vtangent(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), k->pos), k->grav);
+    V3 v = vtangent(vsub(msens.c, k->pos), k->grav);
     v = vlen(v) > 1e-6f ? vnorm(v) : k->front;
     V3 side = vcross(k->grav, v), fr = vcross(side, k->grav);
     int n = bb.fkind ? 2 : 3, f0 = bb.fkind ? 3 : 0;
@@ -34488,13 +34517,13 @@ static int bb_request(const Kuribo *k) /* BossBegoman::requestAttack: its follow
 }
 static int bb_side(const Kuribo *k) /* isPlayerExistSide(hSideCheckOffsetY 80, hSideCheckDot 0.25) */
 {
-    V3 d = vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), vadd(k->pos, vmul(k->qy, 80.0f)));
+    V3 d = vsub(msens.c, vadd(k->pos, vmul(k->qy, 80.0f)));
     if (vlen(d) < 1e-6f) return 1;
     return fabsf(vdot(k->qy, vnorm(d))) < 0.25f;
 }
 static void bb_push(V3 body, float r) /* sendMsgPush: Mario out of its body */
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), out = vtangent(vsub(mc, body), mario->up);
+    V3 mc = msens.c, out = vtangent(vsub(mc, body), mario->up);
     float l = vlen(out), want = r + HIT_BODY_R;
     if (l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
 }
@@ -34579,7 +34608,7 @@ static void bbego_update(Kuribo *k)
     int prev = k->nrv;
     if (!k->bind_off) k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* (offCalcGravity in the no-calc waits) */
     float s = w_scale(k), near = vlen(vsub(mario->pos, k->pos)), br = bg_r(k) * s;
-    V3 body = bg_body(k), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), ctr = bb_center(k), tgt = k->ttarget;
+    V3 body = bg_body(k), mc = msens.c, ctr = bb_center(k), tgt = k->ttarget;
     V3 tm = vsub(mario->pos, k->pos); /* moveAndTurnToPlayer */
     /* the sensors: Mario's attacks on its trample / body, then its attackSensor */
     if (k->nrv > BBG_READY && !bb.nobody) {
@@ -35125,7 +35154,7 @@ static void snake_update(Kuribo *k)
     k->qy = k->up = vmul(k->grav, -1.0f); k->qz = vnorm(vtangent(k->front, k->qy)); /* makeMtxFrontUpPos */
     if (vlen(k->qz) < 1e-3f) k->qz = k->front;
     if (k->phase || k->nrv == SN_TURTLEDOWN) return; /* attackSensor: none in TurtleDown */
-    V3 cs[3], mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 cs[3], mc = msens.c;
     float hr[3], pr;
     int n = sn_sensors(k, cs, hr, &mc, &pr);
     for (int h = 0; h < n - 1; h++) /* sendMsgEnemyAttackStrong, else sendMsgPush */
@@ -35174,7 +35203,7 @@ static void kfire_start(V3 p, V3 up) /* KabokuriFireHolderFunc::generateFire */
 static void kfires_reset(void) { memset(kfs, 0, sizeof kfs); }
 static void update_kfires(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < MAX_KFIRES; i++) {
         if (!kfs[i].alive) continue;
         float m[16];
@@ -35653,7 +35682,7 @@ static void bomb_update(Kuribo *k)
             camera_shake(SHAKE_NORMAL_WEAK);
             k->timer = -1;
         }
-        if (!mario->hurt_timer && vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), c)) < rad + HIT_BODY_R) mario_attack(ATK_EXPLOSION, c);
+        if (!mario->hurt_timer && vlen(vsub(msens.c, c)) < rad + HIT_BODY_R) mario_attack(ATK_EXPLOSION, c);
         tbox_hit(c, rad, 0); /* isMsgExplosionAttack */
         explosion_breaks(c, rad);
         if (st > 8) {
@@ -35946,7 +35975,7 @@ static void takohei_update(Kuribo *k)
     if (msg == MSG_HIPDROP) { th_down_to(k, TH_HIPDROPDOWN); return; }
     if (msg == MSG_HITALL || (player_mode == PM_INVINCIBLE && mario_touch(c, 70.0f * s))) { if (msg == MSG_HITALL) m_punch(k, c, 0); else m_invincible_hit(c); th_punch(k, mario->pos); return; }
     if (msg == MSG_NONE && k->nrv == TH_SWOON && mario_kick(c, 70.0f * s)) { th_punch(k, mario->pos); mario_kicked(); return; } /* receiveOtherMsg: isMsgPlayerKick, isEnableKick */
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (th_can_attack(k) && vlen(vsub(mc, c)) < 50.0f * s + HIT_BODY_R) { /* attackSensor: its attack sensor */
         if (mario->hip != HIP_FALL && mario_attack(ATK_ENEMY, c)) { /* requestAttackSuccess */
             w_add_move(k, vsub(c, mc), 8.0f);
@@ -35976,7 +36005,7 @@ static void update_tako_inks(void) /* TakoHeiInk::exeWait, attackSensor */
         int wall = 0;
         tinks[i].bound = collide_n(&c, up, 50.0f, &gn, &wn, &wall) || wall; /* binder 50 about it */
         *p = c;
-        if (vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), *p)) < 50.0f + HIT_BODY_R && mario_attack(ATK_ENEMY, *p)) {
+        if (vlen(vsub(msens.c, *p)) < 50.0f + HIT_BODY_R && mario_attack(ATK_ENEMY, *p)) {
             float m[16];
             se_start(SE_EM_TAKOHEI_INK_BREAK, &p->x);
             basis_matrix(m, *p, up, v3(0, 0, 1), 0);
@@ -36231,7 +36260,7 @@ static void kotebug_update(Kuribo *k)
     }
     if (player_mode == PM_INVINCIBLE && mario_touch(c, br)) { m_invincible_hit(c); kb_blow(k, mario->pos); return; }
     if (msg == MSG_NONE && (k->nrv == KT_OVERTURN || k->nrv == KT_PRERECOVER || k->nrv == KT_RECOVER) && mario_kick(c, br)) { /* receiveOtherMsg: isMsgPlayerKick */
-        V3 u = vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), vadd(k->pos, vmul(k->qy, br)));
+        V3 u = vsub(msens.c, vadd(k->pos, vmul(k->qy, br)));
         if (!(vlen(u) > 1e-6f && vdot(k->qy, vnorm(u)) > 0.25f)) { kb_blow(k, mario->pos); mario_kicked(); return; } /* not isPlayerExistUp */
     }
     if (msg == MSG_HITALL) {
@@ -36240,7 +36269,7 @@ static void kotebug_update(Kuribo *k)
         else if (k->nrv != KT_OVERTURNFALL) { kb_overturn_fall(k, mario->pos); printf("kotebug row %d: spun over\n", k->row); }
         return;
     }
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (vlen(vsub(mc, c)) < br + HIT_BODY_R) { /* attackSensor */
         if (mario->hip == HIP_FALL || mario->hip == HIP_LAND) return;
         if (k->nrv == KT_FLYSTART || k->nrv == KT_FLYPURSUE) {
@@ -37204,7 +37233,7 @@ static void karon_update(Kuribo *k, V3 to, float d)
     k->up = k->qy;
     /* the body sensor (90 x scale at 90 x scale up): Mario's attacks, then attackSensor */
     if (k->nrv == KR_DEATH) return;
-    V3 c = vsub(k->pos, vmul(k->grav, 90.0f * s)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = vsub(k->pos, vmul(k->grav, 90.0f * s)), mc = msens.c;
     int msg = (kr_broken(k) && k->nrv != KR_RECOVER) || k->nrv == KR_SINKDOWN ? MSG_NONE : mario_offence(k, c, 90.0f * s, k->grav); /* (SinkDown: no receiveMsgPlayerAttack, its attackSensor still runs) */
     if (msg == MSG_TRAMPLE) {
         mario_trample();
@@ -37307,7 +37336,7 @@ static void drop_pieces(V3 p, V3 up, int n) { launch_pieces(p, up, n, 10.0f, 40.
  * his pieces launched from him (StarPiece::launch 24, 24: 24 against gravity plus up to 24 at random on each axis) */
 static void scatter_pieces_player(int n)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     if (got_pieces > 0) se_start(SE_OJ_STAR_PIECE_BURST, &c.x);
     for (int i = 0; i < n && got_pieces > 0; i++) { launch_pieces(c, mario->up, 1, 24.0f, 24.0f); got_pieces--; }
 }
@@ -37451,7 +37480,7 @@ static void update_follow_groups(void)
 static void update_invincible(void)
 {
     if (player_mode != PM_INVINCIBLE) return;
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int k = 0; k < nkuribo; k++) {
         Kuribo *e = &kuribo[k];
         if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_BUTTERFLY || e->kind == WALK_SPIDER || e->kind == WALK_STINKBUG || e->kind == WALK_UNIZO || e->kind == WALK_TERESAW || e->kind == WALK_SNAKEHEAD || e->kind == WALK_BOMBHEI || e->kind == WALK_STRSPIDER || /* (Unizo: no isMsgInvincibleAttack) */ e->kind == WALK_KCHIEF || e->kind == WALK_BBEGO || e->kind == WALK_MERAKING || e->kind == WALK_TERESA ||
@@ -38375,12 +38404,11 @@ static void sls_msg(int msg) /* receiveOtherMsg, to every SpiderAttachPoint */
 static int sls_try(Player *m) /* Mario's sensor touching its bind sensor: ACTMES_AUTORUSH_BEGIN */
 {
     if (!sth.on || sls_ride >= 0) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
     for (int i = 0; i < nsls; i++) {
         Sls *s = &sls[i];
         if (s->nrv != SL_FREE) continue; /* FreeInvalid refuses it; the rest have their rider */
         V3 b = v3(s->pos.x, s->pos.y, sth_pos_z()); /* updateHitSensor: the web's Z */
-        if (vlen(vsub(c, b)) > 80.0f + HIT_BODY_R) continue;
+        if (!mario_rush_near(b, 80.0f)) continue;
         sth_touch_actor(m->pos, vadd(m->hvel, vmul(m->up, m->vup)));
         sls_start_bind(i);
         m->hip = 0; m->spin_timer = 0;
@@ -39479,7 +39507,7 @@ static void hn_hip_reaction(int k) /* applyPlayerHipDropReaction */
 {
     if (!hip_hit) return;
     typeof(&hanas[0]) h = &hanas[k];
-    h->attack = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    h->attack = msens.c;
     float best = 999999.0f;
     for (int i = 0; i < 5; i++) { float d = vlen(vsub(mario->pos, h->p[i].pos)); if (d < best) best = d; }
     if (best > 1000.0f) return; /* hNearHipDropReactionDist */
@@ -39602,7 +39630,7 @@ static void hn_trample_jump(void) { mario_trample(); }
 static void hn_mario(int k) /* the parts' sensors and Mario: attackSensor / receiveMsgPlayerAttack */
 {
     typeof(&hanas[0]) h = &hanas[k];
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     int n = h->nrv;
     for (int i = 0; i < 5; i++) {
         HnPart *p = &h->p[i];
@@ -39887,7 +39915,7 @@ static void update_shock(Inst *in, int st)
     switch (gap_st(in->row)->n) {
     case SW_WAIT: {
         if (shock_busy(in)) break;
-        V3 c = vadd(p, vmul(up, 200.0f)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 c = vadd(p, vmul(up, 200.0f)), mc = msens.c;
         if (mario_offence(in, c, 400.0f, vmul(up, -1.0f)) == MSG_HITALL && vlen(vtangent(vsub(mc, c), up)) <= 120.0f + 140.0f)
             { m_punch(in, c, 0); shock_start(in); } /* isMsgPlayerSpinAttack on "spin", isHitCylinder (Mario's attack sensor 120) */
         break;
@@ -40055,7 +40083,7 @@ static void update_drift(Inst *in, int i, int st)
     for (int j = 0; j < 12; j++) in->m[j] *= in->s;
     if (mario_ground == i) carry(old, in);
     /* attackSensor: its eye sensor (300 at 60 down) on Mario's */
-    V3 sp = vadd(pos, vmul(grav, 60.0f)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), up = vmul(grav, -1.0f);
+    V3 sp = vadd(pos, vmul(grav, 60.0f)), mc = msens.c, up = vmul(grav, -1.0f);
     if (vlen(vsub(mc, sp)) < 300.0f + HIT_BODY_R && vlen(vtangent(vsub(sp, mc), up)) <= 140.0f + HIT_BODY_R &&
         !in_water(mario->pos, mario->up, &depth) && mario_attack(ATK_FLIP, sp))
         { se_start(SE_OJ_DRIFT_WOOD_ATTACK, &in->m[12]); printf("drift wood %d: flips Mario%c", in->row, 10); }
@@ -40114,7 +40142,7 @@ static void update_shellfish(Inst *in, int st)
     if ((g->i & 0x100) && !(g->i & 0x200)) { /* the item taken (its coin's gone; the chip at a touch) */
         int taken = 0;
         if (in->gap == GAP_SHELLCOIN) taken = coins[g->i & 0xFF].alive == PICK_GONE;
-        else if (vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), g->v)) < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80 */
+        else if (vlen(vsub(msens.c, g->v)) < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80 */
             float m[16];
             basis_matrix(m, g->v, up, vnorm(v3(in->m[8], in->m[9], in->m[10])), 0);
             fx_emit(FX_YELLOWCHIP_GET, m); pad_rumble(RUMBLE_MIDDLE); /* ChipBase::exeGot */
@@ -40152,7 +40180,7 @@ static void update_shellfish(Inst *in, int st)
             float jm[16];
             mat_mul(jm, in->m, in->anim->world[in->kmove]);
             V3 core = v3(jm[12] - 100.0f * jm[4] + 200.0f * jm[8], jm[13] - 100.0f * jm[5] + 200.0f * jm[9], jm[14] - 100.0f * jm[6] + 200.0f * jm[10]);
-            V3 z = vnorm(v3(in->m[8], in->m[9], in->m[10])), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+            V3 z = vnorm(v3(in->m[8], in->m[9], in->m[10])), mc = msens.c;
             if (vlen(vsub(mc, core)) < 120.0f + HIT_BODY_R && !mario->hurt_timer) {
                 hit_mark_between(sc->types + 32 * sc->objs[in->row].type, core, 120.0f, mc, HIT_BODY_R); /* emitEffectHitBetweenSensors */
                 if (mario_attack(ATK_STRONG, vsub(mc, z)) && !(g->i & 0x400)) { g->i |= 0x400; in->kcl = NULL; } /* sendMsgEnemyAttackStrongToDir: invalidateCollisionParts */
@@ -40409,7 +40437,7 @@ static void update_coinboxes(void)
     for (u32 i = 0; ty >= 0 && i < sc->nobjs; i++) {
         const Row *r = &sc->objs[i];
         if ((int)r->type != ty || row_dead[i] || !row_shown((int)i)) continue;
-        V3 p = row_pos(r), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 p = row_pos(r), mc = msens.c;
         if (!gap_st(i)->n) {
             if (mario->spin_timer > 0 && mario->spin_t < 15 && vlen(vsub(mc, p)) < 5.0f + 600.0f) { gap_st(i)->n = 1; gap_st(i)->st = 0; }
             continue;
@@ -41644,7 +41672,7 @@ static void update_rainclouds(void)
         }
         if (view && !c->cyl_dead) c->lv = se_level(SE_OJ_LV_FOREST_RAIN, &in->m[12], c->lv); /* updateRainCylinder */
         if (!c->sens_off) { /* drop_water (updateHitSensor: on the rain's line nearest to him), attackSensor */
-            V3 a = vadd(pos, vmul(g, 150.0f)), ab = vmul(g, c->len - 300.0f), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+            V3 a = vadd(pos, vmul(g, 150.0f)), ab = vmul(g, c->len - 300.0f), mc = msens.c;
             float l2 = vdot(ab, ab), t = l2 > 1e-3f ? vdot(vsub(mario->pos, a), ab) / l2 : 0.0f;
             V3 foot = vadd(a, vmul(ab, t < 0 ? 0 : t > 1 ? 1 : t));
             if (c->len > 300.0f && bee && vlen(vsub(mc, foot)) < 150.0f + HIT_BODY_R) { mode_touch_water(); pad_rumble(RUMBLE_STRONG); } /* curePlayerElementMode */
@@ -41788,7 +41816,7 @@ static void jb_cam_update(int k) /* JumpEmitter::updateEventCamera */
     if (jb_cam_owner != k) { rbms[k].cam = 0; return; } /* another camera took over */
     if (camera_event_index() == 0 && !(mario->jumping && m_rising(mario))) camera_event_next(); /* !isPlayerJumpRising */
     if (camera_event_index() < 0) { rbms[k].cam = 0; jb_cam_owner = -1; return; } /* (its last one ended) */
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     if (vdot(vsub(c, rbms[k].c4), vsub(c, rbms[k].c4)) > 6250000.0f || mario->grounded || mario->launch >= 0) jb_cam_end(k);
 }
 
@@ -42053,7 +42081,7 @@ static void update_rbeamers(void)
             break;
         }
         /* the rings */
-        V3 up = rbm_up(r), c0 = vadd(row_pos(r), vmul(up, 75.0f)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 up = rbm_up(r), c0 = vadd(row_pos(r), vmul(up, 75.0f)), mc = msens.c;
         float speed = r->arg[0] != -1 ? (float)r->arg[0] : 20.0f;
         int life = r->arg[1] != -1 ? r->arg[1] : 100;
         for (int b = 0; b < 3; b++) {
@@ -42093,7 +42121,7 @@ static void update_rbeamers(void)
             else if (msg == MSG_HIPDROP) { m_set_jv(mario, vmul(up, 15.0f)); mario->grounded = 0; mario->hip = 0; } /* forceJumpPlayer */
             else if (msg == MSG_HITALL && o->nrv != RB_HOPSTART) { m_punch(o, body, 0); o->nrv = RB_HOPSTART; o->step = -1; }
             V3 out = vtangent(vsub(mc, body), mario->up);
-            float l = vlen(out), want = br + HIT_BODY_R * 0.6f;
+            float l = vlen(out), want = br + 35.0f;
             if (vlen(vsub(mc, body)) < br + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
             continue;
         }
@@ -42105,7 +42133,7 @@ static void update_rbeamers(void)
             if (vlen(vsub(mc, head)) < 130.0f + HIT_BODY_R && !mario->hurt_timer) mario_attack(ATK_STRONG, head); /* EnemyAttackStrong */
         }
         V3 body = vadd(row_pos(r), vmul(up, 80.0f)), out = vtangent(vsub(mc, body), mario->up);
-        float l = vlen(out), want = 160.0f + HIT_BODY_R * 0.6f;
+        float l = vlen(out), want = 160.0f + 35.0f;
         if (vlen(vsub(mc, body)) < 160.0f + HIT_BODY_R && l > 1e-3f && l < want) /* sendMsgPush */
             mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
@@ -42263,7 +42291,7 @@ static void sbm_clamp(int k) /* clampVecAngleDeg(front, its plane's, 35) */
         sbms[k].f = vnorm(vadd(vmul(h, cosf(35.0f * 0.0174533f)), vmul(sbms[k].up, s * sinf(35.0f * 0.0174533f))));
     }
 }
-static V3 sbm_aim(void) { return vadd(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), vmul(mario->up, -20.0f)); } /* calcPlayerAimPos */
+static V3 sbm_aim(void) { return vadd(mw.c, vmul(mario->up, -20.0f)); } /* calcPlayerAimPos */
 static void sbm_bow(int k, V3 pos) /* bowToPlayer */
 {
     V3 v = vtangent(vsub(sbm_aim(), pos), sbms[k].up);
@@ -42302,7 +42330,7 @@ static void update_sbeamers(void)
         if (k < 0) continue;
         typeof(&sbms[0]) o = &sbms[k];
         const Row *r = &sc->objs[in->row];
-        V3 pos = row_pos(r), core = sbm_joint(in, 6), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 pos = row_pos(r), core = sbm_joint(in, 6), mc = msens.c;
         float speed = r->arg[0] != -1 ? (float)r->arg[0] : 8.0f, reach = 300.0f + (r->arg[1] != -1 ? (float)r->arg[1] : 1000.0f);
         float near = vlen(vsub(mario->pos, pos));
         if (!o->init) {
@@ -42411,7 +42439,7 @@ static void update_sbeamers(void)
             if (vlen(vsub(foot, mc)) < 15.0f + HIT_BODY_R) { mario_attack(ATK_ELECTRIC, foot); printf("search beamer %d shocks Mario\n", in->row); }
         }
         V3 body = vsub(pos, vmul(o->up, 80.0f)), out = vtangent(vsub(mc, body), mario->up);
-        float l = vlen(out), want = 60.0f + HIT_BODY_R * 0.6f;
+        float l = vlen(out), want = 60.0f + 35.0f;
         if (vlen(vsub(mc, body)) < 60.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
 }
@@ -42525,7 +42553,7 @@ static void fb_kill(int b) /* FirePressureBullet::kill */
  * (its flame scroll) */
 static void update_fbullets(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int b = 0; b < MAX_FBULLETS; b++) {
         typeof(&fpbs[0]) o = &fpbs[b];
         if (!o->alive) continue;
@@ -42589,7 +42617,7 @@ static void wb_kill(int b)
 }
 static void update_wbullets(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int b = 0; b < MAX_WBULLETS; b++) {
         typeof(&wbs[0]) o = &wbs[b];
         if (!o->alive) continue;
@@ -42649,7 +42677,7 @@ static int wb_hold(Player *m)
 }
 static void update_pressures(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->pressure || !row_shown(in->row)) continue;
@@ -42706,7 +42734,7 @@ static void update_pressures(void)
         }
         /* body (70 at 30 up) and cannon push Mario */
         V3 body = vadd(row_pos(r), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), out = vtangent(vsub(mc, body), mario->up);
-        float l = vlen(out), want = 70.0f + HIT_BODY_R * 0.6f;
+        float l = vlen(out), want = 70.0f + 35.0f;
         if (vlen(vsub(mc, body)) < 70.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
     update_wbullets();
@@ -42964,8 +42992,7 @@ static void update_trapezes(void)
             V3 sp;
             if (o->nrv == TZ_STOP) { sp = v3(o->pos.x, mario->pos.y, o->pos.z); sp.y = sp.y < o->pos.y - o->len ? o->pos.y - o->len : sp.y > o->pos.y ? o->pos.y : sp.y; }
             else { V3 d = vsub(o->stick.pos, o->pos); float l2 = vdot(d, d), t = l2 > 0 ? vdot(vsub(mario->pos, o->pos), d) / l2 : 0; sp = vadd(o->pos, vmul(d, t < 0 ? 0 : t > 1 ? 1 : t)); }
-            V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
-            if (vlen(vsub(mc, sp)) < 200.0f + HIT_BODY_R && fabsf(vdot(vsub(mario->pos, sp), o->front)) <= 80.0f) {
+            if (mario_rush_near(sp, 200.0f) && fabsf(vdot(vsub(mario->pos, sp), o->front)) <= 80.0f) { /* its bind (200) */
                 V3 gp = vsub(mario->pos, o->pos);
                 gp = vadd(o->pos, vadd(vmul(o->up, vdot(o->up, gp)), vmul(o->front, vdot(o->front, gp))));
                 float c = vlen(vsub(gp, o->pos));
@@ -43242,7 +43269,7 @@ static void oni_place(Inst *in) /* its pose after a rebind */
  * breaks it (Break effect, its SE); arg0 2: it pushes Mario off at 50. ponytail: no LodCtrlPlanet for the L one */
 static void update_lavarocks(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->lavarock || row_dead[in->row]) continue;
@@ -43310,7 +43337,7 @@ static void fpr_group(int row, int nrv)
 }
 static void update_fpressures(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     FOR_KIND(i, fpressure) {
         Inst *in = &insts[i];
         if (!in->fpressure || !row_shown(in->row)) continue;
@@ -43361,7 +43388,7 @@ static void update_fpressures(void)
             if (vlen(vsub(mc, foot)) < 50.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, foot); /* sendMsgEnemyAttackFire */
         }
         V3 body = vadd(row_pos(r), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), out = vtangent(vsub(mc, body), mario->up);
-        float l = vlen(out), want = 70.0f + HIT_BODY_R * 0.6f;
+        float l = vlen(out), want = 70.0f + 35.0f;
         if (vlen(vsub(mc, body)) < 70.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
         if (in->anim && in->anim->skin && in->anim->skin->njoints > 1) { /* its "cannon" sensor (70 at Cannon1's (40, 0, 0)): sendMsgPush too */
             float jm[16];
@@ -43415,7 +43442,7 @@ static void spm_kill(Inst *in)
 }
 static void update_spmothers(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->spmother || !row_shown(in->row)) continue;
@@ -43521,7 +43548,7 @@ static void update_leakpipes(void)
         }
     }
 #endif
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), vel = vadd(mario->hvel, vmul(mario->up, mario->vup));
+    V3 c = msens.c, vel = vadd(mario->hvel, vmul(mario->up, mario->vup));
     FOR_KIND(i, leakpipe) {
         Inst *in = &insts[i];
         if (in->leakpipe != 1 || !row_shown(in->row)) continue;
@@ -43825,7 +43852,7 @@ static int bgr_planet(const Inst *in)
 static void update_beam_go_round(void)
 {
     static u32 lv;
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < ninsts; i++) {
         const Inst *in = &insts[i];
         if (!bgr_planet(in)) continue;
@@ -44370,7 +44397,7 @@ static int ss_try_jump(int k, int t) /* tryTornadoJumpPlayer: endBind */
 static int ss_type(const Inst *in) { return in->sstorm - 1; }
 static void update_storms(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     FOR_KIND(i, sstorm) {
         Inst *in = &insts[i];
         if (!in->sstorm || !row_shown(in->row)) continue;
@@ -44887,7 +44914,7 @@ static V3 eb_ball(const Inst *in, int k, int b) /* Ball::updatePosition: mBaseMt
 }
 static void update_eballs(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     FOR_KIND(i, eball) {
         Inst *in = &insts[i];
         if (!in->eball || !row_shown(in->row)) continue;
@@ -44992,7 +45019,7 @@ static void as_place(Inst *in)
 static void as_turn(int k, int idx, int plus) { ass[k].idx = idx; ass[k].plus = plus; ass[k].speed = plus ? 6.0f : -6.0f; ass[k].nrv = AS_ROTATE; ass[k].step = -1; }
 static void update_arrows(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     FOR_KIND(i, arrow) {
         Inst *in = &insts[i];
         if (!in->arrow || !row_shown(in->row)) continue;
@@ -45420,7 +45447,7 @@ static void update_tbox_items(void) /* a chip's or an air bubble's box, opened: 
         }
     }
 #endif
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, tbox) {
         Inst *in = &insts[i];
         int item = in->tbox && row_shown(in->row) ? tbox_item(sc->types + 32 * sc->objs[in->row].type) : 0, ready;
@@ -46090,7 +46117,7 @@ static void update_bigbubbles(void)
 static int bgb_try(Player *m)
 {
     if (bgb_ride >= 0 || bgb_gen_type < 0) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < BGB_MAX; i++) {
         BBubble *b = &bgbs[i];
         if (b->nrv != BGB_WAIT || vlen(vsub(c, b->pos)) >= bgb_size(b) + HIT_BODY_R) continue;
@@ -46361,7 +46388,7 @@ static void mine_kill(Inst *in) /* SpaceMine::kill */
 }
 static void update_hazards(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->hazard) continue;
@@ -46568,7 +46595,7 @@ static void astro_cube(int row, const Row *r)
             ac_capture = 1;
             menu_wipe_circle(1, 110);
             float x, y;
-            V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+            V3 c = msens.c;
             if (screen_pos(c, &x, &y)) menu_wipe_circle_center(x, y);
             return;
         }
@@ -46728,7 +46755,7 @@ static void update_switches(void)
                                                   * appear switch goes on, or without one at a spin within 150 */
             V3 p = row_pos(r);
             if (r->sw[SW_APPEAR] >= 0 ? !sw_on(r, SW_APPEAR) :
-                mario->spin_timer <= 0 || vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), p)) > 150.0f + HIT_BODY_R)
+                mario->spin_timer <= 0 || vlen(vsub(msens.c, p)) > 150.0f + HIT_BODY_R)
                 continue;
             se_start(SE_OJ_STAR_PIECE_BURST, &p.x);
             launch_pieces(p, up_at(p, mario->up), r->arg[0] >= 0 ? r->arg[0] : 5, 15.0f, 40.0f); /* sRandomPieceValue, sLaunchYVel */
@@ -46935,7 +46962,7 @@ static void update_pipes(void)
         return;
     }
     if (mario->launch >= 0) return;
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < npipes; i++) {
         const Pipe *p = &pipes[i];
         if (p->partner < 0 || vlen(vsub(c, vsub(p->top, vmul(p->up, 50.0f)))) > 70.0f + HIT_BODY_R) continue;
@@ -47014,7 +47041,7 @@ static void update_electric(void)
         else if (e->on && row_shown(e->row)) se_start(SE_OJ_ELEC_RAIL_VANISH, &e->c.x);
         e->on = on;
     }
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < nermv; i++) { /* exeWait / exeDisappear: move; the points (35) shock even a squat, not once vanishing (_8D) */
         ERMove *m = &ermv[i];
         const Row *r = &sc->objs[m->row];
@@ -47181,7 +47208,7 @@ static void update_msteam(void)
     static u32 lv[16];
     if (seen != sc) { seen = sc; ty[0] = scene_type(sc, "SubmarineSteam"); ty[1] = scene_type(sc, "SubmarineVolcano"); memset(lv, 0, sizeof lv);
                       for (u32 i = 0; i < sc->nobjs; i++) if (((int)sc->objs[i].type == ty[0] || (int)sc->objs[i].type == ty[1]) && sc->objs[i].sw[SW_A] >= 0) row_turn[i] = 3; }
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     float pr = HIT_BODY_R * 0.7f;
     int skull = !strncmp(game_stage_name, "SkullSharkGalaxy", 16);
     for (u32 i = 0, n = 0; i < sc->nobjs; i++) {
@@ -47286,7 +47313,7 @@ static void update_sandfx(void)
  * an ordinary hurt */
 static void update_steam(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, steam) {
         const Inst *in = &insts[i];
         if (!in->steam || !row_shown(in->row)) continue;
@@ -47344,7 +47371,7 @@ static float geyser_height(const Inst *in)
 
 static void update_geyser(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     FOR_KIND(i, geyser) {
         const Inst *in = &insts[i];
         if (!in->geyser || !row_shown(in->row)) continue;
@@ -47388,7 +47415,7 @@ static int plant_clip_len(int nrv) { return nrv == PL_HINT ? 92 : nrv == PL_WEAK
 
 static void update_plants(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) /* groups whose ground was not loaded at their rebind: again while Mario is near */
         if (insts[i].plant && plant_first[insts[i].row] >= 0 && !plant_state[insts[i].row] &&
             vlen(vsub(c, v3(insts[i].m[12], insts[i].m[13], insts[i].m[14]))) < 4000.0f)
@@ -47571,7 +47598,7 @@ static void update_shells(void)
             break;
         }
     }
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < nshells; i++) {
         Shell *o = &shells[i];
         if (!o->state) continue;
@@ -47718,7 +47745,7 @@ static void rock_appear(Rock *o, const RockC *c) /* Rock::appear */
 }
 static void update_rocks(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int ci = 0; ci < nrockcs; ci++) { /* RockCreator */
         RockC *c = &rockcs[ci];
         const Row *r = &sc->objs[c->row];
@@ -47897,7 +47924,7 @@ static void update_rocks(void)
 
 static void update_firebars(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     static char fb_keys[32 * 64 * 4]; /* fx_keep keys: 32 FireBars of up to 64 balls */
     int nfb = 0;
     FOR_KIND(i, firebar) {
@@ -48320,7 +48347,7 @@ static void note_fairy_kill(u32 i) /* NoteFairy::kill: the BGM back, its notes g
 static void note_turn(u32 i, int t) { row_turn[i] = (unsigned char)t; row_step[i] = 0; }
 static void update_notes(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     int t = scene_type(sc, "NoteFairy");
     for (int k = 0; k < nnotes; k++) /* Note::exeFlyUp: up along -gravity at sFlyUpSpeed, dead at sStepFlyUp */
         if (notes[k].alive == 3) {
@@ -48513,7 +48540,7 @@ static void mario_push_out(V3 c, float r)
 {
     if (tmk_riding()) return; /* receiveMsgPush while bound: to the Tamakoro, which takes none */
     if (ml_bound()) { if (ml_flying()) ml_landing(0); return; } /* MarioLauncher::receiveMsgPush on its Shell sensor: doLanding(-1) */
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), delta = vsub(c, mc), radial = vtangent(delta, mario->up);
+    V3 mc = mw.c, delta = vsub(c, mc), radial = vtangent(delta, mario->up);
     float axial = vdot(delta, mario->up), sp = 100.0f + r - vlen(delta);
     if (sp < 0.0f || axial <= -r) return;
     if (player_mode == PM_TERESA) { /* attackOrPushSensor as Teresa: within r + mTeresaBodyRadius he bounces off it */
@@ -48645,7 +48672,7 @@ static int mi_take(int i)
     if (player_mode == PM_INVINCIBLE) { /* isPlayerElementModeInvincible: knocked away */
         if (k->nrv == MI_WAIT2 || (k->nrv == MI_WAIT && k->container == 0)) {
             mi_nrv(k, MI_FLY);
-            V3 me = vadd(k->pos, vmul(k->grav, -k->sens_off)), him = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+            V3 me = vadd(k->pos, vmul(k->grav, -k->sens_off)), him = msens.c;
             k->vel = vsub(me, him);
             k->vel = vlen(k->vel) > 1e-4f ? vmul(vnorm(k->vel), 50.0f) : v3(0, 0, 0);
             mi_calc_gravity(k);
@@ -48811,7 +48838,7 @@ static void mi_update_one(int i)
     mi_base_mtx(k);
     /* the sensors: Mario's attack on the box, its push, his body taking it */
     if (k->sensor_off) return;
-    V3 sc_ = vadd(k->pos, vmul(up, k->sens_off)), mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 sc_ = vadd(k->pos, vmul(up, k->sens_off)), mc = msens.c;
     if (k->nrv == MI_WAIT && k->container == 2 && !k->box_dead) {
         int msg = mario_offence(k, sc_, k->sens_r, k->grav);
         if (msg == MSG_HITALL || msg == MSG_HIPDROP) { /* receiveMsgPlayerAttack: the box breaks */
@@ -48922,7 +48949,7 @@ int game_test_morph(int frame)
     if (frame % 10 == 0 && frame >= 140 && frame <= 800)
         printf("morph test f %d: item %d (%s) nrv %d dead %d box %d d %.0f | mode %d time %d morph_t %d disp %d demo %s | flight %d up %.1f grounded %d spin %d mario %.0f %.0f %.0f\n",
                frame, it->row, mi_cls[it->type], it->nrv, it->dead, !it->box_dead,
-               vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), vadd(it->pos, vmul(up, it->sens_off)))), player_mode, mode_time,
+               vlen(vsub(msens.c, vadd(it->pos, vmul(up, it->sens_off)))), player_mode, mode_time,
                morph_t, disp_model, pd.name ? pd.name : "-", mario->air_spin, mario->vup, mario->grounded, mario->spin_timer,
                mario->pos.x, mario->pos.y, mario->pos.z);
     return it->nrv;
@@ -48930,7 +48957,7 @@ int game_test_morph(int frame)
 
 static void update_items(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->item || (in->item == ITEM_QCOIN && in->row == qth.row)) continue;
@@ -51899,7 +51926,7 @@ static int penguin_turtle(Inst *in)
     jt->m[12] = w[0]; jt->m[13] = w[1]; jt->m[14] = w[2];
     memcpy(jt->m0, jt->m, 64);
     V3 sp = v3(w[0], w[1], w[2]), cj = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(in->nu, 50.0f));
-    float dm = vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), cj));
+    float dm = vlen(vsub(msens.c, cj));
     int touch = dm < 80.0f + HIT_BODY_R, storm = mario->spin_timer > 0 && dm < 80.0f + 120.0f; /* his body sensor on its push sensor; his spin (mSensorRadiusAttack 120): isMsgSpinStormRange (as update_jets: swimming his cylinder is not kept) */
     if ((touch || storm) && jet.inst < 0 && vlen(vsub(mario->pos, sp)) < 450.0f) { /* tryReleaseTurtle */
         if (swimming && !sw_start_jet(mario, 1)) return 1; /* receiveMsgTaken: startJet (ATYPE_JET_TURTLE_SLOW) */
@@ -52173,7 +52200,7 @@ static int student_update(Inst *in)
     } else { /* exeLead */
         in->lv[0] = se_level(SE_SM_LV_PENGUIN_SWIM_JET, &in->m[12], in->lv[0]);
         V3 cj = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(in->nu, 50.0f));
-        float dm = vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), cj));
+        float dm = vlen(vsub(msens.c, cj));
         int touch = dm < 50.0f + HIT_BODY_R, storm = mario->spin_timer > 0 && dm < 50.0f + 120.0f; /* attackSensor / isMsgSpinStormRange */
         V3 sp = jt ? v3(jt->m[12], jt->m[13], jt->m[14]) : v3(0, 0, 0);
         if (jt && (touch || storm) && jet.inst < 0 && vlen(vsub(mario->pos, sp)) < 450.0f && (!swimming || sw_start_jet(mario, 1))) { /* tryReleaseTurtle */
@@ -52780,7 +52807,7 @@ static void rpb_update(void)
     switch (rpb.nrv) {
     case RPB_WAIT: { /* mIsValidOpenIconAButton: the last sensor pass's (control() clears it after exeWait) */
         int valid = rpb.valid;
-        V3 p = row_pos(&sc->objs[rpb.row]), c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+        V3 p = row_pos(&sc->objs[rpb.row]), c = msens.c;
         rpb.valid = !dx.on && !pd.name && mario->grounded && vlen(vsub(c, p)) < 150.0f + HIT_BODY_R; /* attackSensor */
         if (valid) {
             if (tk_abtn.nrv != BL_OPEN && tk_abtn.nrv != BL_TALK) {
@@ -58253,7 +58280,7 @@ static void update_sbp(void)
     }
     float old[16];
     memcpy(old, in->m, sizeof old);
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), body = vadd(sbp.pos, vmul(sbp.up, 150.0f));
+    V3 c = msens.c, body = vadd(sbp.pos, vmul(sbp.up, 150.0f));
     float dash = sbp.child ? 20.0f : 25.0f;
     int panic = sbp.child ? 30 : 20;
     /* receiveMsgPlayerAttack / receiveOtherMsg / attackSensor (the sensors before the nerve: the previous frame's place) */
@@ -58471,7 +58498,7 @@ int game_test_sbp(void) /* HoneyBeeKingdom 2's StinkBugParent: Mario in front (a
 static int bsb_mine(int inst) { return inst >= 0 && (inst == bsb.ki[0] || inst == bsb.ki[1] || inst == bsb.ki[2]); }
 static void update_bsb_bombs(void)
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int i = 0; i < BSB_BOMBS; i++) {
         typeof(&bsb.bomb[0]) o = &bsb.bomb[i];
         if (!o->state) continue;
@@ -59130,7 +59157,7 @@ static int bk_jet_hit(V3 p);
 static void km_down(Kuribo *k, V3 from);
 static void kmj_update(int t) /* the KameckTurtle's JetTurtle (becomeSlowType): taken, held, thrown (ATYPE_JET_TURTLE_SLOW) */
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     if (kmt[t].jet == 1) {
         if (jet.inst < 0 && kmj_held < 0 && vlen(vsub(c, vadd(kmt[t].jpos, vmul(mario->up, 50.0f)))) < 80.0f + HIT_BODY_R) {
             kmt[t].jet = 2; kmj_held = t; /* TakenStart */
@@ -59159,7 +59186,7 @@ static void kmj_update(int t) /* the KameckTurtle's JetTurtle (becomeSlowType): 
 }
 static void update_km_beams(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < KM_BEAMS; i++) {
         typeof(&kmb[0]) b = &kmb[i];
         if (b->nrv == KBN_DEAD) continue;
@@ -59486,7 +59513,7 @@ static void kameck_update(Kuribo *k)
     case KM_ATTACK:
         if (st == 0) { w_act(k, "Attack"); w_se(k, SE_EM_KAMECK_STAFF_SWING); w_se(k, SE_EV_KAMECK_STAFF_SWING); }
         if (st == 9 && k->lvt[1] >= 0) { /* requestShootToPlayerCenter(sBeamSpeed), its ActiveActorList */
-            kmb_shoot_to(k->lvt[1], vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), 12.0f);
+            kmb_shoot_to(k->lvt[1], mw.c, 12.0f);
             kmb[k->lvt[1]].list = (int)(k - kuribo); k->lvt[1] = -1;
         }
         if (st > 30) w_nrv(k, KM_MOVEHIDE); /* tryAttackEnd */
@@ -59800,7 +59827,7 @@ static int bk_jet_hit(V3 p) /* receiveMsgPlayerAttack isMsgJetTurtleAttack: requ
 static void bk_battle(void) /* BossKameckStateBattle */
 {
     int st = ++bk.bst;
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (bk_enable()) { /* receiveMsgPlayerAttack isMsgPlayerSpinAttack: requestGuard; attackSensor */
         if (mario_offence(&bk, bk.pos, 300.0f, bk_g()) == MSG_HITALL) { m_punch(&bk, bk.pos, 0); bk_drop_beam(); bk_bset(BKB_GUARD); st = ++bk.bst; }
         else if (vlen(vsub(mc, bk.pos)) < 240.0f + HIT_BODY_R && !mario_attack(ATK_ENEMY, bk.pos)) mario_push_out(bk.pos, 240.0f);
@@ -60229,7 +60256,7 @@ static void update_drings(void)
             dr_clip(i, "Loop");
         }
     }
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < ndrings; i++) {
         if (!row_shown(drings[i].row)) continue;
         /* control */
@@ -60494,7 +60521,7 @@ static void tsp_sling(void) /* SlingShooter::attackSensor on its sensors (sensor
 static void tsp_enemy_attack(void) /* Action1st / 2nd::attackSensor in AttackLoop: its attacker (2nd: and the glands') on Mario or his attach point */
 {
     if (tsp.act != TA_ATTACKLOOP || (tsp.nrv != TN_ACTION1ST && tsp.nrv != TN_ACTION2ND)) return;
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int k = TSS_ATK; k < TSS_ATK + (tsp.nrv == TN_ACTION2ND ? 5 : 1); k++) {
         if (!tsp.sens[k]) continue;
         if (sls_ride >= 0 && vlen(vsub(sls[sls_ride].pos, tsp.spos[k])) < 100.0f + 100.0f) { /* isSpringAttacker: sendMsgEnemyAttack */
@@ -61487,7 +61514,7 @@ int game_test_ghost(int f)
 
 static void wipe_ring_center(void) /* WipeRing::updatePlayerPos: getMarioCenterPos (canCenterOnMario), calcScreenPosition */
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H)); /* getPlayerCenterPos */
+    V3 c = mw.c; /* getPlayerCenterPos */
     float x, y;
 #ifdef WIPE_TEST /* XF=-DWIPE_TEST: the circle closes over 900 frames from game frame 600, opens over 900 from 1800 */
     if (game_frame == 600) { menu_wipe_circle(1, 900); printf("wipe test: close" "\n"); }
@@ -64247,7 +64274,7 @@ int game_demo_ota(int frame) /* EggStar 3: along the bath's rim between two spot
         spot[0] = ota_rim_spot(0.35f); spot[1] = ota_rim_spot(-0.05f);
         placed = 61;
     }
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     int spin = 0, coming = 0, online = 0, jump = 0;
     V3 line = mario->pos;
     for (int b = 0; b < OTA_BALLS; b++) {
