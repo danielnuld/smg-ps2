@@ -115,7 +115,7 @@ static void trs_jump(Trs *s) /* endBindAndPlayerJump(up x mJumpVel) */
 {
     if (pad_held(PAD_CROSS)) s->jv *= 1.5f; /* getPlayerLevelA */
     mario->up = up_at(mario->pos, mario->up);
-    m_power_jump(mario, vmul(vnorm(trs_v(s->cap)), s->jv));
+    m_end_bind_jump(mario, 2, vmul(vnorm(trs_v(s->cap)), s->jv), 0);
     trs.host = -1;
 }
 static void trs_update(void)

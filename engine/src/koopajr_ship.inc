@@ -155,7 +155,7 @@ static void kj_update_shells(void)
         V3 up = up_at(o->pos, mario->up), gn = up, wn;
         int wall = 0;
         if (o->state >= 2) {
-            if (t == 0) { se_start(SE_EM_STOMPED_S, &o->pos.x); if (o->state == 3) { mario->hip = 0; mario->grounded = 0; mario->hvel = v3(0, 0, 0); mario->vup = 1.0f; } } /* jumpPlayer(-mGravity) */
+            if (t == 0) { se_start(SE_EM_STOMPED_S, &o->pos.x); if (o->state == 3) m_free_jump_delay(up); } /* jumpPlayer(-mGravity) */
             o->vel = vsub(o->vel, up); /* onCalcGravity, sGravity 1 */
         }
         V3 center = vadd(o->pos, o->vel);
@@ -175,7 +175,7 @@ static void kj_update_shells(void)
         }
         if (vlen(vsub(c, o->pos)) > 75.0f + HIT_BODY_R) continue; /* its body (75) / attack (60) sensors on Mario's */
         if (o->state == 1 && mario->hip == HIP_FALL && vdot(vsub(mario->pos, o->pos), up) > 30.0f) { o->state = 3; o->t = -1; pad_rumble(RUMBLE_MIDDLE); } /* isMsgPlayerHipDrop */
-        else if (o->state == 1 && mario->vup < 0 && vdot(vsub(mario->pos, o->pos), up) > 30.0f) { o->state = 2; o->t = -1; pad_rumble(RUMBLE_MIDDLE); mario_trample(); } /* isMsgPlayerTrample */
+        else if (o->state == 1 && mario->vup < 0 && vdot(vsub(mario->pos, o->pos), up) > 30.0f) { o->state = 2; o->t = -1; pad_rumble(RUMBLE_MIDDLE); mario_trample_shell(); } /* isMsgPlayerTrample: 砲弾 */
         else if (vlen(vsub(c, o->pos)) <= 60.0f + HIT_BODY_R) { mario_attack(ATK_EXPLOSION, o->pos); kj_shell_explode(o); } /* attackSensor: sendMsgEnemyAttackExplosion */
     }
     for (int i = 0; i < KJ_MAINS; i++) {
