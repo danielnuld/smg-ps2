@@ -53631,9 +53631,10 @@ static int vg_hidden(const Inst *in)
  * him nearest (its bit in arg3: setSurfaceAndSync); invalid with the area and while _58 holds. Its KCL is built as
  * DynamicCollisionObj::createCollision / updateTriangle / updateCollisionHeader do: one prism a triangle (its first
  * vertex, the face and three edge normals, its height), thickness 40, one octree leaf listing prisms 2 and 1.
- * ponytail: MarioAccess::addVelocityFromArea's _EA4 and the rush hosts other than a launch star and the Tamakoro
- * (_934) are not checked; no follow matrix; the prisms' attribute (their index, of no attribute table) is 0, a
- * plain face; the header's block shift is 30, not 33 less the extents' leading zeros (one leaf either way) */
+ * addVelocityFromArea: not while jetting in the water nor in a rush (_934: m_rush_host). ponytail: its _EA4 (a remote
+ * demo: the port's demos do not keep their MovementControlType) not checked; no follow matrix; the prisms' attribute
+ * (their index, of no attribute table) is 0, a plain face; the header's block shift is 30, not 33 less the extents' leading zeros (one leaf either way) */
+static const char *m_rush_host(void);
 static short *col_areas; /* the rows; bit 15: _58 */
 static int ncol_areas, col_surface; /* (hitCheck's surface: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z; -1 none) */
 typedef struct { unsigned kcl[59]; V3 c; float r; signed char surface, has, on, teresa; } ColPoly;
@@ -53809,7 +53810,7 @@ static void update_collision_areas(void)
             push = vsub(vadd(pt, vmul(vnorm(d), radius)), mw.c);
         }
         if (vdot(push, n) <= 0.0f) continue;
-        if ((swimming && sw.jet_t) || mario->launch >= 0 || tmk_riding()) continue; /* addVelocityFromArea */
+        if ((swimming && sw.jet_t) || m_rush_host()[0] != '-') continue; /* addVelocityFromArea: mJetTimer, _934 */
         mario->s350 = vadd(mario->s350, push); /* Mario::push */
 #ifdef PUT_TEST
         { static int t; if (t++ % 30 == 0) printf("collision area: row %d count %d push %d %d %d" "\n", row, count, (int)push.x, (int)push.y, (int)push.z); }
@@ -61539,9 +61540,10 @@ static unsigned mlog_status(void)
     return hg.on ? 5 : m->walling ? 1 : swimming ? 6 : m->slider ? 7 : m->side_step ? 0x15 : m->skate ? 0x1F :
            m->rabbit ? 0x17 : foo_active() ? 0x18 : m->teresa ? 0x21 : m->magic ? 0x11 : 0;
 }
+#endif
 /* MarioActor::_924 (the rush host, beginRush to endRush) as the port's binds hold him (update_mario_'s chain): its
- * class, "-" none. ponytail: JumpStand's hold (5 steps, row_turn) not told */
-static const char *mlog_rush(void)
+ * class, "-" none (_934 off). ponytail: JumpStand's hold (5 steps, row_turn) not told */
+static const char *m_rush_host(void)
 {
     const Player *m = mario;
     if (m->launch >= 0) return launches[m->launch].starter ? "ScenarioStarter" : launches[m->launch].start < 45 ? "SpinDriver" : "SuperSpinDriver";
@@ -61569,6 +61571,7 @@ static const char *mlog_rush(void)
     if (gcap.phase >= 2) return "GCaptureTarget";
     return "-";
 }
+#ifdef MLOG
 /* MarioActor::_424 (takeSensor: the pulled-out one) or getCarrySensor (_468: _428[0]): its host's class, "-" none */
 static const char *mlog_held(void)
 {
@@ -61753,7 +61756,7 @@ void game_update(void)
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
                (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
-               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mario->jump_kind, mlog_rush(), mlog_held(), mr_seed);
+               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mario->jump_kind, m_rush_host(), mlog_held(), mr_seed);
     }
 #endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */
