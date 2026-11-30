@@ -1204,12 +1204,10 @@ static struct { int row, nrv, step, n, slot[FOLLOW_N], alive; float angle; V3 x,
 static struct { int row, nrv, step, hip; float vel, angle; Quat q; /* the two axis one's mRotateMtx; vel its mRotateSpeed */
                 float accel, prev, coord; int off, nut, cc, dir; u32 nlv[3]; /* mAngularAccel; SeesawMoveNut (seesaw_nut) */ } seesaws[MAX_SEESAWS];
 static int seesaw_of(int row);
-#define MAX_VINES 4
-#define VINE_PTS 256
-#define VINE_LEAVES 32
 enum { VN_WAITFAR, VN_SEEDWAIT, VN_WAITDEMO, VN_DEMOWAIT, VN_GROWUP, VN_HANGWAITGROW, VN_HANGUPGROW, VN_GROWTHSTOP,
        VN_GROWTHWAIT, VN_GROWTHWAITINVALID, VN_HANGSTART, VN_HANGUP, VN_HANGDOWN };
 typedef struct { V3 pos, side, up, front; float thick; } VPoint;
+typedef struct { float coord, size, spring, sspeed; V3 pos, side, up, front; float m[16]; } VLeaf;
 static struct {
     int row, nrv, step, alive, demo, top_on, rider, grabbed_top, accel_t, n, ngrown, nleaves, rail_n, grow_t, seeded;
     const float *rail;
@@ -1217,11 +1215,14 @@ static struct {
     int dir;
     V3 pos, up, front, base;
     float seed_m[16]; /* mSeedMtx */
-    VPoint info[VINE_PTS], stalk[VINE_PTS];
-    struct { float coord, size, spring, sspeed; V3 pos, side, up, front; float m[16]; } leaf[VINE_LEAVES];
+    VPoint *info, *stalk; /* n each (PlantRailInfo, PlantStalk: as many as its rail needs) */
+    VLeaf *leaf;          /* nleaves (initLeaf) */
     u32 lv; /* SE_OJ_LV_PLANT_GROW */
-} *vines; /* (game_init: row_table) */
-static int nvines, vine_ride = -1, vine_test_sq;
+} *vines; /* (game_init: one a Plant row) */
+static int nvines, nvines_max, vine_ride = -1, vine_test_sq;
+static VPoint *vine_vp; static VLeaf *vine_lf; /* their points and leaves, sized in game_init (vine_need), taken in order */
+static int vine_vp_n, vine_lf_n;
+static void vine_need(void);
 static int dino_cam; /* its damage camera is on (startDamageCamera .. endDamageCamera) */
 #define FOOT_MAX 32
 static struct { V3 pos, front, n; int t, valid, right; } foot[FOOT_MAX];
@@ -3183,7 +3184,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     norocks = 0;
     nhhps = 0;
     nvines = 0; vine_ride = -1;
-    vines = row_table("Plant", MAX_VINES, sizeof *vines);
+    vine_need();
     lf_alloc();
     fg_alloc();
     wplants_cap = 0; /* place_waterplants: arg0 (16) plants a row, MAX_WPLANTS in all */
@@ -27673,20 +27674,48 @@ static void vleaf_mtx(float m[16], V3 side, V3 up, V3 front, float s, V3 pos) /*
     m[12] = pos.x; m[13] = pos.y; m[14] = pos.z;
 }
 
+static const float *vine_rail(const Row *r, u32 *np, float *len) /* its rail and length, NULL none */
+{
+    int closed = 0;
+    const float *pts = r->path >= 0 ? find_rail(scene_blob_g, r->zone, r->path, np, &closed) : NULL;
+    if (!pts || *np < 2) return NULL;
+    *len = 0.0f;
+    for (u32 i = 0; i + 1 < *np; i++) *len += vlen(vsub(v3(pts[3 * i + 3], pts[3 * i + 4], pts[3 * i + 5]), v3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2])));
+    return pts;
+}
+static int vine_npts(float len) { return (int)(len / 30.0f) + 2; } /* PlantRailInfo (speed 30) */
+static int vine_nleaves(float len) { return (int)((len - 100.0f - 200.0f) / (300.0f - 100.0f)) + 2; } /* initLeaf */
+static void vine_need(void) /* game_init: every Plant's points and leaves, as the original's news would make them */
+{
+    nvines_max = 0;
+    int vp = 0, lf = 0, ty = scene_type(sc, "Plant");
+    for (u32 i = 0; ty >= 0 && i < sc->nobjs; i++) {
+        u32 np = 0;
+        float len;
+        if ((int)sc->objs[i].type != ty || !vine_rail(&sc->objs[i], &np, &len)) continue;
+        int nl = vine_nleaves(len);
+        nvines_max++; vp += 2 * vine_npts(len); lf += nl > 0 ? nl : 0;
+    }
+    vines = nvines_max ? mem_alloc(MEM_OBJECTS, (u32)nvines_max * sizeof *vines) : NULL;
+    vine_vp = vp ? mem_alloc(MEM_OBJECTS, (u32)vp * sizeof *vine_vp) : NULL;
+    vine_lf = lf ? mem_alloc(MEM_OBJECTS, (u32)lf * sizeof *vine_lf) : NULL;
+    vine_vp_n = vine_lf_n = 0;
+}
+
 static int vine_of(int row)
 {
     for (int i = 0; i < nvines; i++) if (vines[i].row == row) return i;
-    if (nvines == MAX_VINES) return -1;
+    if (nvines == nvines_max) return -1;
     const Row *r = &sc->objs[row];
     u32 np = 0;
-    int closed = 0;
-    const float *pts = r->path >= 0 ? find_rail(scene_blob_g, r->zone, r->path, &np, &closed) : NULL;
-    if (!pts || np < 2) return -1;
+    float len;
+    const float *pts = vine_rail(r, &np, &len);
+    if (!pts) return -1;
     int k = nvines;
     typeof(&vines[0]) o = &vines[k];
     memset(o, 0, sizeof *o);
     o->row = row; o->rail = pts; o->rail_n = (int)np; o->dir = 1;
-    for (u32 i = 0; i + 1 < np; i++) o->len += vlen(vsub(v3(pts[3 * i + 3], pts[3 * i + 4], pts[3 * i + 5]), v3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2])));
+    o->len = len;
     o->jump = r->arg[0] != -1 ? (float)r->arg[0] : 30.0f; /* getJMapInfoArg0NoInit */
     o->jump_oy = r->arg[1] != -1 ? (float)r->arg[1] : 0.0f;
     o->demo = r->arg[2] != -1;
@@ -27694,8 +27723,8 @@ static int vine_of(int row)
     o->pos = o->base = vrail_pos(k, 0); /* calcRailStartPointPos */
     o->up = v3(0, 1, 0); o->front = v3(0, 0, 1);
     /* PlantRailInfo (speed 30) */
-    o->n = (int)(o->len / 30.0f) + 2;
-    if (o->n > VINE_PTS) o->n = VINE_PTS; /* ponytail: rails over 7600 cut */
+    o->n = vine_npts(o->len);
+    o->info = vine_vp + vine_vp_n; o->stalk = o->info + o->n; vine_vp_n += 2 * o->n; /* (vine_need sized them) */
     for (int i = 0; i < o->n - 1; i++) vpoint(&o->info[i], vrail_pos(k, 30.0f * i), vrail_tan(k, 30.0f * i), 1.0f);
     vpoint(&o->info[o->n - 1], vrail_pos(k, o->len), o->info[o->n - 2].up, 1.0f);
     o->info[0].side = o->info[o->n - 2].side; o->info[0].up = o->info[o->n - 2].up; o->info[0].front = o->info[o->n - 2].front;
@@ -27706,8 +27735,8 @@ static int vine_of(int row)
     }
     o->stalk[0].pos = o->pos;
     /* initLeaf */
-    o->nleaves = (int)((o->len - 100.0f - 200.0f) / (300.0f - 100.0f)) + 2;
-    if (o->nleaves > VINE_LEAVES) o->nleaves = VINE_LEAVES;
+    o->nleaves = vine_nleaves(o->len);
+    o->leaf = vine_lf + vine_lf_n; vine_lf_n += o->nleaves > 0 ? o->nleaves : 0;
     V3 base = v3(0, 0, 1);
     float lp = o->len - 100.0f;
     for (int i = 0; i < o->nleaves; i++) {
@@ -28427,9 +28456,8 @@ static void draw_vines(void)
  * FreeInvalid: past 20 frames with Mario within 200. CreeperFlower at the head point, CreeperLeaf (Wait) at the root as
  * placed; the 掴まり camera. ponytail: no rail clipping (12000 from the camera); the stalk through render_strips one
  * segment a strip (Stalk.bti's V over each segment, not 1..0 along the vine; a face one colour, the mean of its two
- * vertex colours); rails past 4750 cut (CR_PTS). RushCancel: ride_rush_cancel */
+ * vertex colours). RushCancel: ride_rush_cancel */
 #define MAX_CREEPERS 16
-#define CR_PTS 96
 enum { CR_FREE, CR_FREEINVALID, CR_HANGSTART, CR_HANGUP, CR_HANGDOWN };
 typedef struct { V3 pos, neutral, vel, side, up, front, proj; } CrPoint;
 static struct {
@@ -28438,7 +28466,7 @@ static struct {
     float len, coord, t, speed, bend, bend_bee, jf, ju;
     V3 pos, up, front, bend_dir;
     float leaf_m[16];
-    CrPoint p[CR_PTS];
+    CrPoint *p; /* n (initPoints: as many as its rail needs) */
     u32 lvu, lvd, upse;
 } *creepers; /* (creeper_init: row_table) */
 static int ncreepers, creeper_ride = -1, creeper_test_sq;
@@ -28506,7 +28534,7 @@ static void creeper_init(void)
         float at[3] = {o->pos.x, o->pos.y, o->pos.z};
         mat_translate_rot_scale(o->leaf_m, at, r->rot, r->scale); /* copyTransRotateScale */
         o->n = (int)(o->len / 50.0f) + 1; /* initPoints */
-        if (o->n > CR_PTS) o->n = CR_PTS;
+        o->p = mem_alloc(MEM_OBJECTS, (u32)o->n * sizeof *o->p);
         V3 sum = v3(0, 0, 0);
         for (int k = 0; k < o->n; k++) {
             float d = k < o->n - 1 ? 50.0f * k : o->len;
