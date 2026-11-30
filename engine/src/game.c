@@ -17936,12 +17936,12 @@ static void mario_base(float m[16]) /* MarioActor's base matrix: createDirection
     basis_matrix(m, mario->pos, mario->up, mario->face, m_yangle + m_corr_draw);
 }
 /* Mario::createCorrectionMtx: the root joint turned _74C about his up, _74C eased to 0 over _750 frames (the front
- * then set to the drawn one) or to pi over _754. ponytail: isNonFixHeadVec by swim / wall / foo; MarioStick,
- * _3E, _EA4 / _EA5 not kept */
+ * then set to the drawn one) or to pi over _754; none under isNonFixHeadVec (swim / wall / side step / foo).
+ * ponytail: MarioStick, _3E, _EA4 / _EA5 not kept */
 static void m_correction(Player *m)
 {
     m_corr_draw = 0;
-    if (swimming || m->walling || fo.on) return;
+    if (swimming || m->walling || m->side_step || fo.on) return;
     if (fabsf(m->corr) < 1e-6f && !m->corr_flip) { m->stand_turn = 0; m->corr = 0; return; }
     if (!m->stand_turn && !m->corr_flip) { m_front(m, rot_axis(m->face, m->up, m->corr)); m->corr = 0; }
     m_corr_draw = m->corr;
@@ -21228,13 +21228,23 @@ static int m_check_wall_jump_code(Player *m)
     if (m_wall_floor_code(34)) type = 2;
     return m_wall_back_jump(m, type);
 }
-static int m_fixwall_top(Player *m) /* fixWallingTop: _75C, the wall's up. ponytail: no forceSetHeadVecKeepSide (his head is his up) */
+/* fixWallingTop: _75C, the gravity's up along the wall, is his head (forceSetHeadVecKeepSide: mHeadVec, the side kept
+ * (taken from front x head again when the new head is along it), the front side x head, _750 0); while walling or side
+ * stepping it is not turned back to the gravity (isNonFixHeadVec). ponytail: _1FC (the drawn up) not kept: drawn by
+ * his up */
+static int m_fixwall_top(Player *m)
 {
     V3 n = m_wall_norm(m), side = vcross(n, vmul(m->up, -1.0f));
     if (vlen(side) < 0.001f) return 0;
     mwl.v75C = vcross(n, vnorm(side));
     if (vlen(mwl.v75C) < 0.001f) return 0;
     mwl.v75C = vnorm(mwl.v75C);
+    V3 sv = vcross(vlen(m_headv) > 0.5f ? m_headv : m->up, m->face); /* mSideVec */
+    m_headv = mwl.v75C;
+    if (vlen(sv) < 1e-4f || fabsf(vdot(vnorm(sv), m_headv)) > 0.99f) sv = vcross(m_headv, m->face); /* fixSideVecFromFrontUp */
+    V3 f = vcross(sv, m_headv); /* fixFrontVecFromUpSide */
+    if (vlen(f) > 1e-4f) m_front(m, f);
+    m->stand_turn = 0; /* _750 */
     return 1;
 }
 static int m_fix_walling(Player *m, int immediate) /* fixWallingPosition: fixWallingDist, then fixWallingDir */
@@ -25165,7 +25175,8 @@ static void m_gravity_turn(Player *m, V3 up0, int zero)
         }
         m_334--;
     }
-    { /* Mario::updateHeadVec's turn by the gravity (the frame's end: the push above reads last frame's head) */
+    if (!m->walling && !m->side_step) { /* Mario::updateHeadVec's turn by the gravity (the frame's end: the push above reads
+                                         * last frame's head; fixHeadFrontVecByGravity: not isNonFixHeadVec's wall / side step) */
         float c = vdot(m->up, m_headv), k = m_334 / 15.0f;
         float sp = c < 0.0f ? (m_334 ? k * MC.mRotateHeadVecSpeedByGravityM + (1.0f - k) * MC.mRotateHeadVecSpeedByGravityL : MC.mRotateHeadVecSpeedByGravityL)
                  : c < 0.99f ? MC.mRotateHeadVecSpeedByGravityM : MC.mRotateHeadVecSpeedByGravityS;
