@@ -6651,6 +6651,13 @@ static void game_rebind_(void)
             basis_matrix(in->m, vadd(pos, vmul(up, 100.0f * r->scale[1])), up, z, 0);
             in->s = 1.0f; in->reach = md->radius;
         }
+        if (!strcmp(name, "PoleNoModel") || !strcmp(name, "PoleSquareNoModel")) { /* Pole::init, mNoModel: no model drawn;
+            * Pole.arc's Pole (PoleSquare.arc's PoleSquare) collision from a resource holder on mBaseMtx, its makeMtxTR
+            * (mScale set to 1 first; arg2's Pole9m only for the ones with a model) */
+            float one[3] = {1, 1, 1};
+            mat_translate_rot_scale(in->m, r->pos, r->rot, one);
+            in->s = 1.0f; in->reach = md->radius; in->invisible = 1;
+        }
         /* NPCActor _A0 / _B0: initDefaultPosAndQuat's placement turn (its matrix's axes, set just above) */
         in->nu = in->nu0 = vnorm(v3(in->m[4], in->m[5], in->m[6])); in->nf = in->nf0 = vnorm(v3(in->m[8], in->m[9], in->m[10]));
         if (in->rotor && row_angle) rotor_matrix(in);
@@ -27927,7 +27934,7 @@ static int vine_hold(Player *m)
  * the ground unless FreeInvalid; an enemy's attack on him while he holds it lets him go (FreeInvalid) and he takes
  * it; its ride sensor (100, 50 up its point) gets the items while he holds it (collect).
  * ponytail: its top joint not moved (the model drawn as placed; in DemoAppear its instance scaled along its up, its
- * collision left on), NoModel ones have no collision, no isMsgRushCancel */
+ * collision left on), no isMsgRushCancel */
 #define MAX_POLES 64
 enum { PO_FREE, PO_FREEINVALID, PO_START, PO_STARTFAST, PO_WAIT, PO_TURNL, PO_TURNR, PO_TURNEND, PO_CLIMB, PO_FALL,
        PO_HSSTART, PO_HSWAIT, PO_HSEND, PO_HSTURN, PO_DEMOAPPEAR };
