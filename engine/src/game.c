@@ -24010,6 +24010,33 @@ static void sw_start(Player *m) /* Mario::startSwim and MarioSwim::start */
     sw.next = SWX_NONE;
     printf("swim: start (depth %.0f)\n", sw.wdepth);
 }
+/* MarioClimb.cpp after Petari (MarioStatus_Climb 0x1D): out of the water up a slope (MarioSwim::close, EXIT_ACTION_SLIDE
+ * snapped to the ground: connectToClimb) he walks out 15 frames at 6 along his front (匍匐前進, ひろいウエイト over it
+ * carrying); A in its first 14 frames jumps (tryJump). Its close: his walk speed the stick's, 基本 on the ground, else
+ * 落下 and _3BC 8. ponytail: connectToClimb's _790 (-getShadowNorm: getGravityVec while it runs) not kept, his up stays
+ * the planet's */
+static struct { int on, t; unsigned f0; } mclb; /* active, mTimer, the frame it started */
+static void climb_start(Player *m) /* connectToClimb, MarioClimb::start */
+{
+    m_anim("匍匐前進");
+    if (m_carry_jet()) m_upper("ひろいウエイト");
+    mclb.on = 1; mclb.t = 15; mclb.f0 = game_frame;
+    (void)m;
+}
+static void climb_close(Player *m) /* MarioClimb::close */
+{
+    mclb.on = 0;
+    m->walk = m_sz;
+    if (m->grounded) m_stop_anim("匍匐前進", "wait");
+    else { m_stop_anim("匍匐前進", "fall"); m->air_timer = 8; } /* set3BC(8) */
+}
+static int climb_update(Player *m) /* MarioClimb::update: 0 when it ends */
+{
+    if (mclb.t < 15 && m_req_jump) { m_try_jump(m); return 0; }
+    if (mclb.t) mclb.t--;
+    m->vel = vadd(m->vel, vmul(m->face, 6.0f));
+    return mclb.t != 0;
+}
 static void sw_close(Player *m) /* MarioSwim::close */
 {
     if (!sw.on) return;
@@ -24034,6 +24061,7 @@ static void sw_close(Player *m) /* MarioSwim::close */
             sw.next = SWX_POWER_JUMP;
             m_power_jump(m, vadd(vmul(sw.front, 5.0f), vmul(m->up, 15.0f)));
         } else { m->pos = hp; m->grounded = 1; m->jumping = 0; m->ground_n = n; } /* snapped to the ground */
+        if (sw.next == SWX_SLIDE) climb_start(m); /* connectToClimb */
     } else fo.blend = fo.blend_n = 4; /* forceSetHeadVecKeepSide, setBlendMtxTimer(4) */
     if (sw.next == SWX_POWER_JUMP) {
         float cm[16];
@@ -25856,6 +25884,8 @@ static void update_mario_(void)
     int slipping = m->s23, done = landed; /* (procJump landed him: no move this frame) */
     m->s_dash = 0; /* mDrawStates reset */
     if (dm_frame(m)) { done = 1; m->magic = 0; } /* the damage statuses (checkDamage, then the status's update) */
+    if (!done && mclb.on) { if (mclb.f0 != game_frame && !climb_update(m)) climb_close(m); done = 1; } /* MarioClimb (on top: not
+        * updated the frame MarioSwim::close pushed it) */
     if (!done && hg.on) { if (!hang_update(m)) hang_close(m); done = 1; } /* MarioHang */
     if (!done && m->magic) { /* MarioMagic::update */
         if (m_req_jump) { m->magic = 0; m_try_jump(m); done = 1; }
@@ -61729,7 +61759,7 @@ static void wipe_ring_center(void) /* WipeRing::updatePlayerPos: getMarioCenterP
 /* Mario::getCurrentStatus for the MLOG line: the status on top of his stack (changeStatus pushes, the newest on top),
  * from the port's flags; the ones that start over others first. MarioTalk: TalkDirector _59 from prepTalk to termTalk
  * (the port has no Puppetable starts: arg4 always on, so _59 is mDemoType != 0, td.demo). Not ported (never printed):
- * FireDamage 8, AbyssDamage 0xC, Stick 0x16, Climb 0x1D, Bump 0x1E, FrontStep 0x20 */
+ * FireDamage 8, AbyssDamage 0xC, Stick 0x16, Bump 0x1E, FrontStep 0x20 */
 static unsigned mlog_status(void)
 {
     static const unsigned char dms[] = {0, 2, 3, 4, 0x14, 9, 0xA, 0xB, 0xD, 0xF, 0xE, 0x19}; /* DMS_* */
@@ -61741,6 +61771,7 @@ static unsigned mlog_status(void)
     if (stp.on) return 0x10;                                          /* MarioStep */
     if (suke.on) return suke.on == 1 ? 0x1A : 0x1B;                   /* MarioSukekiyo / MarioBury */
     if (fp_on) return 0x12;                                           /* MarioFpView */
+    if (mclb.on) return 0x1D;                                         /* MarioClimb */
     if (m->sleep) return 0x1C;                                        /* MarioWait */
     return hg.on ? 5 : m->walling ? 1 : swimming ? 6 : m->slider ? 7 : m->side_step ? 0x15 : m->skate ? 0x1F :
            m->rabbit ? 0x17 : foo_active() ? 0x18 : m->teresa ? 0x21 : m->magic ? 0x11 : 0;
