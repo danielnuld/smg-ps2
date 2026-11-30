@@ -21341,8 +21341,20 @@ static int m_fix_walling(Player *m, int immediate) /* fixWallingPosition: fixWal
     else { V3 f = m->face; if (blend_sphere(f, to, &f, 0.1f)) m_front(m, f); }
     return 1;
 }
+/* getWallPolygon()->mSensor->isType(ATYPE_ICEJUMP_WALL): the wall polygon (front, back, side, else the front one) is a
+ * TransparentWall's collision (its body sensor set to 0x57 at init: InvisibleWaterfallTwinFallLake, StatusFloor) */
+static int m_wall_icejump(void)
+{
+    const Tri *t = mw.w8 ? &mw.front : mw.w19 ? &mw.back : mw.w1A ? &mw.side : &mw.front;
+    if (!t->prism || t->inst < 0 || insts[t->inst].row < 0) return 0;
+    const char *n = sc->types + 32 * sc->objs[insts[t->inst].row].type;
+    return !strcmp(n, "InvisibleWaterfallTwinFallLake") || !strcmp(n, "StatusFloor");
+}
+static int mwl_ice; /* MarioWall _1E: stuck to an ice-jump wall as Ice Mario */
+static void create_ice_floor(V3 p, V3 up, V3 front); /* MarioActor::createIceFloor / createIceWall's IceStep pool */
 /* isEnableStickWall. Carrying (MarioActor _468) he does not stick: A at the wall is the triangle jump at once
- * (initTriangleJump, startJump). ponytail: the ice wall (sensor 0x57) of Ice Mario */
+ * (initTriangleJump, startJump). On an ice-jump wall (m_wall_icejump) any front-floor height, and as Ice Mario rising
+ * too */
 static int m_wall_start_jump(Player *m);
 static int m_enable_stick_wall(Player *m)
 {
@@ -21355,7 +21367,7 @@ static int m_enable_stick_wall(Player *m)
     if (mw.press1E) return 0;                          /* mDrawStates._1E */
     if (!mw.w8 && !mw.w19) return 0;
     if (mw.s2 && m_vspeed(m) < MC.mWallStickGrHeight) return 0;
-    if (mw.f15 && mw.f4E0 < MC.mWallStickFrHeight) return 0;
+    if (mw.f15 && mw.f4E0 < MC.mWallStickFrHeight && !m_wall_icejump()) return 0;
     if (m_clip_on("spin")) { if (m->spin_t < 25) return 0; } /* 空中ひねり, _945 */
     else if (m->spin_timer && m->spin_t < 15) return 0;      /* isPunching */
     if (mw.f15 && mw.s2 && mw.f39 && vdot(vsub(mw.p4A4, mw.shadow_pos), m->up) < MC.mWallStickStepHeight) return 0;
@@ -21365,7 +21377,7 @@ static int m_enable_stick_wall(Player *m)
     if (mw.w19 && angle_d(m, tri_n(&mw.back)) < 80.0f) return 0;
     if (vlen(vcross(m_wall_norm(m), vmul(m->up, -1.0f))) < 0.001f) return 0;
     if (m_check_wall_code(WALLC_NOACTION, 1)) return 0;
-    if (m_rising(m)) return 0;
+    if ((player_mode != PM_ICE || !m_wall_icejump()) && m_rising(m)) return 0;
     if (mw.w19) { if (!m_clip_on("walljump") && m_stick_wall_side(m) != 1) return 0; } /* 壁ジャンプ */
     else if (!m_clip_on("walljump") && !m->slip_front && m_stick_wall_side(m) != 1) return 0;
     if (mw.s30) return 0;
@@ -21392,6 +21404,16 @@ static void m_check_wall_stick(Player *m)
     V3 h = vtangent(m_jv(m), m->up);
     m->wall_jv0 = vlen(h) >= 0.001f ? vnorm(h) : v3(0, 0, 0);
     m->wall_t = 0;
+    mwl_ice = 0;
+    if (player_mode == PM_ICE && m_wall_icejump()) { /* createIceWall, 氷壁ジャンプ, スケート着地, _1E */
+        V3 n = m_wall_norm(m), wp = m_wall_pos(m);
+        create_ice_floor(vsub(wp, vmul(n, 30.0f)), n, vmul(m->up, -1.0f)); /* makeMtxFrontUp(gravity, wall normal) */
+        float fm[16];
+        basis_matrix(fm, vsub(wp, vmul(n, 15.0f)), n, m->up, 0); /* playEffectRT: up the wall normal */
+        fx_named("Mario", "IceWallJump", fm, NULL, NULL);
+        mario_sound("スケート着地");
+        mwl_ice = 1;
+    }
     m_stop_walk(m);
     m->jumping = 0; m->hip = 0;
     m_fix_walling(m, 1);
@@ -21463,7 +21485,7 @@ static int m_wall_update(Player *m)
         m->walling = 0;
         return 0;
     }
-    if (m_req_jump && m_wall_start_jump(m)) return 0;
+    if (m_req_jump && m_wall_start_jump(m)) { if (mwl_ice) mario_sound("スケートジャンプ"); return 0; }
     if (swing_perm && pad_pressed(PAD_SQUARE) && !m->spin_cool && !swing_inhibit) { /* isRequestRush: 空中ひねり, tryWallPunch, setWallCancel */
         m->spin_lock = 0;
         m->walling = 0;
@@ -21476,7 +21498,12 @@ static int m_wall_update(Player *m)
     float blend = 0.9f, speed = MC.mWallDropSpeedNormal;
     int side = m_stick_wall_side(m);
     if (side == 1) side = 0;
-    if (side == 2) { if (m->wall_t < 165) m->wall_t = 165; if (!m->wall_pull) m->wall_pull = 1; mario_smoke_stop(SMOKE_WALL_RUB); }
+    if (side == 2) { /* off the wall: on to the release (mWallStickTimeIce - 15 on ice) */
+        int t = mwl_ice ? MC.mWallStickTimeIce - 15 : 165;
+        if (m->wall_t < t) m->wall_t = t;
+        if (!m->wall_pull) m->wall_pull = 1;
+        mario_smoke_stop(SMOKE_WALL_RUB);
+    }
     else if (m->wall_t >= MC.mWallStickTime) { /* case 0: 壁すべり, スリップ, 共通壁手擦り */
         if (!m_clip_on("wallkeep")) mario_play("wallslide", 1.0f, 1);
         mario_sound("スリップ");
@@ -21484,6 +21511,10 @@ static int m_wall_update(Player *m)
     } else mario_smoke_stop(SMOKE_WALL_RUB);
     if (m->wall_pull) m->wall_pull++;
     if (m->wall_t < MC.mWallStickTime) blend = 1.0f;
+    if (mwl_ice) { /* on ice he holds still, no slide, let go past mWallStickTimeIce */
+        if (m->wall_t > MC.mWallStickTimeIce) { m->wall_cancel = 1; m->wall_cancel_n = m_wall_norm(m); m->walling = 0; return 0; }
+        return 1;
+    }
     m->wall_drop = m->wall_drop * blend + speed * (1.0f - blend);
     m->vel = vadd(m->vel, vmul(mwl.v75C, -m->wall_drop)); /* addVelocity(_75C, -_20) */
     if (m->wall_t >= MC.mWallStickTime && m_clip_is("wallkeep") && mario_anim->loop) mario_play("wallslide", 1.0f, 1);
