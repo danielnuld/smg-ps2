@@ -17358,7 +17358,7 @@ static void m_check_wall_push(Player *m);
  * spin), MarioActor.cpp updateSwingAction / MarioActorPunch.cpp trySpinPunch; constants MC (tools/mario_const.py).
  * The gravity is -up; mJumpVec is hvel + up x vup. m->vel is the frame's move (mVelocity).
  * The map: MarioActor's Binder, checkGround, checkAllWall, calcFrontFloor, calcShadowPos (see update_mario_).
- * ponytail: skating, as Rabbit / Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
+ * ponytail: as Rabbit / Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
  * the height over the ground in the air is a probe. The quad walk blend (基本: WalkSoft / Walk / Run / Wait at
  * sWeightTable, its tracks blended by anim.c's calcBlend). mMovementStates._34 (decideInertiaOnIce /
  * decideOnIceAnimation) is never set in Petari (no write but the word's clears in Mario's constructor and
@@ -26190,7 +26190,8 @@ static void update_mario_(void)
     }
     /* updateGroundInfo: on his feet (or waiting out mDropWaitTime) he checks his ground before the action */
     V3 p270 = m->pos; /* MarioActor _270: his place before the update */
-    int pgc = !swimming && !m->skate && !m->rabbit && !m->teresa && !fo.on, landed = 0;
+    int pgc = !swimming && !m->rabbit && !m->teresa && !fo.on, landed = 0; /* (isEnableCheckGround: not swimming;
+                                                                           * MarioSkate's ground is checkGround's) */
     if (pgc) {
         int was = m->grounded;
         m->grounded = m_check_ground(m);
@@ -26307,7 +26308,7 @@ static void update_mario_(void)
 
     /* MarioActor's Binder (initBinder 60, setBinderOffsetVec _2C4): radius 60 round his place + _2C4, up x 70 on the
      * ground (50 squatting), eased 0.1 a frame to -gravity x 70 off it; checkGround keeps him on the ground. Hanging his
-     * binder is off (MarioHang _F44). Skating, as Rabbit / Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
+     * binder is off (MarioHang _F44). As Rabbit / Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
      * _984), the 0.5 ease on _10._23 / _934 not kept */
     if (m2.on || m2.circ) { /* writeBackPhyisicalVector in 2D: his place on the plane through _688, eased to the centre */
         V3 d = vsub(m->pos, m2.v688);
