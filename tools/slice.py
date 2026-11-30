@@ -332,8 +332,8 @@ def morph_arcs(o):
 STAR_DECLARERS = {"FlipPanelObserver": 7, "CrystalCageL": 0, "BreakableCage": None, "BreakableCageRotate": None,
                   "BreakableCageL": None}
 COIN100 = "１００枚コイン"
-JOINT_KCL_ONLY = {"HoneyQueen", "SandUpDownTriRock", "SeaBottomTriplePropeller", "SnowMan"}  # every collision on a joint by index (KCL_PARTS: "<class>#<n>.<k>"), none at the model
-KCL_JOINT = {"BallBeamer": "Head", "JumpStand": "JumpStandJoint03", "ScrewSwitch": "Screw", "ScrewSwitchReverse": "Screw"}  # collision at that joint's (bind pose) place
+JOINT_KCL_ONLY = {"HoneyQueen", "SandUpDownTriRock", "SeaBottomTriplePropeller", "SnowMan", "ScrewSwitch", "ScrewSwitchReverse", "ValveSwitch"}  # every collision on a joint by index (KCL_PARTS: "<class>#<n>.<k>"), none at the model
+KCL_JOINT = {"BallBeamer": "Head", "JumpStand": "JumpStandJoint03"}  # collision at that joint's (bind pose) place
 # drawn and collided at the last frame of a BCK, the named KCLs added at their joint (PhantomShipBridge.cpp:
 # setStateMoveA, the bridge down without SW_A; createCollisionPartsFromLiveActor "Move" on joint Move).
 # ponytail: the end pose for good (no MoveA / MoveB playing on the switches); PhantomShipBridge itself moves (KCL_PARTS)
@@ -377,6 +377,10 @@ KCL_PARTS = {"SnowMan": {"headcol.kcl": "Head", "bodycol.kcl": "Body"},  # SnowM
                             "rarm02.kcl": "RArm02", "rfoot001.kcl": "RFoot001", "tactile.kcl": "Tactile"},
              # BeamGoRoundPlanet::init: createCollisionPartsFromLiveActor "Move" on joints move1 and move2 (JOINT_KCL_INDEXED)
              "BeamGoRoundPlanet": {"move.kcl": ("move1", "move2")},
+             # ScrewSwitch::init: ScrewCol on its Screw joint, ScrewReceiveCol on ScrewReceive; ScrewSwitchReverse: ScrewReverseCol
+             # on Screw; ValveSwitch: ValveCol on Valve (initCollisionParts / createCollisionPartsFromLiveActor, getJointMtx)
+             "ScrewSwitch": {"screwcol.kcl": "Screw", "screwreceivecol.kcl": "ScrewReceive"},
+             "ScrewSwitchReverse": {"screwreversecol.kcl": "Screw"}, "ValveSwitch": {"valvecol.kcl": "Valve"},
              # BumpAppearPlanet::init: createCollisionPartsFromLiveActor BumpAppearPlanetB / C on the joints of those names
              "BumpAppearPlanet": {"bumpappearplanetb.kcl": ("BumpAppearPlanetB",), "bumpappearplanetc.kcl": ("BumpAppearPlanetC",)}}
 JOINT_KCL_INDEXED = {"BeamGoRoundPlanet", "BumpAppearPlanet"}  # its joint parts named by index as JOINT_KCL_ONLY's, its own collision kept (MapObjActor::initialize)
