@@ -2775,6 +2775,10 @@ static V3 m_978, m_270; /* its _978: last frame's mVelocity (the move asked of t
 /* Mario mDrawStates._F (checkAllWall: strikes of spread slopes, or a walkable face ahead) and its normal _380 */
 static int m_dF;
 static V3 m_380 = {0, 1, 0};
+/* mDrawStates._17 (checkAllWall: on the ground a strike of 60 to 80 degrees steeper than his ground) and Mario::_2C4
+ * (not MarioActor's: the slope down along that face, kept until clearSlope), the wall-slope push of slopeMove */
+static int m_ds17;
+static V3 m_s2C4;
 static unsigned game_frame, m_984_frame;
 static int m_rush_end; /* the frame a ScenarioStarter's rush ended: endRush set _2C4 (m_upd_2C4 leaves it once) */
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
@@ -19577,8 +19581,9 @@ static void m_main_move(Player *m)
  * at 10 (or at once from mSlipAngle) Mario slides (_23): along the slope at mSlopeAccel x angle a frame, curving
  * downhill (mSlopeCurveAssist), face down (坂すべり下向きあおむけ) or up (上向きうつぶせ) it, the stick steering
  * sideways (moveSlopeSlide); off the slip polygon it brakes 0.4 / 0.8 a frame, then the slide's speed fades
- * (mSlopeFinishInertia, mSlopeCancelInertia with the stick) into the end clips. ponytail: no wall-slope push
- * (mDrawStates._17 / _2C4: our collision has no strike list), skating stands for スケーティング, no 共通スリップ坂制動
+ * (mSlopeFinishInertia, mSlopeCancelInertia with the stick) into the end clips. On a slope of 30 or more by a face of 60
+ * to 80 degrees (mDrawStates._17) he slides off it: _8F8 -2 x Mario::_2C4, _3C4 30 (while over 15, -0.5 x _2C4 more a
+ * frame). ponytail: skating stands for スケーティング, no 共通スリップ坂制動
  * effect or 坂滑り sound, MarioStatus kinds are none or magic */
 static int slip_code(int c) /* isSlipFloorCode */
 {
@@ -19624,6 +19629,7 @@ static void m_clear_slope(Player *m) /* clearSlope */
 {
     m->s8F0 = 0; m->s23 = 0; m->s8F8 = v3(0, 0, 0); m->s280 = 0; m->s910 = v3(0, 0, 0); m->s284 = v3(0, 0, 0);
     m->s3C2 = 0; m->s3C4 = 0; m->s904 = v3(0, 0, 0);
+    m_s2C4 = v3(0, 0, 0);
 }
 static void m_cam_axes(V3 *y, V3 *z)
 {
@@ -19669,6 +19675,10 @@ static void m_slope_move(Player *m) /* slopeMove */
     else { c17C = vnorm(vcross(n, c170)); m->s904 = c17C; }
     if (vdot(vnorm(c17C), vnorm(g)) > 0.9999f || vdot(vnorm(c17C), vnorm(g)) < -0.9999f) { m->s23 = 0; m->s904 = v3(0, 0, 0); c17C = v3(0, 0, 0); }
     float slope = angle_d(m, n);
+    if (m_ds17 && slope >= 30.0f && !m->s23) { /* the wall-slope push: down the slope off the steep face */
+        m->s8F8 = vmul(m_s2C4, -2.0f); m->s23 = 1; m->s3C4 = 30; m->s8F0 = 10.0f;
+    }
+    if (m->s3C4 > 15) m->s8F8 = vadd(m->s8F8, vmul(m_s2C4, -0.5f));
     if (!m->slip_poly) {
         blend_rate = 1.0f;
         if (m->s23) {
@@ -21766,7 +21776,7 @@ static void m_check_all_wall(Player *m)
     /* mDrawStates._F / _380 (MarioCollision.cpp:654-703): the strikes' angles from his up (with his ground's, on the
      * ground) spread over more than 5 and under 60, the steepest under 80: _380 the steepest strike's normal (or the
      * flattest's, the ground the steepest). updateGravityVec blends the binder offset to it next frame */
-    m_dF = 0;
+    m_dF = 0; m_ds17 = 0;
     if (n >= 1) {
         float mn = 180.0f, mx = 0.0f, ga = -1.0f;
         int imn = 0, imx = 0;
@@ -21781,6 +21791,11 @@ static void m_check_all_wall(Player *m)
             m_dF = 1;
             if (mx > ga) m_380 = h[imx].n;
             else if (mn < ga) m_380 = h[imn].n;
+        }
+        if (m->grounded && mx > 60.0f && mx != ga && mx < 80.0f && !v_near0(vsub(c, h[imx].pos), 0.001f)) {
+            V3 sd = vcross(h[imx].n, vmul(m->up, -1.0f)); /* the face's normal x the gravity */
+            m_ds17 = 1;
+            if (!near0(sd)) m_s2C4 = vnorm(vcross(m->ground_n, vnorm(sd))); /* _368 x side */
         }
     }
     mw.w8 = mw.w19 = mw.w1A = mw.w32 = mw.w33 = 0;
