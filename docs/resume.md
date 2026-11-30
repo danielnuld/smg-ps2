@@ -1,17 +1,20 @@
 # Where the port stands (resume notes)
 
-Last updated 2026-11-29. Short on purpose: the state, the rules, how to run things, what is next. The notes of every
+Last updated 2026-11-30. Short on purpose: the state, the rules, how to run things, what is next. The notes of every
 fix and feature (cause, test mode, what was left out) are in `docs/history.md`: search it by PR number, class or test
 mode, do not read it whole. New notes go at the top of its first list.
 
-## Next session: Mario, code only (no emulator)
+## Next session: Mario, run what was ported (emulator), then section 5
 
-The user's goal now is 100 % of Mario's movement as in the original. The next session works from
-**`docs/mario-todo.md`** (the queue: harness groundwork, missing / partial actions, movement shortcuts, open
-divergences) with code only: port from Petari, host tests and a build per item, no PCSX2 runs. Every finished item
-adds a line to that file's "to run later" list for a later emulator session. Background: `study/mario-coverage.md`
-(129 actions; 91 % ported, 40 % without shortcuts, 10 % verified), `study/logic-gaps.md` (top-15 gameplay gaps),
-`study/native-logic.md` (why the real logic cannot simply replace this port's on the console).
+The user's goal is 100 % of Mario's movement as in the original. Sections 1-4 of **`docs/mario-todo.md`** were ported
+as code only on 2026-11-29 / 30 (#836, #838, #840): of 126 actions (J5 / A7 / A8 are never reached in the original)
+98 % are ported, 82 % without shortcuts, only 8 % verified, since none of the new code has run. The 21 shortcuts left
+are visual or by design (pointer on the right stick, Wii tilt on the left one), the 2 missing are 2P (B15, O2).
+Next: an emulator session down the "to run later" list at the end of `docs/mario-todo.md` (first B10's bind ends and
+J10's Spring landings, then egg-walk / egg-slope against smg-native with `tools/logicref.sh`); section 5's
+divergences need those runs too. H17 (slice.py Screw / Valve joint collisions), L5 (slice.py FOLT) and D1 (camera.py
+CARE) wait for the repack (`D:/smg-ps2-wt/repack-todo.md`). Background: `study/mario-coverage.md` (as of 2026-11-29,
+not updated), `study/logic-gaps.md`, `study/native-logic.md`.
 
 ## State
 
