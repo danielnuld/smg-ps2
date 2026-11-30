@@ -21787,7 +21787,12 @@ static void m_wall_jump_hit(Player *m)
  * (_8), else met (_32); one under the floor ahead is no front wall. Of the floors and ceilings: _4D8 the one hit
  * ahead (over 0.707 on his front) and under his centre, _4DC a face ahead of mFlatAngle or more he could stand on
  * (mSlipAngle) more than 30 off his ground (diffAngleAbs gives radians: as decompiled this never holds).
- * ponytail: _380, mDrawStates._F / _17, checkStrikePointToMap, Teresa's thick ball, ThroughWall and _400 are not kept */
+ * As Teresa the ball is 110 (checkStrikeBallToMapWithThickness, its thickness the radius), with nothing met a 25 one
+ * 120 ahead (forwardCheck: then no side nor back wall), a side / back face he is on the far side of not taken, and a
+ * GhostThroughCode face while vanished (isThroughWall, _418) is no wall. checkStrikePointToMap: a face the centre
+ * itself is in (not a floor nor ceiling) is the wall of its side (0.707 either way). _400 (each frame a front wall
+ * while counted down) has no setter in Petari (Mario.cpp only clears it): not kept. ponytail: _F44 (the binder off
+ * while through or as Teresa) not kept */
 static V3 m_front_tri_n; /* mFrontWallTriangle's normal, kept when no front wall is met (Mario::checkStep reads it bare) */
 static void m_check_all_wall(Player *m)
 {
@@ -21797,8 +21802,13 @@ static void m_check_all_wall(Player *m)
         V3 d = vtangent(m->last_move, m->up);
         if (vlen(d) > 1e-4f) front = vnorm(d);
     }
-    Hit h[16];
-    int n = kcl_query(c, r, h, 16), walls[3] = {-1, -1, -1};
+    Hit h[17]; /* h[16]: checkStrikePointToMap's hit */
+    int teresa = player_mode == PM_TERESA, fwd = 0, n, walls[3] = {-1, -1, -1};
+    if (teresa) {
+        r = 110.0f;
+        n = kcl_query(c, r, h, 16);
+        if (!n) { fwd = 1; c = vadd(c, vmul(m->face, 120.0f)); n = kcl_query(c, 25.0f, h, 16); } /* forwardCheck */
+    } else n = kcl_query(c, r, h, 16);
     mw.f4D8 = mw.f4DC = 0;
     for (int i = 0; i < n; i++) {
         if (m2.on && fabsf(vdot(h[i].n, m2.v6A0)) > 0.707f) continue; /* (2D) */
@@ -21815,7 +21825,7 @@ static void m_check_all_wall(Player *m)
         float facing = vdot(h[i].n, front);
         int side = facing >= MC.mWallBackAngleRange ? 2 : facing <= -MC.mWallFrontAngleRange ? 0 : 1;
         if (walls[side] >= 0 && h[walls[side]].dist > h[i].dist) continue;
-        walls[side] = i;
+        if (!(teresa && m->t418 && KCL_WALL(h[i].attr) == 4)) walls[side] = i; /* isThroughWall: GhostThroughCode */
     }
     /* mDrawStates._F / _380 (MarioCollision.cpp:654-703): the strikes' angles from his up (with his ground's, on the
      * ground) spread over more than 5 and under 60, the steepest under 80: _380 the steepest strike's normal (or the
@@ -21842,7 +21852,15 @@ static void m_check_all_wall(Player *m)
             if (!near0(sd)) m_s2C4 = vnorm(vcross(m->ground_n, vnorm(sd))); /* _368 x side */
         }
     }
+    if (kcl_query(c, 1.0f, &h[16], 1) && fabsf(vdot(h[16].n, m->up)) <= 0.5f) { /* checkStrikePointToMap (mHeadVec) */
+        float facing = vdot(h[16].n, front);
+        walls[facing >= 0.707f ? 2 : facing <= -0.707f ? 0 : 1] = 16;
+    }
     mw.w8 = mw.w19 = mw.w1A = mw.w32 = mw.w33 = 0;
+    if (fwd) walls[1] = walls[2] = -1; /* (forwardCheck) */
+    if (teresa) /* isPlayerModeTeresa: not from the far side */
+        for (int k = 1; k < 3; k++)
+            if (walls[k] >= 0 && vdot(h[walls[k]].n, vsub(h[walls[k]].pos, c)) >= 0.0f) walls[k] = -1;
     if (walls[0] >= 0) {
         const Hit *w = &h[walls[0]];
         V3 d = vsub(w->pos, c);
