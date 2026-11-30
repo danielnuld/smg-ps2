@@ -25077,8 +25077,8 @@ static const char TOR_START[] = "mariotornado/mariotornadostart", TOR_LOOP[] = "
                   TOR_END[] = "mariotornado/mariotornadoend";
 static void update_tornado_mario(Player *m)
 {
-    if (m->tornado && m->tornado_t > 0 && !m->grounded) m->tornado_t--; /* ponytail: _544's countdown is not in the
-        * decompilation (only its sets and > 1 / > 2 reads): one a frame in the air from mTornadoTimeAir */
+    /* _544 has no countdown: MarioAccess::tornadoJump(Mini) sets mTornadoTimeAir (150), resetTornado 0; Mario::updateTimers
+     * (a matching function) and every other writer leave it, so its > 1 / > 2 reads hold from the jump to the reset */
     if (!m_tornado || !tor.a) return;
     int tilted = m->tornado || (player_mode == PM_BEE && m->jumping && m->fly11);
     V3 to = m->up; /* mHeadVec */
