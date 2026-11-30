@@ -38,6 +38,7 @@ static void glr_disappear(Glr *g) /* startDisappear, endBind */
     if (glr_host == g - glrs) {
         mario->up = up_at(mario->pos, mario->up);
         m_force_free_jump(mario, vmul(g->up, 2.0f)); /* endBindAndPlayerForceJump(up x sAccel) */
+        mario->slip_front = 1; /* endRush mode 2: _9 */
         glr_host = -1;
     }
     g->nrv = GLR_DISAPPEAR; g->step = -1;

@@ -247,6 +247,7 @@ typedef struct {
     int drop_grace;     /* _3C0 */
     int connect, spin_lock, squat_lock, slip_front, squat_walk; /* mMovementStates._5, _2B, _21, _9, _26 */
     int keep_jump, digital, neutral, wall_hit, no_air_walk, drop_free, wall_free; /* _13, _E, _1D, _10._E, _2F, _20, _22 */
+    int slip_up, slip_up_fwd, jump_at_wall; /* mMovementStates._6 (decideSlipUp armed), _29 (a slip-up at full front this jump), _2A */
     int fall_t, back_t, air_walk_t, air_spin, air_lock, spin_kind, zero_gr; /* _3BE, _3CA, _3CC, _402, _428, _42A, _424 */
     int hip_still;      /* _422 */
     V3 hip_jv, jump_from, last_pos; /* _2F8, _4B0 */
@@ -9912,6 +9913,7 @@ static int update_launch(Player *m)
             m->launch = -1;
             fly_draw = 0;
             m_force_free_jump(m, L->cv);
+            m->slip_front = 1; /* endRush mode 2: _9 */
             return 0;
         }
         if (shoot) { /* tryStartShoot / tryShootStart: ShootStart from where he is */
@@ -18748,7 +18750,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     }
     mario_smoke(SMOKE_JUMP); /* 共通跳躍 (water only) */
     int squat = m_check_squat(m, 1);
-    m->squat_lock = 1;
+    m->squat_lock = 1; m->slip_up_fwd = 0; /* _21, _29 */
     if (m->land_timer > MC.mJumpConnectTime || !m->connect) m->jump_kind = 0;
     else m->jump_kind = m->jump_kind + 1;
     if (m->jump_kind > 2) m->jump_kind = 0;
@@ -18761,8 +18763,8 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
         if (MC.mTurnSlipTime - m->turn_slip >= MC.mTurnJumpInhibitTime) { m_try_turn_jump(m); return; }
         m->turn_slip = 0; m->turn_brake = 0;
     }
-    m->slip_front = !m->wall; /* checkWallRiseAndSlipFront */
-    if (m->wall) m->walk = 0;
+    m->slip_up = 0; m->slip_front = !m_front_wall_on(); /* checkWallRiseAndSlipFront: _6 off, _9 with no front wall (_8) */
+    if (m_front_wall_on()) m->walk = 0;
     int mud = 0; /* isMudFloorJump: off a Sink floor (17) the 埋まり脱出ジャンプ, _430 3 at half his walk speed */
     /* sliding (_23 with _8F8) the 尻滑りジャンプ carrying his last move; on a slip face (mDrawStates._C, _45C) facing up it,
      * the stick up it, moving across it or squatting: facing down with the stick up the first jump, else half his
@@ -18889,6 +18891,7 @@ static void m_try_wall_jump(Player *m, V3 v, int a2) /* tryWallJump(v, a2): a2 h
 {
     m->jump_kind = 7;
     m->jumping = 1; m->connect = 0; m->digital = 1; m->hip = 0; m->slip_front = a2;
+    m->slip_up = 0; m->slip_up_fwd = 0; /* _6, _29 */
     m_set_jv(m, v);
     m->jump_from = m->pos;
     m->air_timer = 0; m->keep_jump = 1; m->back_t = 0; m->air_walk_t = 0; m->fall_t = 0;
@@ -18905,6 +18908,7 @@ static void m_try_wall_jump(Player *m, V3 v, int a2) /* tryWallJump(v, a2): a2 h
 static void m_power_jump(Player *m, V3 v)
 {
     m->jump_kind = 13;
+    m->slip_up = 0; m->jump_at_wall = 1; m->slip_front = 0; /* _6, _2A, _9 */
     m->jumping = 1; m->grounded = 0; m->connect = 0; m->digital = 1; m->hip = 0; m->walling = 0; m->magic = 0;
     m_set_jv(m, v);
     m->air_timer = 0; m->back_t = 0; m->air_walk_t = 0; m->fall_t = 0; m->keep_jump = 1;
@@ -18926,6 +18930,7 @@ static void m_power_jump(Player *m, V3 v)
 static void m_force_free_jump(Player *m, V3 v)
 {
     m->jump_kind = 12;
+    m->slip_up = 0; m->jump_at_wall = 1; m->slip_front = 0; /* _6, _2A, _9 */
     m->jumping = 1; m->grounded = 0; m->connect = 0; m->digital = 1; m->hip = 0; m->magic = 0;
     m->drop_free = vdot(v, m->up) < 0; /* _20 */
     m_set_jv(m, v);
@@ -18936,6 +18941,48 @@ static void m_force_free_jump(Player *m, V3 v)
     m->air_spin = MC.mAirWalkTime;
     if (player_mode == PM_BEE) mario_sound("ハチ体力完全回復");
     if (m->rabbit) m->rb26 = 1; /* mRabbit->forceJump (kind 12: _68 kept) */
+}
+
+/* Mario::startHipDropSlide / startJumpDropSlide (MarioTask.cpp): falling in a jump onto a sender that took no push back
+ * (receiveMsgPush: sendMsgPush to it false), the task taskOnHipDropSlide (0x100 in a hip drop, 0x200 in a jump; never
+ * both): its centre _A4C, radius _A64, the air gravity then _70C, the axis _A58 = up x (his feet from the centre; his
+ * back if that is along the gravity or zero). The hip drop's clip ヒップドロップ滑り; the jump's only more than 0.1 over
+ * the centre (along -gravity), its jump vector zeroed, over 0.707 (not Hopper) ジャンプ順滑り facing out, else
+ * ジャンプ逆滑り. ponytail: the sender's sensor kept as its place and radius only (_A68's validity, not checked) */
+static struct { int id; V3 axis, c, g; float r; } mds; /* the task's flag (1 0x100, 2 0x200, 0 none), _A58, _A4C, _70C, _A64 */
+static void m_drop_slide_start(Player *m, V3 c, float r, int hip)
+{
+    if (mds.id) return; /* isActiveTaskID(0x100 / 0x200) */
+    V3 g = vmul(m->up, -1.0f), d = vsub(m->pos, c);
+    float dot = vdot(vnorm(d), m->up);
+    if (!hip && dot <= 0.1f) return; /* sJumpDropSlideDotMin */
+    V3 x = vcross(d, g);
+    if ((fabsf(x.x) <= 0.01f && fabsf(x.y) <= 0.01f && fabsf(x.z) <= 0.01f) || v_near0(d, 0.001f)) d = vmul(m->face, -1.0f);
+    d = vnorm(d);
+    mds.id = hip ? 1 : 2;
+    mds.axis = vnorm(vcross(m->up, d));
+    mds.c = c; mds.r = r; mds.g = g;
+    if (hip) { m_anim("ヒップドロップ滑り"); return; }
+    if (player_mode != PM_HOPPER && dot > 0.707f) m_anim(vdot(m->face, d) > 0.0f ? "ジャンプ順滑り" : "ジャンプ逆滑り");
+    m_set_jv(m, v3(0, 0, 0));
+}
+/* taskOnHipDropSlide (callExtraTasks): on while the gravity is within 45 degrees of _70C, he is in the air in a jump
+ * (the hip drop for 0x100), not swimming and over the centre (along -_70C): his place round the sensor's sphere turned
+ * 0.1047 about _A58, that step set to 10 and his way out from the centre (1) added to his velocity, the jump vector
+ * without its part along the gravity */
+static int m_drop_slide_task(Player *m)
+{
+    if (mds.id == 1 && !m->hip) return 0;
+    if (ang_abs(mds.g, vmul(m->up, -1.0f)) > 0.7853982f) return 0; /* sHipDropSlideAngle */
+    if (m->grounded || !m->jumping || swimming) return 0;
+    V3 d0 = vmul(vnorm(vsub(m->pos, mds.c)), mds.r), d = vnorm(d0);
+    if (vdot(d, vmul(mds.g, -1.0f)) <= 0.0f) return 0;
+    d = vsub(vmul(rot_axis(d, mds.axis, 0.10471976f), mds.r), d0); /* sHipDropSlideRot */
+    d = vmul(vnorm(d), 10.0f); /* sHipDropSlideLen */
+    V3 gn = vnorm(mds.g), jv = vtangent(m_jv(m), m->up); /* cutGravityElementFromJumpVec, cutVecElementFromJumpVec(_70C) */
+    m_set_jv(m, vsub(jv, vmul(gn, vdot(jv, gn))));
+    m->vel = vadd(m->vel, vadd(d, vnorm(d0)));
+    return 1;
 }
 
 /* MarioActor::trampleJump(mTrampleNormal, mTrampleLong): the jump vector's part along gravity replaced by normal up
@@ -18949,6 +18996,7 @@ static void m_trample_jump(Player *m, float normal)
     if (m_trample_n == 2) v = vmul(v, pad_held(PAD_CROSS) ? 1.2f : 1.5f);
     if (pad_held(PAD_CROSS)) v = vadd(v, vmul(m->up, MC.mTrampleLong)); /* checkLvlA */
     m_force_free_jump(m, v);
+    mds.id = 0; /* popTask(taskOnHipDropSlide) */
     if (player_mode != PM_HOPPER) {
         if (!m->squat) {
             if (++m_trample_n == 1) m_anim("ジャンプふみ1");
@@ -19014,6 +19062,7 @@ static void m_init_jump(Player *m) /* initJumpParam */
     m->air_timer = 0; m->back_t = 0; m->air_walk_t = 0; m->fall_t = 0;
     m->s42C = 0; m->s774 = 0; m->fly11 = 0; m->s408 = 0; m->s76C = 0; /* _42C _774 _11 _408 _76C */
     m->turn_neutral = 0; m->turn_brake = 0; m->u_turn = 0; m->turn_ready = 0; m->turn_slip = 0; m->land_timer = 0;
+    m->jump_at_wall = m_front_wall_on(); /* _2A = _8 */
     if (m->jump_kind != 5) m->squat = 0;
     m->jump_from = m->pos;
     if (m->sink) { /* mSinkTimer: the jump weaker the deeper he was, and out */
@@ -19219,6 +19268,7 @@ static void m_air_walk(Player *m)
  * ground touch this frame (mDrawStates._6, updateBinderInfo), _558 the frame of the last A in a jump (procJump) */
 static struct { int s1D, d6; V3 v75C; unsigned a558; } mwl = {.a558 = 0x80000000u};
 static void m_wall_jump_hit(Player *m);
+static void m_decide_slip_up(Player *m);
 static void m_proc_jump(Player *m, int a1)
 {
     if (m->hip) { m_proc_hip(m); return; }
@@ -19279,6 +19329,7 @@ static void m_proc_jump(Player *m, int a1)
     m->vel = vadd(m_jv(m), bee_add); /* addVelocity(mJumpVec) and the bee's addVelocity(gravity, _770) */
     m->vup -= acc * gs;
     m_wall_jump_hit(m);
+    m_decide_slip_up(m);
     float max_drop = MC.mMaxDropSpeed[0];
     if (m->jump_kind == 11 && !m_rising(m) && m->fall_t >= MC.mTrampleBegomaOpenTime) max_drop = MC.mMaxDropSpeed[3];
     if (player_mode == PM_BEE && !m_rising(m)) max_drop = MC.mMaxDropSpeed[4];
@@ -21353,8 +21404,20 @@ static int m_fix_walling(Player *m, int immediate) /* fixWallingPosition: fixWal
     else { V3 f = m->face; if (blend_sphere(f, to, &f, 0.1f)) m_front(m, f); }
     return 1;
 }
+/* getWallPolygon()->mSensor->isType(ATYPE_ICEJUMP_WALL): the wall polygon (front, back, side, else the front one) is a
+ * TransparentWall's collision (its body sensor set to 0x57 at init: InvisibleWaterfallTwinFallLake, StatusFloor) */
+static int m_wall_icejump(void)
+{
+    const Tri *t = mw.w8 ? &mw.front : mw.w19 ? &mw.back : mw.w1A ? &mw.side : &mw.front;
+    if (!t->prism || t->inst < 0 || insts[t->inst].row < 0) return 0;
+    const char *n = sc->types + 32 * sc->objs[insts[t->inst].row].type;
+    return !strcmp(n, "InvisibleWaterfallTwinFallLake") || !strcmp(n, "StatusFloor");
+}
+static int mwl_ice; /* MarioWall _1E: stuck to an ice-jump wall as Ice Mario */
+static void create_ice_floor(V3 p, V3 up, V3 front); /* MarioActor::createIceFloor / createIceWall's IceStep pool */
 /* isEnableStickWall. Carrying (MarioActor _468) he does not stick: A at the wall is the triangle jump at once
- * (initTriangleJump, startJump). ponytail: the ice wall (sensor 0x57) of Ice Mario */
+ * (initTriangleJump, startJump). On an ice-jump wall (m_wall_icejump) any front-floor height, and as Ice Mario rising
+ * too */
 static int m_wall_start_jump(Player *m);
 static int m_enable_stick_wall(Player *m)
 {
@@ -21367,7 +21430,7 @@ static int m_enable_stick_wall(Player *m)
     if (mw.press1E) return 0;                          /* mDrawStates._1E */
     if (!mw.w8 && !mw.w19) return 0;
     if (mw.s2 && m_vspeed(m) < MC.mWallStickGrHeight) return 0;
-    if (mw.f15 && mw.f4E0 < MC.mWallStickFrHeight) return 0;
+    if (mw.f15 && mw.f4E0 < MC.mWallStickFrHeight && !m_wall_icejump()) return 0;
     if (m_clip_on("spin")) { if (m->spin_t < 25) return 0; } /* 空中ひねり, _945 */
     else if (m->spin_timer && m->spin_t < 15) return 0;      /* isPunching */
     if (mw.f15 && mw.s2 && mw.f39 && vdot(vsub(mw.p4A4, mw.shadow_pos), m->up) < MC.mWallStickStepHeight) return 0;
@@ -21377,7 +21440,7 @@ static int m_enable_stick_wall(Player *m)
     if (mw.w19 && angle_d(m, tri_n(&mw.back)) < 80.0f) return 0;
     if (vlen(vcross(m_wall_norm(m), vmul(m->up, -1.0f))) < 0.001f) return 0;
     if (m_check_wall_code(WALLC_NOACTION, 1)) return 0;
-    if (m_rising(m)) return 0;
+    if ((player_mode != PM_ICE || !m_wall_icejump()) && m_rising(m)) return 0;
     if (mw.w19) { if (!m_clip_on("walljump") && m_stick_wall_side(m) != 1) return 0; } /* 壁ジャンプ */
     else if (!m_clip_on("walljump") && !m->slip_front && m_stick_wall_side(m) != 1) return 0;
     if (mw.s30) return 0;
@@ -21398,12 +21461,22 @@ static void m_check_wall_stick(Player *m)
 {
     if (player_mode == PM_BEE) return;
     if (m_check_wall_jump_code(m) || !m_enable_stick_wall(m)) return;
-    m->walling = 1; m->wall_pull = 0; m->wall_drop = 0; mwl.s1D = 0;
+    m->walling = 1; m->wall_pull = 0; m->wall_drop = 0; mwl.s1D = 0; m->slip_up = 0;
     mario_play("wallkeep", 1.0f, 1); /* 壁くっつき */
     m_pad_vib(0);
     V3 h = vtangent(m_jv(m), m->up);
     m->wall_jv0 = vlen(h) >= 0.001f ? vnorm(h) : v3(0, 0, 0);
     m->wall_t = 0;
+    mwl_ice = 0;
+    if (player_mode == PM_ICE && m_wall_icejump()) { /* createIceWall, 氷壁ジャンプ, スケート着地, _1E */
+        V3 n = m_wall_norm(m), wp = m_wall_pos(m);
+        create_ice_floor(vsub(wp, vmul(n, 30.0f)), n, vmul(m->up, -1.0f)); /* makeMtxFrontUp(gravity, wall normal) */
+        float fm[16];
+        basis_matrix(fm, vsub(wp, vmul(n, 15.0f)), n, m->up, 0); /* playEffectRT: up the wall normal */
+        fx_named("Mario", "IceWallJump", fm, NULL, NULL);
+        mario_sound("スケート着地");
+        mwl_ice = 1;
+    }
     m_stop_walk(m);
     m->jumping = 0; m->hip = 0;
     m_fix_walling(m, 1);
@@ -21475,7 +21548,7 @@ static int m_wall_update(Player *m)
         m->walling = 0;
         return 0;
     }
-    if (m_req_jump && m_wall_start_jump(m)) return 0;
+    if (m_req_jump && m_wall_start_jump(m)) { if (mwl_ice) mario_sound("スケートジャンプ"); return 0; }
     if (swing_perm && pad_pressed(PAD_SQUARE) && !m->spin_cool && !swing_inhibit) { /* isRequestRush: 空中ひねり, tryWallPunch, setWallCancel */
         m->spin_lock = 0;
         m->walling = 0;
@@ -21488,7 +21561,12 @@ static int m_wall_update(Player *m)
     float blend = 0.9f, speed = MC.mWallDropSpeedNormal;
     int side = m_stick_wall_side(m);
     if (side == 1) side = 0;
-    if (side == 2) { if (m->wall_t < 165) m->wall_t = 165; if (!m->wall_pull) m->wall_pull = 1; mario_smoke_stop(SMOKE_WALL_RUB); }
+    if (side == 2) { /* off the wall: on to the release (mWallStickTimeIce - 15 on ice) */
+        int t = mwl_ice ? MC.mWallStickTimeIce - 15 : 165;
+        if (m->wall_t < t) m->wall_t = t;
+        if (!m->wall_pull) m->wall_pull = 1;
+        mario_smoke_stop(SMOKE_WALL_RUB);
+    }
     else if (m->wall_t >= MC.mWallStickTime) { /* case 0: 壁すべり, スリップ, 共通壁手擦り */
         if (!m_clip_on("wallkeep")) mario_play("wallslide", 1.0f, 1);
         mario_sound("スリップ");
@@ -21496,6 +21574,10 @@ static int m_wall_update(Player *m)
     } else mario_smoke_stop(SMOKE_WALL_RUB);
     if (m->wall_pull) m->wall_pull++;
     if (m->wall_t < MC.mWallStickTime) blend = 1.0f;
+    if (mwl_ice) { /* on ice he holds still, no slide, let go past mWallStickTimeIce */
+        if (m->wall_t > MC.mWallStickTimeIce) { m->wall_cancel = 1; m->wall_cancel_n = m_wall_norm(m); m->walling = 0; return 0; }
+        return 1;
+    }
     m->wall_drop = m->wall_drop * blend + speed * (1.0f - blend);
     m->vel = vadd(m->vel, vmul(mwl.v75C, -m->wall_drop)); /* addVelocity(_75C, -_20) */
     if (m->wall_t >= MC.mWallStickTime && m_clip_is("wallkeep") && mario_anim->loop) mario_play("wallslide", 1.0f, 1);
@@ -21784,6 +21866,60 @@ static void m_wall_jump_hit(Player *m)
             m_set_jv(m, jv);
         }
     }
+}
+
+/* trySlipUpJump: up over the top of the wall he rose along. Not on the ground (_6 off). スリップアップ (clip, sound,
+ * effect, rumble); the jump mSlipUpHeight up; from 100 over him 10 steps of 50 along his front, each with ground within
+ * 150 under it, give the ratio (steps / 10) of the push forward: mSlipUpFront with _9 (and _29 on, so a next wall may
+ * chain it), else mSlipUpFrontWeak. Digital (_E), initJumpParam, _430 0xA */
+static void m_try_slip_up_jump(Player *m)
+{
+    if (m->grounded) { m->slip_up = 0; return; } /* _1: _6 (and _28) off */
+    m_anim("スリップアップ");
+    mario_sound("スリップアップ");
+    mario_named_fx("SlipUp", NULL); /* playEffect(スリップアップ) */
+    pad_rumble(RUMBLE_SLIP_UP);
+    V3 jv = vmul(m->up, MC.mSlipUpHeight), p = vadd(m->pos, vmul(m->up, 100.0f));
+    V3 f = vsub(jv, vmul(m->face, vdot(jv, m->face))); /* vecKillElement(jump, front), then gravity, + front x mSlipUpFront */
+    f = vadd(vtangent(f, m->up), vmul(m->face, MC.mSlipUpFront));
+    if (!near0(f)) f = vnorm(f);
+    int k;
+    for (k = 0; k < 10; k++) {
+        p = vadd(p, vmul(f, 50.0f));
+        if (!map_poly(p, vmul(m->up, -150.0f), NULL, NULL)) break; /* getFirstPolyOnLineBFast */
+    }
+    float ratio = (float)k / 10.0f;
+    jv = vsub(jv, vmul(m->face, vdot(jv, m->face))); /* cutVecElementFromJumpVec(front) */
+    if (m->slip_front) { jv = vadd(jv, vmul(m->face, MC.mSlipUpFront * ratio)); m->slip_up_fwd = 1; }
+    else jv = vadd(jv, vmul(m->face, MC.mSlipUpFrontWeak * ratio));
+    m_set_jv(m, jv);
+    m->slip_up = 0; m->digital = 1; /* _6, _E */
+    m_init_jump(m);
+    m->jump_kind = 10;
+}
+/* decideSlipUp (procJump, after checkWallJumpHit): not in 壁はじき, only with _9 (the jump left no front wall behind,
+ * or a wall jump / end of a bind that set it), never in a tornado jump (_F: _6 off). Unarmed (_6 off), on a wall not
+ * NotWallSlip nor NoAction (front / back), the stick into the wall (pad . wall normal under -0.8, always in a wall
+ * jump): rising against a front wall (_8) the jump did not start at (_2A) arms it; rising (not Bee / Hopper / Teresa)
+ * after a full slip-up (_29) on a front wall whose top is under mSlipUpContinueHeight (_4E0) arms it too, his rise
+ * reset to 30. Armed: the front wall gone while still rising, the binder touching nothing (_7, updateBinderInfo) and a
+ * floor over the wall's hit ahead (_15): trySlipUpJump */
+static void m_decide_slip_up(Player *m)
+{
+    if (m_anim_on("壁はじき")) return;
+    if (!m->slip_front) return;
+    if (m->tornado) { m->slip_up = 0; return; }
+    if (!m->slip_up) {
+        if (m_check_wall_code(WALLC_NOTWALLSLIP, 1) || m_check_wall_code(WALLC_NOACTION, 1)) return;
+        int front = fabsf(m_sz) >= 0.001f && vdot(m_pad, m_wall_norm(m)) < -0.8f; /* isStickOn, getWorldPadDir */
+        if (m->jump_kind == 7) front = 1;
+        if (!m->jump_at_wall && mw.w8 && m_rising(m) && front) m->slip_up = 1;
+        if (m_rising(m) && player_mode != PM_BEE && player_mode != PM_TERESA && player_mode != PM_HOPPER &&
+            mw.f4E0 < MC.mSlipUpContinueHeight && mw.w8 && front && m->slip_up_fwd) {
+            m->slip_up = 1;
+            m->vup = 30.0f; /* cutGravityElementFromJumpVec, + up x 30 */
+        }
+    } else if (b_n == 0 && m_rising(m) && !mw.w8 && mw.f15) m_try_slip_up_jump(m); /* !_7: the binder's plane count */
 }
 
 /* checkAllWall: the faces round the centre within 80 (90 swimming), not floors nor ceilings (|n . head| <= 0.5), by
@@ -22314,7 +22450,7 @@ static int m_hang_edge(Player *m, V3 dir1, V3 dir2, V3 wall_n, V3 *normal, int *
 static void m_stop_jump(Player *m) /* stopJump */
 {
     m->hvel = v3(0, 0, 0); m->vup = 0;
-    m->jumping = 0; m->hip = 0; m->spin_lock = 0; m->spun = 0;
+    m->jumping = 0; m->hip = 0; m->spin_lock = 0; m->spun = 0; m->slip_up = 0;
 }
 static int m_check_ground(Player *m);
 static void m_check_hang(Player *m) /* checkHang */
@@ -24025,6 +24161,33 @@ static void sw_start(Player *m) /* Mario::startSwim and MarioSwim::start */
     sw.next = SWX_NONE;
     printf("swim: start (depth %.0f)\n", sw.wdepth);
 }
+/* MarioClimb.cpp after Petari (MarioStatus_Climb 0x1D): out of the water up a slope (MarioSwim::close, EXIT_ACTION_SLIDE
+ * snapped to the ground: connectToClimb) he walks out 15 frames at 6 along his front (匍匐前進, ひろいウエイト over it
+ * carrying); A in its first 14 frames jumps (tryJump). Its close: his walk speed the stick's, 基本 on the ground, else
+ * 落下 and _3BC 8. ponytail: connectToClimb's _790 (-getShadowNorm: getGravityVec while it runs) not kept, his up stays
+ * the planet's */
+static struct { int on, t; unsigned f0; } mclb; /* active, mTimer, the frame it started */
+static void climb_start(Player *m) /* connectToClimb, MarioClimb::start */
+{
+    m_anim("匍匐前進");
+    if (m_carry_jet()) m_upper("ひろいウエイト");
+    mclb.on = 1; mclb.t = 15; mclb.f0 = game_frame;
+    (void)m;
+}
+static void climb_close(Player *m) /* MarioClimb::close */
+{
+    mclb.on = 0;
+    m->walk = m_sz;
+    if (m->grounded) m_stop_anim("匍匐前進", "wait");
+    else { m_stop_anim("匍匐前進", "fall"); m->air_timer = 8; } /* set3BC(8) */
+}
+static int climb_update(Player *m) /* MarioClimb::update: 0 when it ends */
+{
+    if (mclb.t < 15 && m_req_jump) { m_try_jump(m); return 0; }
+    if (mclb.t) mclb.t--;
+    m->vel = vadd(m->vel, vmul(m->face, 6.0f));
+    return mclb.t != 0;
+}
 static void sw_close(Player *m) /* MarioSwim::close */
 {
     if (!sw.on) return;
@@ -24049,6 +24212,7 @@ static void sw_close(Player *m) /* MarioSwim::close */
             sw.next = SWX_POWER_JUMP;
             m_power_jump(m, vadd(vmul(sw.front, 5.0f), vmul(m->up, 15.0f)));
         } else { m->pos = hp; m->grounded = 1; m->jumping = 0; m->ground_n = n; } /* snapped to the ground */
+        if (sw.next == SWX_SLIDE) climb_start(m); /* connectToClimb */
     } else fo.blend = fo.blend_n = 4; /* forceSetHeadVecKeepSide, setBlendMtxTimer(4) */
     if (sw.next == SWX_POWER_JUMP) {
         float cm[16];
@@ -25848,6 +26012,7 @@ static void update_mario_(void)
         }
         if (m->grounded) m_floor_code(m, tri_attr(&m_gtri), m->ground_n);
         else m->slip_poly = 0;
+        if (m->grounded) m->slip_up_fwd = 0; /* updateGroundInfo: _29 */
         if (m->grounded && !was && m->jumping) { /* procJump: on the ground, doLanding (the hip drop's) */
             ground_inst = m_gtri.inst; ground_sub = m_gtri.sub; ground_prism = m_gtri.prism; ground_attr = tri_attr(&m_gtri);
             se_map_code(KCL_SOUND(ground_attr));
@@ -25879,6 +26044,8 @@ static void update_mario_(void)
     int slipping = m->s23, done = landed; /* (procJump landed him: no move this frame) */
     m->s_dash = 0; /* mDrawStates reset */
     if (dm_frame(m)) { done = 1; m->magic = 0; } /* the damage statuses (checkDamage, then the status's update) */
+    if (!done && mclb.on) { if (mclb.f0 != game_frame && !climb_update(m)) climb_close(m); done = 1; } /* MarioClimb (on top: not
+        * updated the frame MarioSwim::close pushed it) */
     if (!done && hg.on) { if (!hang_update(m)) hang_close(m); done = 1; } /* MarioHang */
     if (!done && m->magic) { /* MarioMagic::update */
         if (m_req_jump) { m->magic = 0; m_try_jump(m); done = 1; }
@@ -25924,6 +26091,7 @@ static void update_mario_(void)
         m->pos = vadd(m->pos, vmul(d, k < 0.1f ? 0.1f : k));
         m_tcent.n--;
     }
+    if (mds.id && !m_drop_slide_task(m)) mds.id = 0; /* callExtraTasks: taskOnHipDropSlide (0x100 / 0x200) */
     if (m->rot_task) { /* callExtraTasks: taskOnRotation (4) */
         if (!m_anim_on("ヘリコプタージャンプ")) { m_yangle = 0.0f; m->rot_task = 0; }
         else m_yangle += m_rising(m) ? MC.mTrampleBegomaRotRise : MC.mTrampleBegomaRotFall;
@@ -27100,8 +27268,12 @@ static int m_cylinder(V3 c, float r, float w, float h)
     axial = -axial;
     return axial >= -r && r + w - radial > 0.0f && r + h - axial > 0.0f;
 }
-/* attackOrPushSensor's cylinder: width 20 + _4B0 35, height _4B4 60, 70 jumping */
-static int mario_touch(V3 c, float r) { return m_cylinder(c, r, 55.0f, mario->grounded ? 60.0f : 70.0f); }
+/* attackOrPushSensor's cylinder: width 20 + _4B0 35, height _4B4 60, 70 jumping; in a jump-drop slide (0x200) 35 x 60 */
+static int mario_touch(V3 c, float r)
+{
+    if (mds.id == 2) return m_cylinder(c, r, 35.0f, 60.0f);
+    return m_cylinder(c, r, 55.0f, mario->grounded ? 60.0f : 70.0f);
+}
 /* MarioActor::getNearestRushTarget(true) for an auto rush (ACTMES_AUTORUSH_BEGIN) on the rush sensor (c, r) his eye
  * met (addRushSensor: within r + mSensorRadiusAttack 120 of _2A0): his cylinder touching it (attackOrPushSensor's
  * touching), or it within r + 20 of the nearest of his place, his centre _2A0 and his cap _2AC */
@@ -35962,6 +36134,7 @@ static void bomb_update(Kuribo *k)
 }
 
 static void mario_push_out(V3 c, float r);
+static void mario_push_out_ex(V3 c, float r, int movable);
 static void draw_shadow(V3 pos, V3 up, V3 front, float rs, float rf, float off, float start, float len);
 /* ---- TakoHei.cpp / TakoHeiInk.cpp / TakoHeiInkHolder.cpp after Petari ----
  * Wait (120) / Walk (to a random point within 500 of home, turning 6, 0.2 from step 10, ending at 120 or near it) until
@@ -36217,7 +36390,7 @@ static void takohei_update(Kuribo *k)
             w_nrv(k, TH_ATTACKSUCCESS);
         } else mario_push_out(c, 50.0f * s);
     } else if (!th_can_attack(k) && mario_touch(c, 70.0f * s)) { /* its body: sendMsgPush both ways */
-        mario_push_out(c, 70.0f * s);
+        mario_push_out_ex(c, 70.0f * s, th_push_movable(k)); /* its receiveMsgPush's answer */
         if (th_push_movable(k)) th_pushed(k, vnorm(vsub(c, mc)), 1); /* receiveMsgPush from Mario */
     }
 }
@@ -48790,7 +48963,12 @@ static void teresa_reflect(Player *m, V3 n, int effect);
 /* MarioActor::receiveMsgPush / cylinderHitCheck: Mario out of a pushing sensor (c, r) within 100 + r of his centre and
  * its cylinder (r + _4B0 35 round, r + _4B4 60 high): the least of the sphere's, the radial and the axial way */
 static void foo_hit_wall(Player *m, V3 n);
-static void mario_push_out(V3 c, float r)
+/* movable: the sender takes Mario's push back (its receiveMsgPush true, MR::sendMsgPush). Jumping (walling, or in the
+ * air in a jump) past his first frame up, the push cuts the jump vector's part against it, and falling onto a sender
+ * that took none starts the hip / jump drop slide (startHipDropSlide / startJumpDropSlide); in the jump's (0x200)
+ * none push him. ponytail: only the Kuribo family's callers pass movable; mario_push_out takes every sender as
+ * unpushable (LiveActor::receiveMsgPush), so a pushable sender with no movable caller can start a slide wrongly */
+static void mario_push_out_ex(V3 c, float r, int movable)
 {
     if (tmk_riding()) return; /* receiveMsgPush while bound: to the Tamakoro, which takes none */
     if (ml_bound()) { if (ml_flying()) ml_landing(0); return; } /* MarioLauncher::receiveMsgPush on its Shell sensor: doLanding(-1) */
@@ -48805,13 +48983,20 @@ static void mario_push_out(V3 c, float r)
     }
     float rp = r + 35.0f - vlen(radial), ap = r + 60.0f - axial;
     if (rp <= 0.0f || ap <= 0.0f) return;
+    if (mds.id == 2) return; /* isActiveTaskID(0x200) */
     if (fo.on && vlen(delta) > 1e-6f) foo_hit_wall(mario, vmul(vnorm(delta), -1.0f)); /* receiveMsgPush: _97C->hitWall */
     V3 rn = vlen(radial) > 1e-6f ? vnorm(radial) : v3(0, 0, 0), push;
     if (sp < rp && sp < ap) push = vmul(vnorm(delta), -sp);
     else if (rp < ap) push = vmul(rn, -rp);
     else push = vadd(vmul(mario->up, -ap), vmul(rn, -1.0f));
     mario->pos = vadd(mario->pos, push);
+    if ((mario->walling || (mario->jumping && !mario->grounded)) && mario->air_timer > 1) { /* isJumping, _3BC > 1 */
+        V3 jv = m_jv(mario);
+        if (vdot(push, jv) < 0.0f) { V3 n = vnorm(push); m_set_jv(mario, vsub(jv, vmul(n, vdot(jv, n)))); } /* cutVecElementFromJumpVec */
+        if (!m_rising(mario) && !movable) m_drop_slide_start(mario, c, r, mario->hip != 0);
+    }
 }
+static void mario_push_out(V3 c, float r) { mario_push_out_ex(c, r, 0); }
 static void mi_nrv(MorphItem *k, int n) { k->nrv = n; k->step = -1; }
 static void mi_se(const MorphItem *k, u32 id) { float at[3] = {k->pos.x, k->pos.y, k->pos.z}; se_start(id, at); }
 static void mi_calc_gravity(MorphItem *k) { k->grav = vmul(up_at(k->pos, vmul(k->grav, -1.0f)), -1.0f); } /* MR::calcGravity */
@@ -61784,7 +61969,7 @@ static void wipe_ring_center(void) /* WipeRing::updatePlayerPos: getMarioCenterP
 /* Mario::getCurrentStatus for the MLOG line: the status on top of his stack (changeStatus pushes, the newest on top),
  * from the port's flags; the ones that start over others first. MarioTalk: TalkDirector _59 from prepTalk to termTalk
  * (the port has no Puppetable starts: arg4 always on, so _59 is mDemoType != 0, td.demo). Not ported (never printed):
- * FireDamage 8, AbyssDamage 0xC, Stick 0x16, Climb 0x1D, Bump 0x1E, FrontStep 0x20 */
+ * FireDamage 8, AbyssDamage 0xC, Stick 0x16, Bump 0x1E, FrontStep 0x20 */
 static unsigned mlog_status(void)
 {
     static const unsigned char dms[] = {0, 2, 3, 4, 0x14, 9, 0xA, 0xB, 0xD, 0xF, 0xE, 0x19}; /* DMS_* */
@@ -61796,6 +61981,7 @@ static unsigned mlog_status(void)
     if (stp.on) return 0x10;                                          /* MarioStep */
     if (suke.on) return suke.on == 1 ? 0x1A : 0x1B;                   /* MarioSukekiyo / MarioBury */
     if (fp_on) return 0x12;                                           /* MarioFpView */
+    if (mclb.on) return 0x1D;                                         /* MarioClimb */
     if (m->sleep) return 0x1C;                                        /* MarioWait */
     return hg.on ? 5 : m->walling ? 1 : swimming ? 6 : m->slider ? 7 : m->side_step ? 0x15 : m->skate ? 0x1F :
            m->rabbit ? 0x17 : foo_active() ? 0x18 : m->teresa ? 0x21 : m->magic ? 0x11 : 0;
