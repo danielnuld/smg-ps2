@@ -25151,11 +25151,14 @@ void game_test_2d_input(int frame)
 /* Mario::saveLastSafetyTrans: on his feet with every ground sensor on (_1C._11), on a Normal / NoSlip / Sand / Glass /
  * WaterBottom / Wet / NoStampSand floor (_960), no wall met, not on a slip polygon, over 160 from the ceiling, under 10
  * over his shadow, on under 15 degrees of an unmoved part: the place 5 / 8 his own, 3 / 8 the ground's corners, within
- * 50 of him (_7D4); the last one kept (_814) while its part has not moved. ponytail: no _96A (setNotSafetyTimer: the
- * push message), no MapObjMoveCollision ground sensor test (0x48), MarioFireDamage not a status here */
+ * 50 of him (_7D4); the last one kept (_814) while its part has not moved; none for 2 frames after a push (_96A:
+ * setNotSafetyTimer in receiveMsgPush, counted down here). ponytail: no MapObjMoveCollision ground sensor test (0x48),
+ * MarioFireDamage not a status here */
+static int m_96a; /* Mario::_96A */
 static void m_save_safety(Player *m)
 {
     if (rec.on || !mgc.s11) return;
+    if (m_96a) { m_96a--; return; }
     switch (m->floor) {
     case 0: case 3: case 13: case 14: case 20: case 21: case 22: case 23: case 30: break;
     default: return;
@@ -49197,6 +49200,7 @@ static void mario_push_out_ex(V3 c, float r, int movable)
     V3 mc = mw.c, delta = vsub(c, mc), radial = vtangent(delta, mario->up);
     float axial = vdot(delta, mario->up), sp = 100.0f + r - vlen(delta);
     if (sp < 0.0f || axial <= -r) return;
+    m_96a = 2; /* setNotSafetyTimer (before the Stick / Crush / isEnableMoveMario / rush checks) */
     if (player_mode == PM_TERESA) { /* attackOrPushSensor as Teresa: within r + mTeresaBodyRadius he bounces off it */
         V3 off = vsub(mc, c);
         float sep = vlen(off);
