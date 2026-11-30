@@ -3615,7 +3615,7 @@ void game_init(const Scene *s, const unsigned char *blob)
             CamArea *w = mem_alloc(MEM_SCENE, na * sizeof(CamArea));
             for (int i = 0; i < na; i++) {
                 memcpy(&w[i], a + 16 + 40 * i, 40);
-                w[i].sw_a = w[i].sw_b = -1; w[i].off = 0;
+                w[i].sw_a = w[i].sw_b = -1; w[i].off = 0; w[i].arg1 = 0;
             }
             ca = w;
         }
@@ -17535,6 +17535,7 @@ static int m_check_squat(Player *m, int a1) /* MarioModule::checkSquat: Z (R1) *
  * ForbidTriangleJumpCube (the wall jump not turned to the way he came), _1C._7 in a ForbidJumpCube (no jump out of
  * the water with the shell) */
 static int m_heavy, m_no_tri_jump, m_forbid_jump, m_plane_col;
+static int m_ds2; /* mDrawStates._2: in a CubeCamera area of Obj_arg1 1 (isInhibitWall); arg1 2 is _3, m_no_tri_jump */
 static void m_stick_margin(float *px, float *py)
 {
     float x = *px, y = *py;
@@ -21198,8 +21199,8 @@ static int m_wall_is_cancel(Player *m) /* MarioWall::isCancel */
     if (m->wall_cancel && mw.w8 && vdot(m->wall_cancel_n, m_wall_norm(m)) < MC.mWallStickCancelAngle) m->wall_cancel = 0;
     return m->wall_cancel;
 }
-/* isInhibitWall. ponytail: mDrawStates._2 (a CubeCamera of arg1 1) is not kept */
-static int m_inhibit_wall(void) { return m_check_wall_code(WALLC_NOTWALLJUMP, 1) || m_check_wall_code(WALLC_NOACTION, 1); }
+/* isInhibitWall: mDrawStates._2, NotWallJump, NoAction */
+static int m_inhibit_wall(void) { return m_ds2 || m_check_wall_code(WALLC_NOTWALLJUMP, 1) || m_check_wall_code(WALLC_NOACTION, 1); }
 /* updateWallFloorCode / checkWallFloorCode: the walls' floor codes (_964: front, back, side), each kept from its last
  * valid face */
 static int mw_floor[3];
@@ -21368,8 +21369,8 @@ static void m_check_wall_stick(Player *m)
     m_reset_tornado(m);
 }
 /* MarioWall::startJump: off the wall's normal (turned off the way he came in within 15 frames: mWallTriJumpMargin)
- * x mWallJumpPowerXZ, up x mWallJumpPowerY; not turned in a ForbidTriangleJumpCube (mDrawStates._3).
- * ponytail: a CubeCamera with arg1 2 sets _3 too (arg1 1: _2), not kept */
+ * x mWallJumpPowerXZ, up x mWallJumpPowerY; not turned in a ForbidTriangleJumpCube or a CubeCamera area of Obj_arg1 2
+ * (mDrawStates._3) */
 static int m_wall_start_jump(Player *m)
 {
     if (m_inhibit_wall()) return 0;
@@ -25609,7 +25610,11 @@ static void update_mario_(void)
             rec.v4C = row_pos(&sc->objs[pb]); rec.v58 = vnorm(vcross(z, x)); rec.s12 = 1;
         }
         if (pb >= 0) m_do_recovery(m);
-        m_no_tri_jump = area_obj("ForbidTriangleJumpCube", m->pos) >= 0;
+        /* the CubeCamera area at him (100 up his up on the water's surface or rising in a jump): Obj_arg1 1
+         * mDrawStates._2, 2 _3 */
+        int cube1 = camera_area_arg1((swimming && sw.on_surface) || (m->jumping && m->vup > 0.0f) ? vadd(m->pos, vmul(m->up, 100.0f)) : m->pos);
+        m_ds2 = cube1 == 1;
+        m_no_tri_jump = cube1 == 2 || area_obj("ForbidTriangleJumpCube", m->pos) >= 0;
         m_heavy = area_obj("HeavySteeringCube", m->pos) >= 0;
         if (area_obj("DashChargeCylinder", m->pos) >= 0) m_item_dash = MC.mItemDashTimer; /* _434 */
         m_forbid_jump = area_obj("ForbidJumpCube", m->pos) >= 0;

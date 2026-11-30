@@ -2354,9 +2354,10 @@ def placement(fs, galaxy, scenario):
     out.append(chunk(b"GPOS", struct.pack("<I", len(gpos)) +
                      b"".join(g["name"].encode("utf8")[:47].ljust(48, b"\0") + struct.pack("<6f", *g["pos"], *g["rot"]) for g in gpos)))
     sw16 = lambda v: v if 0 <= v < 0x8000 else -1
-    care = [struct.pack("<BBH9fhhB3x", camera.SHAPES[r["name"]], r["zone"],
+    care = [struct.pack("<BBH9fhhBb2x", camera.SHAPES[r["name"]], r["zone"],
                         cam_index.get((r["zone"], "c", r["args"][0] & 0xFFFF), 0xFFFF), *r["pos"], *r["rot"], *r["scale"],
-                        sw16(r.get("sw_a", -1)), sw16(r.get("sw_b", -1)), int(bool(r.get("invalid")) or r.get("sw_a", -1) >= 0))
+                        sw16(r.get("sw_a", -1)), sw16(r.get("sw_b", -1)), int(bool(r.get("invalid")) or r.get("sw_a", -1) >= 0),
+                        r["args"][1] if r["args"][1] in (1, 2) else 0)
             for r in camera.areas(cubes)]
     out.append(chunk(b"CAMS", struct.pack("<II8x", len(cams), 136) + b"".join(cams)))
     out.append(chunk(b"CARE", struct.pack("<II8x", len(care), 48) + b"".join(care)))
