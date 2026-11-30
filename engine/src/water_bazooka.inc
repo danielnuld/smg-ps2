@@ -194,7 +194,7 @@ static void eb_kill(int i) /* kill: Break, SE_EM_ELECBUBLLET_BREAK */
 }
 static void eb_update(void)
 {
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     for (int i = 0; i < WZ_EBULLETS; i++) {
         typeof(&wz.eb[0]) o = &wz.eb[i];
         if (!o->on) continue;

@@ -175,7 +175,7 @@ static void sfb_update(SfBaby *b)
     if (b->nrv == SFB_SWIM) b->lv = se_level(SE_EM_LV_SNAKEFISH_SWIM, &b->base[12], b->lv);
     sfb_pose(b);
     (void)r;
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     for (int k = 0; k < 4; k++) { /* attackSensor */
         V3 sp = sfb_sensor_pos(b, k);
         if (vlen(vsub(c, sp)) >= sfb_sensor[k].r + HIT_BODY_R) continue;
