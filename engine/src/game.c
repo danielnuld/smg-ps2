@@ -2562,23 +2562,39 @@ static V3 tri_pt_out(const Tri *t, V3 l)
     if (!tri_part(t, m, &k)) return l;
     return vadd(v3(m[12], m[13], m[14]), tri_mv(m, a, 1.0f));
 }
-/* each instance's matrix at Mario's last update (getPrevBaseMtx) */
+/* each part's matrix at Mario's last update (getPrevBaseMtx): an instance's own, on a Move joint its joint's (tri_part's),
+ * a CoconutTreeLeaf's leaves theirs (lf_pm_save: lfs pmat) */
 static float (*kcl_pm)[16];
 static int kcl_pm_n, kcl_pm_cap;
+static void lf_pm_save(void);
+static int lf_prev(const Inst *in, int sub, float pm[16]);
 static void kcl_pm_save(void)
 {
     if (kcl_pm_cap < ninsts) { kcl_pm_cap = ninsts + 64; kcl_pm = realloc(kcl_pm, kcl_pm_cap * sizeof *kcl_pm); }
-    for (int i = 0; i < ninsts; i++) if (insts[i].kcl) memcpy(kcl_pm[i], insts[i].m, 64);
+    for (int i = 0; i < ninsts; i++)
+        if (insts[i].kcl) {
+            float k;
+            Tri t = {i, 0, 1, insts[i].kcl};
+            if (insts[i].leaves || insts[i].kmove < 0 || !tri_part(&t, kcl_pm[i], &k)) memcpy(kcl_pm[i], insts[i].m, 64);
+        }
     kcl_pm_n = ninsts;
+    lf_pm_save();
 }
-/* !isSameMtx(getBaseMtx, getPrevBaseMtx): its part moved since Mario's last update. ponytail: the instance's own matrix;
- * a part on leaves or a Move joint counts as moving */
+/* a part's getBaseMtx (tri_part) and getPrevBaseMtx (kcl_pm), 0 when it has none (an ice step, an AreaPolygon: still) */
+static int tri_mtx2(const Tri *t, float m[16], float pm[16])
+{
+    float k;
+    if (!t->prism || t->inst < 0 || t->inst >= ninsts || t->inst >= kcl_pm_n || !tri_part(t, m, &k)) return 0;
+    const Inst *in = &insts[t->inst];
+    if (in->leaves) return lf_prev(in, t->sub, pm);
+    memcpy(pm, kcl_pm[t->inst], 64);
+    return 1;
+}
+/* !isSameMtx(getBaseMtx, getPrevBaseMtx): its part moved since Mario's last update */
 static int tri_moved(const Tri *t)
 {
-    if (!t->prism || t->inst < 0 || t->inst >= ninsts) return 0;
-    const Inst *in = &insts[t->inst];
-    if (in->leaves || in->kmove >= 0) return 1;
-    return t->inst < kcl_pm_n && memcmp(in->m, kcl_pm[t->inst], 64) != 0;
+    float m[16], pm[16];
+    return tri_mtx2(t, m, pm) && memcmp(m, pm, 64) != 0;
 }
 /* MR::getFirstPolyOnLineToMap: the first face the segment from + d enters (checkArrow), its place and Triangle */
 static int map_poly(V3 from, V3 d, V3 *hp, Tri *t)
@@ -22631,14 +22647,13 @@ static int m_side_press_pre(Player *m)
     if (m_is_dossun(hg.wall.inst) || m_is_dossun(mw.back.inst)) return 0;
     return vlen(vtangent(vsub(m->pos, mw.p4F4), m->up)) < 100.0f;
 }
-/* MR::calcVelocityMovingPoint: how far a place on a part moved since Mario's last update (getPrevBaseMtx: kcl_pm).
- * ponytail: a part on leaves or a Move joint has no previous matrix here: still */
+/* MR::calcVelocityMovingPoint: how far a place on a part moved since Mario's last update (getPrevBaseMtx: tri_mtx2) */
 static V3 m_moving_point_vel(const Hit *h)
 {
-    if (h->inst < 0 || h->inst >= kcl_pm_n) return v3(0, 0, 0);
-    const Inst *in = &insts[h->inst];
-    if (in->leaves || in->kmove >= 0 || !memcmp(in->m, kcl_pm[h->inst], 64)) return v3(0, 0, 0); /* isSameMtx */
-    const float *m = in->m, *pm = kcl_pm[h->inst];
+    float m[16], pm[16];
+    if (h->inst < 0 || h->inst >= ninsts) return v3(0, 0, 0);
+    Tri t = {h->inst, h->sub, h->prism ? h->prism : 1, insts[h->inst].kcl};
+    if (!tri_mtx2(&t, m, pm) || !memcmp(m, pm, 64)) return v3(0, 0, 0); /* isSameMtx */
     V3 d = vsub(h->pos, v3(m[12], m[13], m[14])), prev = v3(pm[12], pm[13], pm[14]);
     for (int c = 0; c < 3; c++) { /* getBaseInvMtx, then getPrevBaseMtx */
         V3 col = v3(m[4 * c], m[4 * c + 1], m[4 * c + 2]);
@@ -43901,8 +43916,8 @@ static void draw_eyebeams(void)
 static struct {
     int row, init, nl;
     V3 pos[LEAVES], tip[LEAVES], rest[LEAVES], up0[LEAVES], ax[LEAVES], ay[LEAVES], az[LEAVES], vel[LEAVES], wacc[LEAVES];
-    int wstep[LEAVES], wstart[LEAVES], coll[LEAVES];
-    float mat[LEAVES][16];
+    int wstep[LEAVES], wstart[LEAVES], coll[LEAVES], pinit;
+    float mat[LEAVES][16], pmat[LEAVES][16]; /* pmat: mat at Mario's last update (kcl_pm_save), pinit kept */
 } *lfs; /* (game_init: lf_alloc) */
 static void lf_alloc(void) { lfs = row_table("CoconutTreeLeaf", MAX_LEAFGROUPS, sizeof *lfs); }
 static int lf_of(int row)
@@ -43919,6 +43934,18 @@ static void lf_mat(int k, int l, float s) /* setMtxAxisXYZ, at the instance's sc
     V3 x = vmul(o->ax[l], s), y = vmul(o->ay[l], s), z = vmul(o->az[l], s);
     float m[16] = {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, o->pos[l].x, o->pos[l].y, o->pos[l].z, 1};
     memcpy(o->mat[l], m, 64);
+}
+static void lf_pm_save(void) /* (kcl_pm_save) */
+{
+    for (int i = 0; i < nlfs; i++)
+        if (lfs[i].init) { memcpy(lfs[i].pmat, lfs[i].mat, sizeof lfs[i].mat); lfs[i].pinit = 1; }
+}
+static int lf_prev(const Inst *in, int sub, float pm[16]) /* a leaf's matrix at Mario's last update */
+{
+    int k = lf_of(in->row);
+    if (k < 0 || !lfs[k].pinit || sub < 0 || sub >= lfs[k].nl) return 0;
+    memcpy(pm, lfs[k].pmat[sub], 64);
+    return 1;
 }
 static int lf_mats(const Inst *in, const float (**mats)[16], const int **coll) /* its leaves' collision matrices */
 {
