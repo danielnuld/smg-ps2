@@ -938,6 +938,7 @@ static int bgb_ride = -1; /* the BigBubble holding Mario (its mRider), -1 none (
 static int bgb_try(Player *m);
 static void bgb_init(void);
 static int bgb_hold(Player *m);
+static int bgb_enemy_attack(V3 a, V3 b, float r, int atk);
 static int sls_try(Player *m), sls_hold(Player *m);
 typedef struct { V3 pos, vel; int t, col; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col */
 #define MAX_SHOTS 8
@@ -4692,7 +4693,9 @@ static void update_killers(void)
         if (!brk && *ph >= 1) { float dep; int wet = in_water(k->pos, vmul(g, -1.0f), &dep); if (in->killer == 2 ? !wet : wet) brk = 1; } /* isWaterBreak */
         Hit h[1];
         int ground = 0;
-        if (!brk && vlen(vsub(c, k->pos)) < kr + HIT_BODY_R) {
+        if (!brk && *ph >= 1 && bgb_enemy_attack(k->pos, k->pos, kr, ATK_EXPLOSION)) brk = 1; /* sendMsgEnemyAttackExplosion
+                                                                                            * on a BigBubble's ride sensor (not in Appear) */
+        else if (!brk && vlen(vsub(c, k->pos)) < kr + HIT_BODY_R) {
             mario_attack(ATK_EXPLOSION, k->pos);
             printf("homing killer %d hits Mario\n", in->row);
             brk = 1;
@@ -5334,8 +5337,9 @@ static void update_birikyu(void)
         p = v3(in->m[12], in->m[13], in->m[14]);
         if (*ph == 5) in->lv[1] = se_level(SE_EM_LV_DPD_POINT, &in->m[12], in->lv[1]); /* exeStopPointing: startDPDFreezeLevelSound */
         else if (*ph != 4) in->lv[0] = se_level(SE_OJ_LV_BIRIKYU_MOVE, &in->m[12], in->lv[0]); /* exeMove / MoveCircle / WaitAtEdge / Attack */
-        if (*ph != 2 && vlen(vsub(c, p)) < rad + HIT_BODY_R && !mario->hurt_timer) { /* sendMsgEnemyAttackElectric */
-            mario_attack(ATK_ELECTRIC, p);
+        int bub = *ph != 2 && bgb_enemy_attack(p, p, rad, ATK_ELECTRIC); /* on a BigBubble's ride sensor (isSensorPlayerOrRide) */
+        if (*ph != 2 && (bub || (vlen(vsub(c, p)) < rad + HIT_BODY_R && !mario->hurt_timer))) { /* sendMsgEnemyAttackElectric */
+            if (!bub) mario_attack(ATK_ELECTRIC, p);
             *ph = 2; *t = 0;
             if (in->biri == 2) fx_at(FX_BIRIKYU_HIT, p, v3(0, 1, 0));
             biri_group(in, 0);
@@ -44018,13 +44022,14 @@ static void update_fpressures(void)
             else { o->grow = -1; o->len = 500.0f; }
         }
         int hot = (o->nrv == FR_RADIATE && st >= 25) || (o->nrv == FR_MARGIN && st < 50);
-        if (hot && in->anim && in->anim->skin && in->anim->skin->njoints > 3 && !mario->hurt_timer) { /* updateHitSensor */
+        if (hot && in->anim && in->anim->skin && in->anim->skin->njoints > 3) { /* updateHitSensor */
             float jm[16];
             mat_mul(jm, in->m, in->anim->world[3]);
             V3 x = vnorm(v3(jm[0], jm[1], jm[2])), a = vadd(v3(jm[12], jm[13], jm[14]), vmul(x, 50.0f)), b = vadd(a, vmul(x, o->len - 50.0f)), d = vsub(b, a);
+            bgb_enemy_attack(a, b, 50.0f, ATK_FIRERUN); /* sendMsgEnemyAttackFire on a BigBubble's ride sensor */
             float t = vdot(d, d) > 0 ? vdot(vsub(mario->pos, a), d) / vdot(d, d) : 0;
             V3 foot = vadd(a, vmul(d, t < 0 ? 0 : t > 1 ? 1 : t));
-            if (vlen(vsub(mc, foot)) < 50.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, foot); /* sendMsgEnemyAttackFire */
+            if (!mario->hurt_timer && vlen(vsub(mc, foot)) < 50.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, foot); /* sendMsgEnemyAttackFire */
         }
         V3 body = vadd(row_pos(r), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), out = vtangent(vsub(mc, body), mario->up);
         float l = vlen(out), want = 70.0f + 35.0f;
@@ -46241,10 +46246,10 @@ static V3 bigfan_wind(V3 p, float *speed);
  * or hurt). Bubbles touching push apart (0.18) and the bigger one (or Mario's) swallows the other (Merged 45 frames
  * on its nearest face, then its volume added, 5 at most). The shape: OctahedronBezierSurface's 8 triangle patches on
  * its 6 face points (each eased by its deformation speeds: pressure 10, rebound 0.02, damped 0.93), drawn with the
- * BezierSurface tables (bezier_tab.h) at the divide level of its screen radius. ponytail: one texture a GS pass (the
- * env map pass, then the rainbow added at the env map's mean alpha: tools/jpa.py), no isPressedMovingWall, no ground
- * water, no other enemies' attacks, no BigBubbleGoalArea / SwitchArea (none placed), no shadow, no Generate BCK, no
- * pointer nozzle aim, Mario's jump lock of endBindAndPlayerJump (30) not kept */
+ * BezierSurface tables (bezier_tab.h) at the divide level of its screen radius. Enemy attacks on its ride sensor:
+ * bgb_enemy_attack. BigBubbleGoalArea / BigBubbleSwitchArea are never placed (no galaxy has one): no Goal nerve.
+ * ponytail: one texture a GS pass (the env map pass, then the rainbow added at the env map's mean alpha:
+ * tools/jpa.py), no isPressedMovingWall, no ground water, no shadow, no Generate BCK, no pointer nozzle aim, Mario's jump lock of endBindAndPlayerJump (30) not kept */
 #include "bezier_tab.h"
 #define BGB_MAX 16
 #define BGB_GENS 16
@@ -46665,6 +46670,27 @@ static void bgb_exe(BBubble *b, int i)
 }
 static int bgb_pushable(const BBubble *b) { return b->nrv == BGB_WAIT || b->nrv == BGB_CAPTURE; }
 static int bgb_sensors(const BBubble *b) { return b->nrv != BGB_DEAD && b->nrv != BGB_APPEAR; } /* invalidateHitSensors until Appear's end */
+/* BigBubble::receiveMsgEnemyAttack: an enemy's attack sensor (r about the point of a..b nearest the bubble) on a
+ * bubble's ride sensor (valid in Capture; isEnemyAttackBreakable) breaks it, its rider getting the attack
+ * (endBindAndPlayerDamageMsg). The senders whose attackSensor takes isSensorPlayerOrRide in the bubble galaxies:
+ * Birikyu (BigBirikyu), HomingKiller, FirePressureRadiate (SpaceMine: bgb_mines). 1: a bubble took it */
+static int bgb_enemy_attack(V3 a, V3 b, float r, int atk)
+{
+    if (bgb_gen_type < 0) return 0;
+    V3 d = vsub(b, a);
+    for (int i = 0; i < BGB_MAX; i++) {
+        BBubble *bb = &bgbs[i];
+        if (bb->nrv != BGB_CAPTURE) continue;
+        float t = vdot(d, d) > 0 ? vdot(vsub(bb->pos, a), d) / vdot(d, d) : 0;
+        V3 p = vadd(a, vmul(d, t < 0 ? 0 : t > 1 ? 1 : t));
+        if (vlen(vsub(p, bb->pos)) >= r + bgb_size(bb)) continue;
+        if (bgb_ride == i) { bgb_release(0, v3(0, 0, 0)); mario_attack(atk, p); }
+        bgb_break(bb);
+        printf("big bubble %d broken by an enemy attack\n", i);
+        return 1;
+    }
+    return 0;
+}
 static void bgb_pairs(void) /* attackSensor body to body: ACTMES_PUSH, ACTMES_BIG_BUBBLE_MERGE */
 {
     for (int i = 0; i < BGB_MAX; i++) {
