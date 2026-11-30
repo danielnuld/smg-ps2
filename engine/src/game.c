@@ -22735,11 +22735,15 @@ static void m_map_info(Player *m)
     m_check_all_wall(m);
     m_calc_shadow(m);
 }
-/* updateFloorCode (_960, _41C) and mDrawStates._C from his ground's codes and normal */
+/* updateFloorCode (_960, _41C) and mDrawStates._C from his ground's codes and normal. On a bee wall (mBeeWallWalk)
+ * _41C is held at 15 and the slope never turns his floor code to slip (0x80): getGravityVec's grounded branch (its
+ * mAirGravityVec answer on a bee wall) reads that code. The port has no getGravityVec of its own: the ground
+ * alternative _374 is not kept (m_check_ground), so the gravity is always m->up (mAirGravityVec), the bee wall's answer */
 static void m_floor_code(Player *m, int attr, V3 n)
 {
     m->floor = attr & 0x3F;
-    if (angle_d(m, n) > MC.mSlipAngle) {
+    if (m->bee_wall) m->slip_keep = SLIP_KEEP; /* mBeeWallWalk: _41C 15, return */
+    else if (angle_d(m, n) > MC.mSlipAngle) {
         if (angle_d(m, n) > MC.mForceWallAngle) m->slip_keep = 0;
         if (m->slip_keep) m->slip_keep--;
         if (!m->slip_keep) m->floor = 0x80;
