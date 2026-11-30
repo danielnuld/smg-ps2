@@ -903,6 +903,7 @@ static unsigned short *row_rstep; /* MapPartsRailMover's step in Move / MoveStar
 static float *row_racc;           /* its mAcceleration */
 static const unsigned char *scene_blob_g; /* the scene blob (PATH) for rebinds */
 static int hip_hit, hip_inst;   /* Mario landed a hip drop this frame, on instance hip_inst (-1 none) */
+static int wall_punch_inst = -1; /* tryWallPunch's sendPunch this frame: the wall's instance (its collision's sensor), -1 none */
 static int ngst; /* update_gaps: the GapSt rows */
 static int mario_ground = -1;   /* instance Mario stands on this frame, -1 in the air */
 static float cur_x = 320, cur_y = 224; /* the star pointer's stand-in, moved by the right stick (HUD units) */
@@ -1204,12 +1205,10 @@ static struct { int row, nrv, step, n, slot[FOLLOW_N], alive; float angle; V3 x,
 static struct { int row, nrv, step, hip; float vel, angle; Quat q; /* the two axis one's mRotateMtx; vel its mRotateSpeed */
                 float accel, prev, coord; int off, nut, cc, dir; u32 nlv[3]; /* mAngularAccel; SeesawMoveNut (seesaw_nut) */ } seesaws[MAX_SEESAWS];
 static int seesaw_of(int row);
-#define MAX_VINES 4
-#define VINE_PTS 256
-#define VINE_LEAVES 32
 enum { VN_WAITFAR, VN_SEEDWAIT, VN_WAITDEMO, VN_DEMOWAIT, VN_GROWUP, VN_HANGWAITGROW, VN_HANGUPGROW, VN_GROWTHSTOP,
        VN_GROWTHWAIT, VN_GROWTHWAITINVALID, VN_HANGSTART, VN_HANGUP, VN_HANGDOWN };
 typedef struct { V3 pos, side, up, front; float thick; } VPoint;
+typedef struct { float coord, size, spring, sspeed; V3 pos, side, up, front; float m[16]; } VLeaf;
 static struct {
     int row, nrv, step, alive, demo, top_on, rider, grabbed_top, accel_t, n, ngrown, nleaves, rail_n, grow_t, seeded;
     const float *rail;
@@ -1217,11 +1216,14 @@ static struct {
     int dir;
     V3 pos, up, front, base;
     float seed_m[16]; /* mSeedMtx */
-    VPoint info[VINE_PTS], stalk[VINE_PTS];
-    struct { float coord, size, spring, sspeed; V3 pos, side, up, front; float m[16]; } leaf[VINE_LEAVES];
+    VPoint *info, *stalk; /* n each (PlantRailInfo, PlantStalk: as many as its rail needs) */
+    VLeaf *leaf;          /* nleaves (initLeaf) */
     u32 lv; /* SE_OJ_LV_PLANT_GROW */
-} *vines; /* (game_init: row_table) */
-static int nvines, vine_ride = -1, vine_test_sq;
+} *vines; /* (game_init: one a Plant row) */
+static int nvines, nvines_max, vine_ride = -1, vine_test_sq;
+static VPoint *vine_vp; static VLeaf *vine_lf; /* their points and leaves, sized in game_init (vine_need), taken in order */
+static int vine_vp_n, vine_lf_n;
+static void vine_need(void);
 static int dino_cam; /* its damage camera is on (startDamageCamera .. endDamageCamera) */
 #define FOOT_MAX 32
 static struct { V3 pos, front, n; int t, valid, right; } foot[FOOT_MAX];
@@ -1286,6 +1288,8 @@ static void sbm_place(Inst *in), sbm_joints(Inst *in);
 static int pole_try(Player *m), pole_hold(Player *m);
 static void pole_hit(void), pole_demo_appear(int row); static float pole_reach(void); static V3 pole_body(void);
 static int pole_ride = -1; /* the Pole Mario holds (poles), -1 none */
+static void ride_rush_cancel(void); /* ACTMES_RUSH_CANCEL to Pole / Plant / Creeper (after the Creeper) */
+static int ride_item_touch(V3 p, float r); /* a ride's sensor tryGetItem on an item's sensor (after collect) */
 static const Model *m_ota, *m_otafoot, *m_coco, *m_fireball2, *m_firebubble, *m_otamagma, *m_otalfoot, *m_otabloom;
 /* OtaKingMagma's clip (startBckThisAndBloomModel); one-shots go back to Wait (Down: EndWait) at their end */
 void ota_lfoot_mtx(int k, float out[16]);
@@ -3182,7 +3186,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     norocks = 0;
     nhhps = 0;
     nvines = 0; vine_ride = -1;
-    vines = row_table("Plant", MAX_VINES, sizeof *vines);
+    vine_need();
     lf_alloc();
     fg_alloc();
     wplants_cap = 0; /* place_waterplants: arg0 (16) plants a row, MAX_WPLANTS in all */
@@ -6653,6 +6657,13 @@ static void game_rebind_(void)
             V3 up = r->arg[6] > 0 ? vcross(z, x) : up_at(pos, vcross(z, x));
             basis_matrix(in->m, vadd(pos, vmul(up, 100.0f * r->scale[1])), up, z, 0);
             in->s = 1.0f; in->reach = md->radius;
+        }
+        if (!strcmp(name, "PoleNoModel") || !strcmp(name, "PoleSquareNoModel")) { /* Pole::init, mNoModel: no model drawn;
+            * Pole.arc's Pole (PoleSquare.arc's PoleSquare) collision from a resource holder on mBaseMtx, its makeMtxTR
+            * (mScale set to 1 first; arg2's Pole9m only for the ones with a model) */
+            float one[3] = {1, 1, 1};
+            mat_translate_rot_scale(in->m, r->pos, r->rot, one);
+            in->s = 1.0f; in->reach = md->radius; in->invisible = 1;
         }
         /* NPCActor _A0 / _B0: initDefaultPosAndQuat's placement turn (its matrix's axes, set just above) */
         in->nu = in->nu0 = vnorm(v3(in->m[4], in->m[5], in->m[6])); in->nf = in->nf0 = vnorm(v3(in->m[8], in->m[9], in->m[10]));
@@ -10704,10 +10715,10 @@ static int gcap_update(Player *m)
 /* JumpBranch.cpp / SwingRopePoint.cpp: Mario in the air whose body is within 80 of the branch's axis (its X, the
  * grab point clamped 50 along it) and 70 of its plane grabs it: a point 30 from the axis, thrown on at his speed,
  * swings round it (gravity 0.2 a frame, strained to 30, friction 0.995) and he hangs under it, the branch at his
- * hands. X jumps off (16 up, plus 10 along the branch's front by the stick), a spin lets go; then it ignores him 30
- * frames (WaitInvalid). jb.inst -1 none. Mario's clips JumpBranchWait / FrontSpin / BackSpin (startBckPlayer), SE_PM_GRAB_OBJ and
- * SE_PM_SPIN at the grab (stopped at the release), SE_PM_JUMP_M / SE_PV_JUMP_S at the jump. ponytail:
- * gravity's up for the jump's world Y */
+ * hands. X jumps off (16 up the world's Y: sJumpSpeedOffsetY added to the vector's y, plus 10 along the branch's front
+ * by the stick), a spin lets go; then it ignores him 30 frames (WaitInvalid). jb.inst -1 none. Mario's clips
+ * JumpBranchWait / FrontSpin / BackSpin (startBckPlayer), SE_PM_GRAB_OBJ and SE_PM_SPIN at the grab (stopped at the
+ * release), SE_PM_JUMP_M / SE_PV_JUMP_S at the jump */
 static int jbranch_try(Player *m)
 {
     if (jb.cool) { jb.cool--; return 0; }
@@ -10749,7 +10760,7 @@ static int jbranch_update(Player *m)
         V3 cam_fwd = vnorm(vtangent(vsub(m->pos, cam_pos), m->up)), cam_right = vnorm(vcross(cam_fwd, m->up));
         V3 stick = vadd(vmul(cam_right, pad_lx()), vmul(cam_fwd, pad_ly()));
         float proj = vlen(stick) > 0.1f ? vdot(vnorm(stick), jb.front) : 0.0f;
-        V3 v = jump ? vadd(vmul(jb.front, 10.0f * proj), vmul(m->up, 16.0f)) : v3(0, 0, 0);
+        V3 v = jump ? vadd(vmul(jb.front, 10.0f * proj), v3(0, 16.0f, 0)) : v3(0, 0, 0); /* sJumpSpeed, sJumpSpeedOffsetY on y */
         m->hvel = vtangent(v, m->up); m->vup = vdot(v, m->up);
         m->grounded = 0; m->jump_kind = 0; m->air_timer = 0; m->spin_lock = 0;
         V3 fr = jb.rev ? vmul(jb.front, -1.0f) : jb.front; /* updateBind: the jump's clip by its way against his front */
@@ -21781,8 +21792,8 @@ static int m_wall_start_jump(Player *m)
     return 1;
 }
 /* tryWallPunch on land: off the wall (mWallSpinFlipGround, x mWallSpinFlipAirRatio jumping) and up mWallSpinHopGround
- * (tryForcePowerJump), 壁ヒット at the wall, no swing for 30 (_EF6). ponytail: no sendPunch to the wall's sensor, no skate
- * floor code 0x21 */
+ * (tryForcePowerJump), 壁ヒット at the wall, sendPunch to the wall's sensor (its instance: break_boxes takes it, the
+ * map's faces have none), no swing for 30 (_EF6). ponytail: no skate floor code 0x21 */
 static void m_wall_punch(Player *m)
 {
     if (m->spin_lock || m_check_wall_code(WALLC_NOACTION, 0)) return;
@@ -21794,6 +21805,7 @@ static void m_wall_punch(Player *m)
     m_pad_vib(2);
     mario_sound("壁反射"); mario_sound("声スピンキャンセル");
     mario_named_fx("WallHit", NULL); /* playEffectTrans(壁ヒット, getWallPos) */
+    wall_punch_inst = mario_wall_inst; /* sendPunch(mFrontWallTriangle / Back / Side ->mSensor) */
     swing_inhibit = 30; /* MarioActor::_EF6 */
 }
 /* MarioWall::update: the binder's ground (twice running with no move along it lets go), on the ground under 80 lands,
@@ -26828,6 +26840,7 @@ static void miss(void)
 {
 #ifdef MISS_EVENTS
     if (mev.on) return;
+    ride_rush_cancel(); /* MarioActor::forceKill: ACTMES_RUSH_CANCEL to _924 while _934 */
     memset(&mev, 0, sizeof mev);
     mev.on = 1;
     drop_damage(); /* MarioActor::exeGameOver*: damageDropThrowMemoSensor */
@@ -27799,20 +27812,48 @@ static void vleaf_mtx(float m[16], V3 side, V3 up, V3 front, float s, V3 pos) /*
     m[12] = pos.x; m[13] = pos.y; m[14] = pos.z;
 }
 
+static const float *vine_rail(const Row *r, u32 *np, float *len) /* its rail and length, NULL none */
+{
+    int closed = 0;
+    const float *pts = r->path >= 0 ? find_rail(scene_blob_g, r->zone, r->path, np, &closed) : NULL;
+    if (!pts || *np < 2) return NULL;
+    *len = 0.0f;
+    for (u32 i = 0; i + 1 < *np; i++) *len += vlen(vsub(v3(pts[3 * i + 3], pts[3 * i + 4], pts[3 * i + 5]), v3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2])));
+    return pts;
+}
+static int vine_npts(float len) { return (int)(len / 30.0f) + 2; } /* PlantRailInfo (speed 30) */
+static int vine_nleaves(float len) { return (int)((len - 100.0f - 200.0f) / (300.0f - 100.0f)) + 2; } /* initLeaf */
+static void vine_need(void) /* game_init: every Plant's points and leaves, as the original's news would make them */
+{
+    nvines_max = 0;
+    int vp = 0, lf = 0, ty = scene_type(sc, "Plant");
+    for (u32 i = 0; ty >= 0 && i < sc->nobjs; i++) {
+        u32 np = 0;
+        float len;
+        if ((int)sc->objs[i].type != ty || !vine_rail(&sc->objs[i], &np, &len)) continue;
+        int nl = vine_nleaves(len);
+        nvines_max++; vp += 2 * vine_npts(len); lf += nl > 0 ? nl : 0;
+    }
+    vines = nvines_max ? mem_alloc(MEM_OBJECTS, (u32)nvines_max * sizeof *vines) : NULL;
+    vine_vp = vp ? mem_alloc(MEM_OBJECTS, (u32)vp * sizeof *vine_vp) : NULL;
+    vine_lf = lf ? mem_alloc(MEM_OBJECTS, (u32)lf * sizeof *vine_lf) : NULL;
+    vine_vp_n = vine_lf_n = 0;
+}
+
 static int vine_of(int row)
 {
     for (int i = 0; i < nvines; i++) if (vines[i].row == row) return i;
-    if (nvines == MAX_VINES) return -1;
+    if (nvines == nvines_max) return -1;
     const Row *r = &sc->objs[row];
     u32 np = 0;
-    int closed = 0;
-    const float *pts = r->path >= 0 ? find_rail(scene_blob_g, r->zone, r->path, &np, &closed) : NULL;
-    if (!pts || np < 2) return -1;
+    float len;
+    const float *pts = vine_rail(r, &np, &len);
+    if (!pts) return -1;
     int k = nvines;
     typeof(&vines[0]) o = &vines[k];
     memset(o, 0, sizeof *o);
     o->row = row; o->rail = pts; o->rail_n = (int)np; o->dir = 1;
-    for (u32 i = 0; i + 1 < np; i++) o->len += vlen(vsub(v3(pts[3 * i + 3], pts[3 * i + 4], pts[3 * i + 5]), v3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2])));
+    o->len = len;
     o->jump = r->arg[0] != -1 ? (float)r->arg[0] : 30.0f; /* getJMapInfoArg0NoInit */
     o->jump_oy = r->arg[1] != -1 ? (float)r->arg[1] : 0.0f;
     o->demo = r->arg[2] != -1;
@@ -27820,8 +27861,8 @@ static int vine_of(int row)
     o->pos = o->base = vrail_pos(k, 0); /* calcRailStartPointPos */
     o->up = v3(0, 1, 0); o->front = v3(0, 0, 1);
     /* PlantRailInfo (speed 30) */
-    o->n = (int)(o->len / 30.0f) + 2;
-    if (o->n > VINE_PTS) o->n = VINE_PTS; /* ponytail: rails over 7600 cut */
+    o->n = vine_npts(o->len);
+    o->info = vine_vp + vine_vp_n; o->stalk = o->info + o->n; vine_vp_n += 2 * o->n; /* (vine_need sized them) */
     for (int i = 0; i < o->n - 1; i++) vpoint(&o->info[i], vrail_pos(k, 30.0f * i), vrail_tan(k, 30.0f * i), 1.0f);
     vpoint(&o->info[o->n - 1], vrail_pos(k, o->len), o->info[o->n - 2].up, 1.0f);
     o->info[0].side = o->info[o->n - 2].side; o->info[0].up = o->info[o->n - 2].up; o->info[0].front = o->info[o->n - 2].front;
@@ -27832,8 +27873,8 @@ static int vine_of(int row)
     }
     o->stalk[0].pos = o->pos;
     /* initLeaf */
-    o->nleaves = (int)((o->len - 100.0f - 200.0f) / (300.0f - 100.0f)) + 2;
-    if (o->nleaves > VINE_LEAVES) o->nleaves = VINE_LEAVES;
+    o->nleaves = vine_nleaves(o->len);
+    o->leaf = vine_lf + vine_lf_n; vine_lf_n += o->nleaves > 0 ? o->nleaves : 0;
     V3 base = v3(0, 0, 1);
     float lp = o->len - 100.0f;
     for (int i = 0; i < o->nleaves; i++) {
@@ -28062,7 +28103,7 @@ static int vine_hold(Player *m)
  * the ground unless FreeInvalid; an enemy's attack on him while he holds it lets him go (FreeInvalid) and he takes
  * it; its ride sensor (100, 50 up its point) gets the items while he holds it (collect).
  * ponytail: its top joint not moved (the model drawn as placed; in DemoAppear its instance scaled along its up, its
- * collision left on), NoModel ones have no collision, no isMsgRushCancel */
+ * collision left on). isMsgRushCancel: ride_rush_cancel */
 #define MAX_POLES 64
 enum { PO_FREE, PO_FREEINVALID, PO_START, PO_STARTFAST, PO_WAIT, PO_TURNL, PO_TURNR, PO_TURNEND, PO_CLIMB, PO_FALL,
        PO_HSSTART, PO_HSWAIT, PO_HSEND, PO_HSTURN, PO_DEMOAPPEAR };
@@ -28553,9 +28594,8 @@ static void draw_vines(void)
  * FreeInvalid: past 20 frames with Mario within 200. CreeperFlower at the head point, CreeperLeaf (Wait) at the root as
  * placed; the 掴まり camera. ponytail: no rail clipping (12000 from the camera); the stalk through render_strips one
  * segment a strip (Stalk.bti's V over each segment, not 1..0 along the vine; a face one colour, the mean of its two
- * vertex colours); no RushCancel (nothing sends it in the port); rails past 4750 cut (CR_PTS) */
+ * vertex colours). RushCancel: ride_rush_cancel */
 #define MAX_CREEPERS 16
-#define CR_PTS 96
 enum { CR_FREE, CR_FREEINVALID, CR_HANGSTART, CR_HANGUP, CR_HANGDOWN };
 typedef struct { V3 pos, neutral, vel, side, up, front, proj; } CrPoint;
 static struct {
@@ -28564,7 +28604,7 @@ static struct {
     float len, coord, t, speed, bend, bend_bee, jf, ju;
     V3 pos, up, front, bend_dir;
     float leaf_m[16];
-    CrPoint p[CR_PTS];
+    CrPoint *p; /* n (initPoints: as many as its rail needs) */
     u32 lvu, lvd, upse;
 } *creepers; /* (creeper_init: row_table) */
 static int ncreepers, creeper_ride = -1, creeper_test_sq;
@@ -28632,7 +28672,7 @@ static void creeper_init(void)
         float at[3] = {o->pos.x, o->pos.y, o->pos.z};
         mat_translate_rot_scale(o->leaf_m, at, r->rot, r->scale); /* copyTransRotateScale */
         o->n = (int)(o->len / 50.0f) + 1; /* initPoints */
-        if (o->n > CR_PTS) o->n = CR_PTS;
+        o->p = mem_alloc(MEM_OBJECTS, (u32)o->n * sizeof *o->p);
         V3 sum = v3(0, 0, 0);
         for (int k = 0; k < o->n; k++) {
             float d = k < o->n - 1 ? 50.0f * k : o->len;
@@ -28682,6 +28722,27 @@ static void cr_let_go(int k)
     creepers[k].rider = 0; creeper_ride = -1;
     camera_event_end(); /* endMultiActorCamera 掴まり */
     cr_set(k, CR_FREEINVALID);
+}
+/* isMsgRushCancel of the rides Mario holds: Pole (SE_PM_JUMP_M / SE_PV_JUMP_JOY unless a demo runs, mRider off, Free;
+ * its actor camera left to the caller), Plant (endMultiActorCamera 掴まり, mRider off, GrowthWaitInvalid), Creeper
+ * (endMultiActorCamera 掴まり, endBindAndPlayerJump with no speed, FreeInvalid). Sent by MarioActor::forceKill (miss);
+ * its other senders: readyDemo / readyRemoteDemo (a MarioPuppetable demo's start) not here, the port's demos keep no
+ * MovementControlType; tryRushInRush has no caller in the original */
+static void ride_rush_cancel(void)
+{
+    if (pole_ride >= 0) {
+        int k = pole_ride;
+        if (!dx.on) { se_start(SE_PM_JUMP_M, &mario->pos.x); se_start(SE_PV_JUMP_JOY, &mario->pos.x); } /* isDemoActive */
+        pole_ride = -1;
+        pole_set(k, PO_FREE);
+    }
+    if (vine_ride >= 0) {
+        int k = vine_ride;
+        vines[k].rider = 0; vine_ride = -1;
+        camera_event_end();
+        vine_set(k, VN_GROWTHWAITINVALID);
+    }
+    if (creeper_ride >= 0) { cr_let_go(creeper_ride); m_power_jump(mario, v3(0, 0, 0)); }
 }
 static int cr_try_jump(int k) /* tryJump */
 {
@@ -29699,7 +29760,7 @@ static void update_okeys(void)
             else o->demo++;
         }
         V3 c = vadd(o->pos, vmul(o->up, 105.0f));
-        if (o->nrv != OK_DEMOSTART && !(o->nrv == OK_APPEAR && o->step <= 60) && mario_touch(c, 105.0f)) { /* isMsgItemGet */
+        if (o->nrv != OK_DEMOSTART && !(o->nrv == OK_APPEAR && o->step <= 60) && (mario_touch(c, 105.0f) || ride_item_touch(c, 105.0f))) { /* isMsgItemGet (a ride's tryGetItem too) */
             okey_se(i, SE_OJ_KEY_SWITCH_GET);
             pad_rumble(RUMBLE_MIDDLE);
             const Row *r = &sc->objs[o->owner];
@@ -29865,7 +29926,7 @@ static void update_bitems(void)
             b->restart = 0;
         }
         V3 sc_ = vadd(b->pos, vmul(vnorm(v3(b->base[4], b->base[5], b->base[6])), 50.0f));
-        if (mario_touch(sc_, 50.0f)) { /* ACTMES_ITEM_GET -> exeCatch */
+        if (mario_touch(sc_, 50.0f) || ride_item_touch(sc_, 50.0f)) { /* ACTMES_ITEM_GET -> exeCatch (a ride's tryGetItem too) */
             pad_rumble(RUMBLE_WEAK);
             if (b->life) { change_item_status(10); fx_named("BenefitItemObj", "GetLifeUp", b->base, NULL, NULL); }
             else { /* BenefitItemObj::exeCatch: requestOneUp, incPlayerLeft, explainOneUpIfAtFirst */
@@ -39923,13 +39984,13 @@ static void break_boxes(void)
         }
     for (int i = 0; i < ninsts; i++)
         if (insts[i].breaks == 1 && (row_step[insts[i].row] & 0x7FFF)) row_step[insts[i].row]--;
-    if (mario->spin_timer <= 0 && !hip_hit)
+    if (mario->spin_timer <= 0 && !hip_hit && wall_punch_inst < 0)
         return;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->breaks || in->breaks >= 3) continue;
         V3 p = v3(in->m[12], in->m[13], in->m[14]);
-        if (hip_hit ? i != hip_inst : in->breaks == 2 || vlen(vsub(c, p)) > in->reach + 120.0f) continue;
+        if (hip_hit ? i != hip_inst : in->breaks == 2 || (i != wall_punch_inst && (mario->spin_timer <= 0 || vlen(vsub(c, p)) > in->reach + 120.0f))) continue; /* (a wall punch: the sendPunch to its collision) */
         if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "PunchBox") && !hip_hit && mario_ground == i) continue; /* receiveMsgPlayerAttack:
             * HitAll not while he is on its body; a hip drop with _8C, set by his ACTMES_FLOOR_TOUCH on it
             * (MarioActor::attackOrPushPolygons) as WoodBox's mFloorTouchTimer: the hip drop that lands on it */
@@ -40874,7 +40935,7 @@ static void update_shellfish(Inst *in, int st)
     if ((g->i & 0x100) && !(g->i & 0x200)) { /* the item taken (its coin's gone; the chip at a touch) */
         int taken = 0;
         if (in->gap == GAP_SHELLCOIN) taken = coins[g->i & 0xFF].alive == PICK_GONE;
-        else if (vlen(vsub(msens.c, g->v)) < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80 */
+        else if (vlen(vsub(msens.c, g->v)) < 80.0f + HIT_BODY_R || ride_item_touch(g->v, 80.0f)) { /* ChipBase's sensor 80 (a ride's tryGetItem too) */
             float m[16];
             basis_matrix(m, g->v, up, vnorm(v3(in->m[8], in->m[9], in->m[10])), 0);
             fx_emit(FX_YELLOWCHIP_GET, m); pad_rumble(RUMBLE_MIDDLE); /* ChipBase::exeGot */
@@ -46213,7 +46274,7 @@ static void update_tbox_items(void) /* a chip's or an air bubble's box, opened: 
             if (d < 130.0f + HIT_BODY_R || (mario->spin_timer > 0 && d < 250.0f)) { bubble_break(at); row_hold[in->row] = 1; printf("treasure box row %d: its bubble taken%c", in->row, 10); }
             continue;
         }
-        if (d < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80: requestGet, exeGot */
+        if (d < 80.0f + HIT_BODY_R || ride_item_touch(at, 80.0f)) { /* ChipBase's sensor 80: requestGet, exeGot (a ride's tryGetItem too) */
             float m[16];
             int yel = item == 2;
             basis_matrix(m, at, vnorm(v3(in->m[4], in->m[5], in->m[6])), vnorm(v3(in->m[8], in->m[9], in->m[10])), 0);
@@ -49605,7 +49666,7 @@ static void mi_update_one(int i)
         mario_push_out(sc_, k->sens_r); /* attackSensor: sendMsgPush */
         return;
     }
-    if (vlen(vsub(mc, sc_)) > k->sens_r + HIT_BODY_R) return;
+    if (vlen(vsub(mc, sc_)) > k->sens_r + HIT_BODY_R && !ride_item_touch(sc_, k->sens_r)) return; /* (a ride's tryGetItem too) */
     if (morph_t || morph_reset || life <= 0) return; /* MarioActor: _3D8, mMorphResetTimer, mHealth */
     if (mi_take(i)) { /* ATYPE_MORPH_ITEM: the one before revives */
         if (morph_item >= 0 && morph_item != i) mi_revive(morph_item);
@@ -49729,7 +49790,7 @@ static void update_items(void)
         if (in->item == ITEM_ONEUP || in->item == ITEM_LIFEUP || in->item == ITEM_INVINCIBLE) { benefit_update(in); if (row_turn[in->row] == 4 || (in->invisible && row_turn[in->row] == 1)) continue; }
         float r;
         V3 p = item_sensor(in, &r);
-        if (vlen(vsub(c, p)) > r + HIT_BODY_R) continue;
+        if (vlen(vsub(c, p)) > r + HIT_BODY_R && (in->item == ITEM_STAR || !ride_item_touch(p, r))) continue; /* (a ride's tryGetItem) */
         if (in->item == ITEM_STAR) {
             printf("power star %d got\n", ++stars);
             { /* GameDataHolder::setPowerStar: its id (PowerStar arg0, else the scenario's). ponytail: set at the touch,
@@ -54061,16 +54122,33 @@ static float ride_reach(V3 *c)
     if (flf.inst >= 0 && flf.inst < ninsts) { const Inst *in = &insts[flf.inst]; *c = v3(in->m[12], in->m[13], in->m[14]); return 300.0f + 55.0f; } /* Fluff.cpp:298 */
     return 0.0f;
 }
+/* the sensor of the ride Mario is on whose attackSensor does tryGetItem (the largest; its radius + a coin's 55), 0
+ * none: in a BigBubble its ride sensor, on a Tamakoro its Body, a SurfRay / SwingRope / Pole their ride sensors, a
+ * Plant / Trapeze / Fluff (ride_reach) */
+static float ride_sensor(V3 *c)
+{
+    float reach = 0.0f;
+    if (bgb_reach() > reach) { reach = bgb_reach(); *c = bgbs[bgb_ride].pos; }
+    if (tmk_reach() > reach) { reach = tmk_reach(); *c = tmk_body(); }
+    if (sr_reach() > reach) { reach = sr_reach(); *c = sr_body(); }
+    if (swr_reach() > reach) { reach = swr_reach(); *c = swr_body(); }
+    if (pole_reach() > reach) { reach = pole_reach(); *c = pole_body(); }
+    { V3 rc; float rr = ride_reach(&rc); if (rr > reach) { reach = rr; *c = rc; } }
+    return reach;
+}
+/* MR::tryGetItem from that sensor to an item's (p, r) other than a coin or a star piece: ACTMES_ITEM_GET, which
+ * ChipBase, BenefitItemObj, KeySwitch, QuestionCoin and MorphItemObjNeo take as Mario's body touch */
+static int ride_item_touch(V3 p, float r)
+{
+    V3 c;
+    float reach = ride_sensor(&c);
+    return reach > 0.0f && vlen(vsub(p, c)) < reach - 55.0f + r;
+}
 /* r: the item's sensor radius (Coin.cpp:45 55, StarPiece.cpp:109 30) */
 static void collect(Pickup *p, int n, float reach, float r, int *counter, int fx, u32 se)
 {
     V3 c = vadd(mario->pos, vmul(mario->up, BODY_RADIUS));
-    if (bgb_reach() > reach) { reach = bgb_reach(); c = bgbs[bgb_ride].pos; } /* in a BigBubble: its ride sensor gets them */
-    if (tmk_reach() > reach) { reach = tmk_reach(); c = tmk_body(); } /* on a Tamakoro: its Body sensor's tryGetItem */
-    if (sr_reach() > reach) { reach = sr_reach(); c = sr_body(); } /* on a SurfRay: its ride sensor's tryGetItem */
-    if (swr_reach() > reach) { reach = swr_reach(); c = swr_body(); } /* on a SwingRope: its ride sensor's tryGetItem */
-    if (pole_reach() > reach) { reach = pole_reach(); c = pole_body(); } /* on a Pole: its ride sensor's tryGetItem */
-    { V3 rc; float rr = ride_reach(&rc); if (rr > reach) { reach = rr; c = rc; } } /* on a Plant / Trapeze / Fluff */
+    { V3 rc; float rr = ride_sensor(&rc); if (rr > reach) { reach = rr; c = rc; } }
     for (int i = 0; i < n; i++)
         if (pickup_on(&p[i], 1) && (vlen(vsub(p[i].pos, c)) < reach || plane_get(p[i].pos, r))) {
             p[i].alive = PICK_GONE;
@@ -62707,7 +62785,7 @@ void game_update(void)
             if (menu_time_limit_up()) { printf("time up" "\n"); miss(); time_on = 2; } /* forceKillPlayerByWaterRace */
         }
     }
-    hip_hit = 0;
+    hip_hit = 0; wall_punch_inst = -1;
     if (!opening_on) game_frame++; /* frames of play: the starter flight begins at 2 */
     hs_flip();
 #ifdef PUSH_TEST
