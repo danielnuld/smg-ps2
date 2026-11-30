@@ -2779,6 +2779,9 @@ static V3 m_380 = {0, 1, 0};
  * (not MarioActor's: the slope down along that face, kept until clearSlope), the wall-slope push of slopeMove */
 static int m_ds17;
 static V3 m_s2C4;
+/* mDrawStates._A: pulled towards a danger floor's edge (Mario::update's pull after isCurrentShadowFloorDangerAction),
+ * set after the bind, read by the next main move (no drop wait, no turn, no side step) */
+static int m_dsA;
 static unsigned game_frame, m_984_frame;
 static int m_rush_end; /* the frame a ScenarioStarter's rush ended: endRush set _2C4 (m_upd_2C4 leaves it once) */
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
@@ -17581,7 +17584,8 @@ static void m_retain(Player *m);
 
 static int m_enable_turn(const Player *m) /* isEnableTurn */
 {
-    return m->grounded && !m->turn_brake && !m->s23 && !m->squat && !m->magic && !m->hip && !m->spin_timer && !m2.on && !m2.circ;
+    return m->grounded && !m->turn_brake && !m->s23 && !m_dsA && !m->squat && !m->magic && !m->hip && !m->spin_timer && !m2.on &&
+           !m2.circ;
 }
 
 static void m_stop_walk(Player *m) /* stopWalk (cancelSquatMode, the brake clips stopped) */
@@ -19415,6 +19419,7 @@ static void m_main_move(Player *m)
         if (m->drop_grace && !m->s23 && near0(m->s8F8)) m->drop_grace--;
         else { m_try_drop(m); return; }
     } else if (m_sz < MC.mWallBackHangStickPower) m->drop_grace = 0;
+    else if (m_dsA) m->drop_grace = 0; /* mDrawStates._A */
     else if (m->drop_grace < MC.mDropWaitTime) m->drop_grace = MC.mDropWaitTime;
     /* MarioAnimator::setWalkMode */
     if (m->turn_neutral && !m->squat && m->s8F0 == 0.0f && m_stick_front_back(m) == 2) {
@@ -21510,6 +21515,7 @@ static void m_check_wall_push(Player *m) /* checkWallPush */
     if (m->tsi && (mw.w8 || mw.w32) && m_check_wall_jump_code(m)) return;
     float ang = ang_abs_h(m->face, vmul(m_wall_norm(m), -1.0f), m->up);
     int side = m->tsi && mw.w8 && ang < MC.mWallPushAngleRange * 3.14159265f / 180.0f;
+    if (m_dsA) side = 0;        /* mDrawStates._A */
     if (m->slip_poly) side = 0; /* mDrawStates._C */
     if (angle_d(m, m_wall_norm(m)) < MC.mForceWallAngle) {
         side = 0;
@@ -21519,7 +21525,7 @@ static void m_check_wall_push(Player *m) /* checkWallPush */
 }
 static int side_step_update(Player *m) /* MarioSideStep::update: 0 ends it */
 {
-    if (!mw.w8 || kari_cling || talk_active() || m_carry_jet() || !slip_code(m->floor)) return 0;
+    if (!mw.w8 || kari_cling || m_dsA || talk_active() || m_carry_jet() || !slip_code(m->floor)) return 0; /* (_A: mDrawStates) */
     V3 n = m_wall_norm(m);
     if (m_sz < 0.1f) m_anim("壁ウエイト");
     else {
@@ -22688,7 +22694,7 @@ static int m_tilt_press(int inst) /* MarioActor::selectTiltPress: _FC4's ナナ�
  * the ceiling, his ground's floor code changed on a press with 200 or more under him pushes him 10 aside; else
  * setPress 0 (a face across his head) or 1. A jump between two such faces keeps its level (cutGravityElementFromJumpVec),
  * falling into a gap under 80 he stops there. addVelocity goes to the next frame's push (m->s350: the check is after
- * the move here). ponytail: mDrawStates _1E / _A not kept */
+ * the move here); the push off a press floor sets mDrawStates._A. ponytail: its _1E marks not kept */
 static int m_side_press(Player *m)
 {
     V3 pos = hg.on ? mw.c : m->pos, g = vmul(m->up, -1.0f);
@@ -22750,6 +22756,7 @@ static int m_side_press(Player *m)
                     }
                     if ((tri_attr(&mw.shadow) & 0x3F) != m->floor && press_at(mario_ground) && m_vspeed(m) >= 200.0f) {
                         V3 hz = vtangent(vsub(mw.shadow_pos, mw.ground_pos), m->up);
+                        m_dsA = 1; /* mDrawStates._A */
                         if (vlen(hz) > 0.0f) m->s350 = vadd(m->s350, vmul(vnorm(hz), 10.0f));
                         return 0;
                     }
@@ -22848,7 +22855,8 @@ static int m_damage_polygon(Player *m, int code, V3 n)
  * than his ground's, one that acts on him (the damages, the jump floors, the sinks, Needle, RailMove, AreaMove;
  * DamageFire not as Ice Mario; none as Teresa); and Mario::update's pull (Mario.cpp:1758) after the floor check: his
  * shadow 5 or more under his ground's place and ahead of him, 5 towards it.
- * ponytail: mDrawStates._A (read by MarioAnimator, MarioMove and the shadow) is not kept */
+ * The pull sets mDrawStates._A (m_dsA). ponytail: _A's MarioAnimator (the landing clip stopped), shadow and isRefuseTalk
+ * readers not kept */
 static int m_shadow_danger(const Player *m)
 {
     if (!mw.s2) return 0;
@@ -22864,8 +22872,10 @@ static void m_shadow_danger_pull(Player *m)
 {
     if (!m_shadow_danger(m)) return;
     V3 d = vsub(mw.shadow_pos, mw.ground_pos);
-    if (vdot(d, vmul(m->up, -1.0f)) >= 5.0f && vdot(d, m->face) > 0.0f && vlen(d) > 1e-6f)
+    if (vdot(d, vmul(m->up, -1.0f)) >= 5.0f && vdot(d, m->face) > 0.0f && vlen(d) > 1e-6f) {
+        m_dsA = 1; /* mDrawStates._A */
         m->s350 = vadd(m->s350, vmul(vnorm(d), 5.0f)); /* addVelocity(setLength 5) */
+    }
 }
 static int m_dstate10; /* mDrawStates._10: in damageWallCheck (MarioFireDance::start / impact: off the wall) */
 static int m_damage_wall(Player *m) /* damageWallCheck */
@@ -25784,6 +25794,7 @@ static void update_mario_(void)
     ghost_through = player_mode == PM_TERESA && m->t418;
     collide_ceil = 0; wall_inst = -1;
     collide_ceil_attr = -1; ceil4c8_inst = -1; /* updateBinderInfo: _4C8->mIdx = -1 (before its binder check) */
+    m_dsA = 0; /* (updateAndClearStrideParameter, before updateBinderInfo) */
     if (pgc && hg.on) { center = vadd(center, move); b_n = 0; m->wall = 0; } /* MarioHang::start: _F44 0, offBind */
     else if (pgc) { /* Binder::bind; the faces hit: walls (the deepest), ceilings */
         center = m_bind(center, move, brad);
