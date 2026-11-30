@@ -15,7 +15,8 @@ Areas (`jmp/placement/<layer>/cameracubeinfo`, NameObjFactory.cpp:63-75, AreaFor
 
 CARE: u32 n, u32 entry size (48; 0 in older blobs: 40 B entries without the switches), 8 pad; n x {u8 shape (0 box,
 1 cylinder, 2 sphere), u8 zone, u16 camera (index into CAMS, 0xFFFF if missing), f32 pos[3], rot[3] (degrees),
-scale[3], s16 SW_A, s16 SW_B (-1 none), u8 starts invalid, 3 pad} (48 B), in selection order.
+scale[3], s16 SW_A, s16 SW_B (-1 none), u8 starts invalid, s8 Obj_arg1 (1 or 2, else 0: Mario's updateCubeCode
+draw states), 2 pad} (48 B), in selection order.
 
 Cameras (`camera/cameraparam.bcam`, a JMap table; field names CameraParamChunk.cpp:141-200, vectors as "name.X/Y/Z",
 DotCamParams.cpp:62-66). Kept: game cameras "c:%04x" (areas), "s:%04x" (start), "o:" (named defaults); event cameras
