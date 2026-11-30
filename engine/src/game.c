@@ -25487,7 +25487,8 @@ static void update_mario(void)
  * camera's -z, his distance x (180 - step) / (181 - step), his scale 1 - mBlackHoleScaleSpeed x step (down to
  * mBlackHoleScaleLimit); step 60 the miss (マリオ奈落 / ゲームオーバー: miss() with the abyss's voice), step
  * mBlackHoleHideTime he is hidden (_482) with ブラックホール消滅 (MarioDieBlackHoleVanish).
- * ponytail: no BlackHoleCamera (startBlackHoleCamera) for a hole without its own camera, no star pointer death mode,
+ * A hole without its own camera starts the BlackHoleCamera (camera_event_black_hole) unless in a PlaneModeCube.
+ * ponytail: no star pointer death mode,
  * a build without the miss events (MISS_EVENTS) ends it at the miss */
 static void bh_start(Player *m, const Inst *in)
 {
@@ -25500,7 +25501,7 @@ static void bh_start(Player *m, const Inst *in)
         V3 x, z;
         row_axes(&sc->objs[in->row], &x, &z);
         camera_actor_start(sc->types + 32 * sc->objs[in->row].type, "", (unsigned short)row_camset[in->row], m->up, z, bh.pos);
-    }
+    } else if (!m2.on) camera_event_black_hole(bh.pos, m->pos); /* startBlackHoleCamera (not in a PlaneModeCube: _37) */
     m_anim("ブラックホール落下"); /* changeAnimationNonStop */
     mario_smoke(SMOKE_BLACKHOLE);
     mario_sound("ブラックホール吸い込まれ");
