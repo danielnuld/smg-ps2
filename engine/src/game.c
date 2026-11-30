@@ -1330,6 +1330,7 @@ static int collide_ceil_attr = -1; /* _4C8's codes (-1 invalid): cleared as the 
                                     * ceiling a jump moves into, else the first face a calcDistToCeil meets after it */
 static int ceil4c8_inst = -1;      /* _4C8's part (its mSensor) */
 static V3 ceil4c8_n;               /* _4C8's normal */
+static int m_ds15;                 /* mDrawStates._15: checkHeadPoint pushed his head off a Fur face (cleared each frame) */
 #define KCL_SOUND(a) ((a) >> 11 & 0xF)
 #define KCL_WALL(a) ((a) >> 6 & 0xF) /* CollisionWallCode: 0 Normal .. 7 Fur, 8 NoAction (tools/slice.py kcl attributes) */
 enum { WALL_NORMAL = 0, WALL_FUR = 7 };
@@ -18506,14 +18507,14 @@ static int bee_entry_wall_walk(Player *m, V3 pos, V3 n)
  * (1000; in a BeeWallShortDistArea mBeeWallWalkCancelRadiusShort, 300) above it (mVerticalSpeed), a Normal wall met in a
  * jump or (not jumping) at once, 5 frames count it down; at 0 he jumps off (_408 mBeeGravityPowerTime, his air time
  * inhibit - 5, 100 pushed along _45C's normal, the field gravity's part of the jump cut) and 60 frames pass before it
- * sticks again. ponytail: mDrawStates._15 / _19 (their setters are not in Petari) read as off */
+ * sticks again. mDrawStates._15 is checkHeadPoint's Fur hit. ponytail: mDrawStates._19 (its setter is not in Petari) read as off */
 static void bee_mode_gravity(Player *m, V3 up0)
 {
     V3 field = m->up, g = vmul(m->up, -1.0f), g0 = vmul(up0, -1.0f);
     int alpha = m->bee_wall, stuck = 0;
     if (m->s9F2) m->s9F2--;
     if (!m->s9F2) {
-        if (!m->bee_wall && m_ceil_fur()) { /* checkBeeCeilStick: isCeiling, _4C8 Fur (returns false) */
+        if (!m->bee_wall && (m_ds15 || m_ceil_fur())) { /* checkBeeCeilStick: mDrawStates._15, else isCeiling, _4C8 Fur (returns false) */
             V3 hp, n;
             int ci;
             if (map_line(m->pos, vmul(up0, 200.0f), &hp, &n, &ci) && bee_entry_wall_walk(m, hp, n)) g0 = vmul(n, -1.0f);
@@ -25073,8 +25074,8 @@ static int m_head_push_area(const Player *m)
  * up, each face looking down (normal . gravity over 0.707) gets sendMsgUpperPunch. In a rush's flight (_3E: the
  * port's land_type, the ScenarioStarter's) the ball is at his cap + 2 x last frame's move, every face counts, and a push
  * over 45 degrees blows him (a fifth of it; _2B, _402 0, _428 60, _3E off), one against his up lands him (空中一回転).
- * ponytail: no Fur ceiling flag (mDrawStates._15, read by MarioAnimator), MarioStatus_Wait / Bury not told apart for
- * the Bee */
+ * A face of the Fur wall code met sets mDrawStates._15 (checkBeeCeilStick reads it next frame). As Bee in MarioWait
+ * (m->sleep) or MarioBury the ball stays over his feet */
 static void m_check_head_point(Player *m)
 {
     float r = 40.0f;
@@ -25082,7 +25083,8 @@ static void m_check_head_point(Player *m)
     int damaging = dmg.st == DMS_DAMAGE, punch[32], np = 0;
     if (damaging) { c = mario_joint_drawn(13); if (!dmg.d18) r = 50.0f; }
     if (m->land_type) c = vadd(mario_joint_drawn(13), vmul(m->prev_vel, 2.0f)); /* _2AC + _16C x 2 */
-    if (player_mode == PM_BEE && !m->s23 && !m->squat && !m->side_step && !m->bee_wall) c = mario_joint_drawn(13);
+    if (player_mode == PM_BEE && !m->s23 && !m->squat && !m->sleep && !m->side_step && suke.on != 2 && !m->bee_wall)
+        c = mario_joint_drawn(13); /* (not MarioStatus_Wait, SideStep nor Bury) */
     Hit h[32];
     ghost_through = player_mode == PM_TERESA && m->t418; /* isThroughWall */
     int n = kcl_query(c, r, h, 32);
@@ -25098,6 +25100,7 @@ static void m_check_head_point(Player *m)
         if (k < h[i].dist) {
             react = vadd(vsub(react, vmul(h[i].n, k)), vmul(h[i].n, h[i].dist));
             if (m_head_push_area(m)) m->vel = vadd(m->vel, vmul(h[i].n, h[i].dist));
+            if (KCL_WALL(h[i].attr) == WALL_FUR) m_ds15 = 1; /* getWallCodeString Fur: mDrawStates._15 */
             if (damaging) dm_stop_head(m, h[i].n);
             if (np < 32) punch[np++] = i;
         }
@@ -25605,6 +25608,7 @@ static void update_mario_(void)
         if (mario_anim) anim_update(mario_anim);
         return;
     }
+    m_ds15 = 0; /* updateAndClearStrideParameter: mDrawStates_WORD = 0 */
     if (!hg.on && !swimming) m_check_head_point(m); /* checkHeadPoint (not MarioStatus_Stick / Hang) */
     if (!m->grounded && !m->jumping && !m->walling && m->vup != 0) { /* thrown by an object: a free jump */
         m->jumping = 1; m->digital = 1; m->keep_jump = 1; m->jump_from = m->pos; m->hip = 0;
