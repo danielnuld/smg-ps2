@@ -1289,6 +1289,7 @@ static int pole_try(Player *m), pole_hold(Player *m);
 static void pole_hit(void), pole_demo_appear(int row); static float pole_reach(void); static V3 pole_body(void);
 static int pole_ride = -1; /* the Pole Mario holds (poles), -1 none */
 static void ride_rush_cancel(void); /* ACTMES_RUSH_CANCEL to Pole / Plant / Creeper (after the Creeper) */
+static int ride_item_touch(V3 p, float r); /* a ride's sensor tryGetItem on an item's sensor (after collect) */
 static const Model *m_ota, *m_otafoot, *m_coco, *m_fireball2, *m_firebubble, *m_otamagma, *m_otalfoot, *m_otabloom;
 /* OtaKingMagma's clip (startBckThisAndBloomModel); one-shots go back to Wait (Down: EndWait) at their end */
 void ota_lfoot_mtx(int k, float out[16]);
@@ -29624,7 +29625,7 @@ static void update_okeys(void)
             else o->demo++;
         }
         V3 c = vadd(o->pos, vmul(o->up, 105.0f));
-        if (o->nrv != OK_DEMOSTART && !(o->nrv == OK_APPEAR && o->step <= 60) && mario_touch(c, 105.0f)) { /* isMsgItemGet */
+        if (o->nrv != OK_DEMOSTART && !(o->nrv == OK_APPEAR && o->step <= 60) && (mario_touch(c, 105.0f) || ride_item_touch(c, 105.0f))) { /* isMsgItemGet (a ride's tryGetItem too) */
             okey_se(i, SE_OJ_KEY_SWITCH_GET);
             pad_rumble(RUMBLE_MIDDLE);
             const Row *r = &sc->objs[o->owner];
@@ -29790,7 +29791,7 @@ static void update_bitems(void)
             b->restart = 0;
         }
         V3 sc_ = vadd(b->pos, vmul(vnorm(v3(b->base[4], b->base[5], b->base[6])), 50.0f));
-        if (mario_touch(sc_, 50.0f)) { /* ACTMES_ITEM_GET -> exeCatch */
+        if (mario_touch(sc_, 50.0f) || ride_item_touch(sc_, 50.0f)) { /* ACTMES_ITEM_GET -> exeCatch (a ride's tryGetItem too) */
             pad_rumble(RUMBLE_WEAK);
             if (b->life) { change_item_status(10); fx_named("BenefitItemObj", "GetLifeUp", b->base, NULL, NULL); }
             else { /* BenefitItemObj::exeCatch: requestOneUp, incPlayerLeft, explainOneUpIfAtFirst */
@@ -40801,7 +40802,7 @@ static void update_shellfish(Inst *in, int st)
     if ((g->i & 0x100) && !(g->i & 0x200)) { /* the item taken (its coin's gone; the chip at a touch) */
         int taken = 0;
         if (in->gap == GAP_SHELLCOIN) taken = coins[g->i & 0xFF].alive == PICK_GONE;
-        else if (vlen(vsub(msens.c, g->v)) < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80 */
+        else if (vlen(vsub(msens.c, g->v)) < 80.0f + HIT_BODY_R || ride_item_touch(g->v, 80.0f)) { /* ChipBase's sensor 80 (a ride's tryGetItem too) */
             float m[16];
             basis_matrix(m, g->v, up, vnorm(v3(in->m[8], in->m[9], in->m[10])), 0);
             fx_emit(FX_YELLOWCHIP_GET, m); pad_rumble(RUMBLE_MIDDLE); /* ChipBase::exeGot */
@@ -46140,7 +46141,7 @@ static void update_tbox_items(void) /* a chip's or an air bubble's box, opened: 
             if (d < 130.0f + HIT_BODY_R || (mario->spin_timer > 0 && d < 250.0f)) { bubble_break(at); row_hold[in->row] = 1; printf("treasure box row %d: its bubble taken%c", in->row, 10); }
             continue;
         }
-        if (d < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80: requestGet, exeGot */
+        if (d < 80.0f + HIT_BODY_R || ride_item_touch(at, 80.0f)) { /* ChipBase's sensor 80: requestGet, exeGot (a ride's tryGetItem too) */
             float m[16];
             int yel = item == 2;
             basis_matrix(m, at, vnorm(v3(in->m[4], in->m[5], in->m[6])), vnorm(v3(in->m[8], in->m[9], in->m[10])), 0);
@@ -49535,7 +49536,7 @@ static void mi_update_one(int i)
         mario_push_out(sc_, k->sens_r); /* attackSensor: sendMsgPush */
         return;
     }
-    if (vlen(vsub(mc, sc_)) > k->sens_r + HIT_BODY_R) return;
+    if (vlen(vsub(mc, sc_)) > k->sens_r + HIT_BODY_R && !ride_item_touch(sc_, k->sens_r)) return; /* (a ride's tryGetItem too) */
     if (morph_t || morph_reset || life <= 0) return; /* MarioActor: _3D8, mMorphResetTimer, mHealth */
     if (mi_take(i)) { /* ATYPE_MORPH_ITEM: the one before revives */
         if (morph_item >= 0 && morph_item != i) mi_revive(morph_item);
@@ -49659,7 +49660,7 @@ static void update_items(void)
         if (in->item == ITEM_ONEUP || in->item == ITEM_LIFEUP || in->item == ITEM_INVINCIBLE) { benefit_update(in); if (row_turn[in->row] == 4 || (in->invisible && row_turn[in->row] == 1)) continue; }
         float r;
         V3 p = item_sensor(in, &r);
-        if (vlen(vsub(c, p)) > r + HIT_BODY_R) continue;
+        if (vlen(vsub(c, p)) > r + HIT_BODY_R && (in->item == ITEM_STAR || !ride_item_touch(p, r))) continue; /* (a ride's tryGetItem) */
         if (in->item == ITEM_STAR) {
             printf("power star %d got\n", ++stars);
             { /* GameDataHolder::setPowerStar: its id (PowerStar arg0, else the scenario's). ponytail: set at the touch,
@@ -53990,16 +53991,33 @@ static float ride_reach(V3 *c)
     if (flf.inst >= 0 && flf.inst < ninsts) { const Inst *in = &insts[flf.inst]; *c = v3(in->m[12], in->m[13], in->m[14]); return 300.0f + 55.0f; } /* Fluff.cpp:298 */
     return 0.0f;
 }
+/* the sensor of the ride Mario is on whose attackSensor does tryGetItem (the largest; its radius + a coin's 55), 0
+ * none: in a BigBubble its ride sensor, on a Tamakoro its Body, a SurfRay / SwingRope / Pole their ride sensors, a
+ * Plant / Trapeze / Fluff (ride_reach) */
+static float ride_sensor(V3 *c)
+{
+    float reach = 0.0f;
+    if (bgb_reach() > reach) { reach = bgb_reach(); *c = bgbs[bgb_ride].pos; }
+    if (tmk_reach() > reach) { reach = tmk_reach(); *c = tmk_body(); }
+    if (sr_reach() > reach) { reach = sr_reach(); *c = sr_body(); }
+    if (swr_reach() > reach) { reach = swr_reach(); *c = swr_body(); }
+    if (pole_reach() > reach) { reach = pole_reach(); *c = pole_body(); }
+    { V3 rc; float rr = ride_reach(&rc); if (rr > reach) { reach = rr; *c = rc; } }
+    return reach;
+}
+/* MR::tryGetItem from that sensor to an item's (p, r) other than a coin or a star piece: ACTMES_ITEM_GET, which
+ * ChipBase, BenefitItemObj, KeySwitch, QuestionCoin and MorphItemObjNeo take as Mario's body touch */
+static int ride_item_touch(V3 p, float r)
+{
+    V3 c;
+    float reach = ride_sensor(&c);
+    return reach > 0.0f && vlen(vsub(p, c)) < reach - 55.0f + r;
+}
 /* r: the item's sensor radius (Coin.cpp:45 55, StarPiece.cpp:109 30) */
 static void collect(Pickup *p, int n, float reach, float r, int *counter, int fx, u32 se)
 {
     V3 c = vadd(mario->pos, vmul(mario->up, BODY_RADIUS));
-    if (bgb_reach() > reach) { reach = bgb_reach(); c = bgbs[bgb_ride].pos; } /* in a BigBubble: its ride sensor gets them */
-    if (tmk_reach() > reach) { reach = tmk_reach(); c = tmk_body(); } /* on a Tamakoro: its Body sensor's tryGetItem */
-    if (sr_reach() > reach) { reach = sr_reach(); c = sr_body(); } /* on a SurfRay: its ride sensor's tryGetItem */
-    if (swr_reach() > reach) { reach = swr_reach(); c = swr_body(); } /* on a SwingRope: its ride sensor's tryGetItem */
-    if (pole_reach() > reach) { reach = pole_reach(); c = pole_body(); } /* on a Pole: its ride sensor's tryGetItem */
-    { V3 rc; float rr = ride_reach(&rc); if (rr > reach) { reach = rr; c = rc; } } /* on a Plant / Trapeze / Fluff */
+    { V3 rc; float rr = ride_sensor(&rc); if (rr > reach) { reach = rr; c = rc; } }
     for (int i = 0; i < n; i++)
         if (pickup_on(&p[i], 1) && (vlen(vsub(p[i].pos, c)) < reach || plane_get(p[i].pos, r))) {
             p[i].alive = PICK_GONE;
