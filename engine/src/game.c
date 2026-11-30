@@ -1334,7 +1334,11 @@ static int ground_inst = -1;     /* instance under the last collide_n's ground n
 static int ground_attr;          /* its face's codes (slice.py kcl_codes): Floor_code in bits 0-5, Sound_code 11-14 */
 static int ground_prism;         /* its prism (mGroundPolygon) */
 static int collide_ceil, collide_ceil_inst; /* collide_n pushed down off a face (isCeiling: _3A4), its instance */
-static int collide_ceil_attr = -1; /* _4C8's codes: the first ceiling a jump moved into (kept until the next) */
+static int collide_ceil_attr = -1; /* _4C8's codes (-1 invalid): cleared as the binder runs (updateBinderInfo), the first
+                                    * ceiling a jump moves into, else the first face a calcDistToCeil meets after it */
+static int ceil4c8_inst = -1;      /* _4C8's part (its mSensor) */
+static V3 ceil4c8_n;               /* _4C8's normal */
+static int m_ds15;                 /* mDrawStates._15: checkHeadPoint pushed his head off a Fur face (cleared each frame) */
 #define KCL_SOUND(a) ((a) >> 11 & 0xF)
 #define KCL_WALL(a) ((a) >> 6 & 0xF) /* CollisionWallCode: 0 Normal .. 7 Fur, 8 NoAction (tools/slice.py kcl attributes) */
 enum { WALL_NORMAL = 0, WALL_FUR = 7 };
@@ -2566,23 +2570,39 @@ static V3 tri_pt_out(const Tri *t, V3 l)
     if (!tri_part(t, m, &k)) return l;
     return vadd(v3(m[12], m[13], m[14]), tri_mv(m, a, 1.0f));
 }
-/* each instance's matrix at Mario's last update (getPrevBaseMtx) */
+/* each part's matrix at Mario's last update (getPrevBaseMtx): an instance's own, on a Move joint its joint's (tri_part's),
+ * a CoconutTreeLeaf's leaves theirs (lf_pm_save: lfs pmat) */
 static float (*kcl_pm)[16];
 static int kcl_pm_n, kcl_pm_cap;
+static void lf_pm_save(void);
+static int lf_prev(const Inst *in, int sub, float pm[16]);
 static void kcl_pm_save(void)
 {
     if (kcl_pm_cap < ninsts) { kcl_pm_cap = ninsts + 64; kcl_pm = realloc(kcl_pm, kcl_pm_cap * sizeof *kcl_pm); }
-    for (int i = 0; i < ninsts; i++) if (insts[i].kcl) memcpy(kcl_pm[i], insts[i].m, 64);
+    for (int i = 0; i < ninsts; i++)
+        if (insts[i].kcl) {
+            float k;
+            Tri t = {i, 0, 1, insts[i].kcl};
+            if (insts[i].leaves || insts[i].kmove < 0 || !tri_part(&t, kcl_pm[i], &k)) memcpy(kcl_pm[i], insts[i].m, 64);
+        }
     kcl_pm_n = ninsts;
+    lf_pm_save();
 }
-/* !isSameMtx(getBaseMtx, getPrevBaseMtx): its part moved since Mario's last update. ponytail: the instance's own matrix;
- * a part on leaves or a Move joint counts as moving */
+/* a part's getBaseMtx (tri_part) and getPrevBaseMtx (kcl_pm), 0 when it has none (an ice step, an AreaPolygon: still) */
+static int tri_mtx2(const Tri *t, float m[16], float pm[16])
+{
+    float k;
+    if (!t->prism || t->inst < 0 || t->inst >= ninsts || t->inst >= kcl_pm_n || !tri_part(t, m, &k)) return 0;
+    const Inst *in = &insts[t->inst];
+    if (in->leaves) return lf_prev(in, t->sub, pm);
+    memcpy(pm, kcl_pm[t->inst], 64);
+    return 1;
+}
+/* !isSameMtx(getBaseMtx, getPrevBaseMtx): its part moved since Mario's last update */
 static int tri_moved(const Tri *t)
 {
-    if (!t->prism || t->inst < 0 || t->inst >= ninsts) return 0;
-    const Inst *in = &insts[t->inst];
-    if (in->leaves || in->kmove >= 0) return 1;
-    return t->inst < kcl_pm_n && memcmp(in->m, kcl_pm[t->inst], 64) != 0;
+    float m[16], pm[16];
+    return tri_mtx2(t, m, pm) && memcmp(m, pm, 64) != 0;
 }
 /* MR::getFirstPolyOnLineToMap: the first face the segment from + d enters (checkArrow), its place and Triangle */
 static int map_poly(V3 from, V3 d, V3 *hp, Tri *t)
@@ -2765,6 +2785,13 @@ static V3 m_978, m_270; /* its _978: last frame's mVelocity (the move asked of t
 /* Mario mDrawStates._F (checkAllWall: strikes of spread slopes, or a walkable face ahead) and its normal _380 */
 static int m_dF;
 static V3 m_380 = {0, 1, 0};
+/* mDrawStates._17 (checkAllWall: on the ground a strike of 60 to 80 degrees steeper than his ground) and Mario::_2C4
+ * (not MarioActor's: the slope down along that face, kept until clearSlope), the wall-slope push of slopeMove */
+static int m_ds17;
+static V3 m_s2C4;
+/* mDrawStates._A: pulled towards a danger floor's edge (Mario::update's pull after isCurrentShadowFloorDangerAction),
+ * set after the bind, read by the next main move (no drop wait, no turn, no side step) */
+static int m_dsA;
 static unsigned game_frame, m_984_frame;
 static int m_rush_end; /* the frame a ScenarioStarter's rush ended: endRush set _2C4 (m_upd_2C4 leaves it once) */
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
@@ -3598,7 +3625,7 @@ void game_init(const Scene *s, const unsigned char *blob)
             CamArea *w = mem_alloc(MEM_SCENE, na * sizeof(CamArea));
             for (int i = 0; i < na; i++) {
                 memcpy(&w[i], a + 16 + 40 * i, 40);
-                w[i].sw_a = w[i].sw_b = -1; w[i].off = 0;
+                w[i].sw_a = w[i].sw_b = -1; w[i].off = 0; w[i].arg1 = 0;
             }
             ca = w;
         }
@@ -17143,8 +17170,10 @@ static void m_check_wall_push(Player *m);
  * The gravity is -up; mJumpVec is hvel + up x vup. m->vel is the frame's move (mVelocity).
  * The map: MarioActor's Binder, checkGround, checkAllWall, calcFrontFloor, calcShadowPos (see update_mario_).
  * ponytail: skating, as Rabbit / Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
- * the height over the ground in the air is a probe; no _34 (decideInertiaOnIce / decideOnIceAnimation: its setter is not in the decomp); the quad walk blend
- * (基本: WalkSoft / Walk / Run / Wait at sWeightTable) and その場足踏み (Run / Wait) play their heaviest clip */
+ * the height over the ground in the air is a probe. The quad walk blend (基本: WalkSoft / Walk / Run / Wait at
+ * sWeightTable, its tracks blended by anim.c's calcBlend). mMovementStates._34 (decideInertiaOnIce /
+ * decideOnIceAnimation) is never set in Petari (no write but the word's clears in Mario's constructor and
+ * MarioActorRush): its branches are left out as dead */
 static V3 m_cx, m_cy;          /* the camera's axes on the plane under Mario (calcMoveDir) */
 static V3 m_camx, m_camy, m_camz; /* MarioActor mCamDirX / Y / Z (getCamDirX / Y / Z: Z looks forward) */
 static float ang_abs(V3 a, V3 b);
@@ -17518,6 +17547,7 @@ static int m_check_squat(Player *m, int a1) /* MarioModule::checkSquat: Z (R1) *
  * ForbidTriangleJumpCube (the wall jump not turned to the way he came), _1C._7 in a ForbidJumpCube (no jump out of
  * the water with the shell) */
 static int m_heavy, m_no_tri_jump, m_forbid_jump, m_plane_col;
+static int m_ds2; /* mDrawStates._2: in a CubeCamera area of Obj_arg1 1 (isInhibitWall); arg1 2 is _3, m_no_tri_jump */
 static void m_stick_margin(float *px, float *py)
 {
     float x = *px, y = *py;
@@ -17567,7 +17597,8 @@ static void m_retain(Player *m);
 
 static int m_enable_turn(const Player *m) /* isEnableTurn */
 {
-    return m->grounded && !m->turn_brake && !m->s23 && !m->squat && !m->magic && !m->hip && !m->spin_timer && !m2.on && !m2.circ;
+    return m->grounded && !m->turn_brake && !m->s23 && !m_dsA && !m->squat && !m->magic && !m->hip && !m->spin_timer && !m2.on &&
+           !m2.circ;
 }
 
 static void m_stop_walk(Player *m) /* stopWalk (cancelSquatMode, the brake clips stopped) */
@@ -17942,12 +17973,12 @@ static void mario_base(float m[16]) /* MarioActor's base matrix: createDirection
     basis_matrix(m, mario->pos, mario->up, mario->face, m_yangle + m_corr_draw);
 }
 /* Mario::createCorrectionMtx: the root joint turned _74C about his up, _74C eased to 0 over _750 frames (the front
- * then set to the drawn one) or to pi over _754. ponytail: isNonFixHeadVec by swim / wall / foo; MarioStick,
- * _3E, _EA4 / _EA5 not kept */
+ * then set to the drawn one) or to pi over _754; none under isNonFixHeadVec (swim / wall / side step / foo).
+ * ponytail: MarioStick, _3E, _EA4 / _EA5 not kept */
 static void m_correction(Player *m)
 {
     m_corr_draw = 0;
-    if (swimming || m->walling || fo.on) return;
+    if (swimming || m->walling || m->side_step || fo.on) return;
     if (fabsf(m->corr) < 1e-6f && !m->corr_flip) { m->stand_turn = 0; m->corr = 0; return; }
     if (!m->stand_turn && !m->corr_flip) { m_front(m, rot_axis(m->face, m->up, m->corr)); m->corr = 0; }
     m_corr_draw = m->corr;
@@ -18513,14 +18544,14 @@ static int bee_entry_wall_walk(Player *m, V3 pos, V3 n)
  * (1000; in a BeeWallShortDistArea mBeeWallWalkCancelRadiusShort, 300) above it (mVerticalSpeed), a Normal wall met in a
  * jump or (not jumping) at once, 5 frames count it down; at 0 he jumps off (_408 mBeeGravityPowerTime, his air time
  * inhibit - 5, 100 pushed along _45C's normal, the field gravity's part of the jump cut) and 60 frames pass before it
- * sticks again. ponytail: mDrawStates._15 / _19 (their setters are not in Petari) read as off */
+ * sticks again. mDrawStates._15 is checkHeadPoint's Fur hit. ponytail: mDrawStates._19 (its setter is not in Petari) read as off */
 static void bee_mode_gravity(Player *m, V3 up0)
 {
     V3 field = m->up, g = vmul(m->up, -1.0f), g0 = vmul(up0, -1.0f);
     int alpha = m->bee_wall, stuck = 0;
     if (m->s9F2) m->s9F2--;
     if (!m->s9F2) {
-        if (!m->bee_wall && m_ceil_fur()) { /* checkBeeCeilStick: isCeiling, _4C8 Fur (returns false) */
+        if (!m->bee_wall && (m_ds15 || m_ceil_fur())) { /* checkBeeCeilStick: mDrawStates._15, else isCeiling, _4C8 Fur (returns false) */
             V3 hp, n;
             int ci;
             if (map_line(m->pos, vmul(up0, 200.0f), &hp, &n, &ci) && bee_entry_wall_walk(m, hp, n)) g0 = vmul(n, -1.0f);
@@ -19402,6 +19433,7 @@ static void m_main_move(Player *m)
         if (m->drop_grace && !m->s23 && near0(m->s8F8)) m->drop_grace--;
         else { m_try_drop(m); return; }
     } else if (m_sz < MC.mWallBackHangStickPower) m->drop_grace = 0;
+    else if (m_dsA) m->drop_grace = 0; /* mDrawStates._A */
     else if (m->drop_grace < MC.mDropWaitTime) m->drop_grace = MC.mDropWaitTime;
     /* MarioAnimator::setWalkMode */
     if (m->turn_neutral && !m->squat && m->s8F0 == 0.0f && m_stick_front_back(m) == 2) {
@@ -19568,8 +19600,9 @@ static void m_main_move(Player *m)
  * at 10 (or at once from mSlipAngle) Mario slides (_23): along the slope at mSlopeAccel x angle a frame, curving
  * downhill (mSlopeCurveAssist), face down (坂すべり下向きあおむけ) or up (上向きうつぶせ) it, the stick steering
  * sideways (moveSlopeSlide); off the slip polygon it brakes 0.4 / 0.8 a frame, then the slide's speed fades
- * (mSlopeFinishInertia, mSlopeCancelInertia with the stick) into the end clips. ponytail: no wall-slope push
- * (mDrawStates._17 / _2C4: our collision has no strike list), skating stands for スケーティング, no 共通スリップ坂制動
+ * (mSlopeFinishInertia, mSlopeCancelInertia with the stick) into the end clips. On a slope of 30 or more by a face of 60
+ * to 80 degrees (mDrawStates._17) he slides off it: _8F8 -2 x Mario::_2C4, _3C4 30 (while over 15, -0.5 x _2C4 more a
+ * frame). ponytail: skating stands for スケーティング, no 共通スリップ坂制動
  * effect or 坂滑り sound, MarioStatus kinds are none or magic */
 static int slip_code(int c) /* isSlipFloorCode */
 {
@@ -19615,6 +19648,7 @@ static void m_clear_slope(Player *m) /* clearSlope */
 {
     m->s8F0 = 0; m->s23 = 0; m->s8F8 = v3(0, 0, 0); m->s280 = 0; m->s910 = v3(0, 0, 0); m->s284 = v3(0, 0, 0);
     m->s3C2 = 0; m->s3C4 = 0; m->s904 = v3(0, 0, 0);
+    m_s2C4 = v3(0, 0, 0);
 }
 static void m_cam_axes(V3 *y, V3 *z)
 {
@@ -19660,6 +19694,10 @@ static void m_slope_move(Player *m) /* slopeMove */
     else { c17C = vnorm(vcross(n, c170)); m->s904 = c17C; }
     if (vdot(vnorm(c17C), vnorm(g)) > 0.9999f || vdot(vnorm(c17C), vnorm(g)) < -0.9999f) { m->s23 = 0; m->s904 = v3(0, 0, 0); c17C = v3(0, 0, 0); }
     float slope = angle_d(m, n);
+    if (m_ds17 && slope >= 30.0f && !m->s23) { /* the wall-slope push: down the slope off the steep face */
+        m->s8F8 = vmul(m_s2C4, -2.0f); m->s23 = 1; m->s3C4 = 30; m->s8F0 = 10.0f;
+    }
+    if (m->s3C4 > 15) m->s8F8 = vadd(m->s8F8, vmul(m_s2C4, -0.5f));
     if (!m->slip_poly) {
         blend_rate = 1.0f;
         if (m->s23) {
@@ -20787,6 +20825,7 @@ static float m_dist_to_ceil(Player *m)
             continue;
         }
         m_730 = ci; m_ceil_attr = map_line_attr; m_ceil_n = n;
+        if (collide_ceil_attr < 0) { collide_ceil_attr = map_line_attr; ceil4c8_inst = ci; ceil4c8_n = n; } /* !_4C8->isValid(): *_4C8 = triangle */
         return vlen(vsub(hp, m->pos));
     }
 }
@@ -21187,8 +21226,8 @@ static int m_wall_is_cancel(Player *m) /* MarioWall::isCancel */
     if (m->wall_cancel && mw.w8 && vdot(m->wall_cancel_n, m_wall_norm(m)) < MC.mWallStickCancelAngle) m->wall_cancel = 0;
     return m->wall_cancel;
 }
-/* isInhibitWall. ponytail: mDrawStates._2 (a CubeCamera of arg1 1) is not kept */
-static int m_inhibit_wall(void) { return m_check_wall_code(WALLC_NOTWALLJUMP, 1) || m_check_wall_code(WALLC_NOACTION, 1); }
+/* isInhibitWall: mDrawStates._2, NotWallJump, NoAction */
+static int m_inhibit_wall(void) { return m_ds2 || m_check_wall_code(WALLC_NOTWALLJUMP, 1) || m_check_wall_code(WALLC_NOACTION, 1); }
 /* updateWallFloorCode / checkWallFloorCode: the walls' floor codes (_964: front, back, side), each kept from its last
  * valid face */
 static int mw_floor[3];
@@ -21248,13 +21287,23 @@ static int m_check_wall_jump_code(Player *m)
     if (m_wall_floor_code(34)) type = 2;
     return m_wall_back_jump(m, type);
 }
-static int m_fixwall_top(Player *m) /* fixWallingTop: _75C, the wall's up. ponytail: no forceSetHeadVecKeepSide (his head is his up) */
+/* fixWallingTop: _75C, the gravity's up along the wall, is his head (forceSetHeadVecKeepSide: mHeadVec, the side kept
+ * (taken from front x head again when the new head is along it), the front side x head, _750 0); while walling or side
+ * stepping it is not turned back to the gravity (isNonFixHeadVec). ponytail: _1FC (the drawn up) not kept: drawn by
+ * his up */
+static int m_fixwall_top(Player *m)
 {
     V3 n = m_wall_norm(m), side = vcross(n, vmul(m->up, -1.0f));
     if (vlen(side) < 0.001f) return 0;
     mwl.v75C = vcross(n, vnorm(side));
     if (vlen(mwl.v75C) < 0.001f) return 0;
     mwl.v75C = vnorm(mwl.v75C);
+    V3 sv = vcross(vlen(m_headv) > 0.5f ? m_headv : m->up, m->face); /* mSideVec */
+    m_headv = mwl.v75C;
+    if (vlen(sv) < 1e-4f || fabsf(vdot(vnorm(sv), m_headv)) > 0.99f) sv = vcross(m_headv, m->face); /* fixSideVecFromFrontUp */
+    V3 f = vcross(sv, m_headv); /* fixFrontVecFromUpSide */
+    if (vlen(f) > 1e-4f) m_front(m, f);
+    m->stand_turn = 0; /* _750 */
     return 1;
 }
 static int m_fix_walling(Player *m, int immediate) /* fixWallingPosition: fixWallingDist, then fixWallingDir */
@@ -21347,8 +21396,8 @@ static void m_check_wall_stick(Player *m)
     m_reset_tornado(m);
 }
 /* MarioWall::startJump: off the wall's normal (turned off the way he came in within 15 frames: mWallTriJumpMargin)
- * x mWallJumpPowerXZ, up x mWallJumpPowerY; not turned in a ForbidTriangleJumpCube (mDrawStates._3).
- * ponytail: a CubeCamera with arg1 2 sets _3 too (arg1 1: _2), not kept */
+ * x mWallJumpPowerXZ, up x mWallJumpPowerY; not turned in a ForbidTriangleJumpCube or a CubeCamera area of Obj_arg1 2
+ * (mDrawStates._3) */
 static int m_wall_start_jump(Player *m)
 {
     if (m_inhibit_wall()) return 0;
@@ -21494,6 +21543,7 @@ static void m_check_wall_push(Player *m) /* checkWallPush */
     if (m->tsi && (mw.w8 || mw.w32) && m_check_wall_jump_code(m)) return;
     float ang = ang_abs_h(m->face, vmul(m_wall_norm(m), -1.0f), m->up);
     int side = m->tsi && mw.w8 && ang < MC.mWallPushAngleRange * 3.14159265f / 180.0f;
+    if (m_dsA) side = 0;        /* mDrawStates._A */
     if (m->slip_poly) side = 0; /* mDrawStates._C */
     if (angle_d(m, m_wall_norm(m)) < MC.mForceWallAngle) {
         side = 0;
@@ -21503,7 +21553,7 @@ static void m_check_wall_push(Player *m) /* checkWallPush */
 }
 static int side_step_update(Player *m) /* MarioSideStep::update: 0 ends it */
 {
-    if (!mw.w8 || kari_cling || talk_active() || m_carry_jet() || !slip_code(m->floor)) return 0;
+    if (!mw.w8 || kari_cling || m_dsA || talk_active() || m_carry_jet() || !slip_code(m->floor)) return 0; /* (_A: mDrawStates) */
     V3 n = m_wall_norm(m);
     if (m_sz < 0.1f) m_anim("壁ウエイト");
     else {
@@ -21760,7 +21810,7 @@ static void m_check_all_wall(Player *m)
     /* mDrawStates._F / _380 (MarioCollision.cpp:654-703): the strikes' angles from his up (with his ground's, on the
      * ground) spread over more than 5 and under 60, the steepest under 80: _380 the steepest strike's normal (or the
      * flattest's, the ground the steepest). updateGravityVec blends the binder offset to it next frame */
-    m_dF = 0;
+    m_dF = 0; m_ds17 = 0;
     if (n >= 1) {
         float mn = 180.0f, mx = 0.0f, ga = -1.0f;
         int imn = 0, imx = 0;
@@ -21775,6 +21825,11 @@ static void m_check_all_wall(Player *m)
             m_dF = 1;
             if (mx > ga) m_380 = h[imx].n;
             else if (mn < ga) m_380 = h[imn].n;
+        }
+        if (m->grounded && mx > 60.0f && mx != ga && mx < 80.0f && !v_near0(vsub(c, h[imx].pos), 0.001f)) {
+            V3 sd = vcross(h[imx].n, vmul(m->up, -1.0f)); /* the face's normal x the gravity */
+            m_ds17 = 1;
+            if (!near0(sd)) m_s2C4 = vnorm(vcross(m->ground_n, vnorm(sd))); /* _368 x side */
         }
     }
     mw.w8 = mw.w19 = mw.w1A = mw.w32 = mw.w33 = 0;
@@ -22493,8 +22548,8 @@ static void m_blend_step(void)
  * walk speed, 0.5 at least). A jumps out of it. Before that, with a floor face ahead (_4D8, no front wall faced):
  * within 20 across and nearly square to his front it is the step (its place _50C); else, under 60 degrees of his
  * front on its normal, his velocity is turned about his side by that much. No step onto a press part or one that
- * moved (unless it is his ground's). ponytail: _4C8 only as calcDistToCeil leaves it, MarioStatus_Climb
- * and MarioActor::_3E5 not kept */
+ * moved (unless it is his ground's). A clip still running is stopped unless it is a spin's own (MarioActor::_3E5).
+ * ponytail: MarioStatus_Climb not kept */
 static struct { int on; float t, walk; } stp; /* _14, _18 */
 static float m_dist_to_ceil(Player *m);
 static int sw_anim_busy(void);
@@ -22511,7 +22566,7 @@ static void m_start_step(Player *m, V3 at) /* startStep, MarioStep::start */
     float ceil_d = m_dist_to_ceil(m); /* calcDistToCeil(false) from there */
     m->pos = old;
     if (ceil_d < 200.0f) return;
-    if (press_at(m_730)) return; /* _4C8 a press object's (calcDistToCeil's face when he met no ceiling this frame) */
+    if (collide_ceil_attr >= 0 && press_at(ceil4c8_inst)) return; /* _4C8 a press object's */
     if (mw.f4D8) { /* _4D8: no press object's, no part that moved but his ground's */
         if (press_at(mw.t4D8.inst)) return;
         if (tri_moved(&mw.t4D8) && mw.t4D8.inst != mario_ground) return;
@@ -22523,7 +22578,7 @@ static void m_start_step(Player *m, V3 at) /* startStep, MarioStep::start */
     if (n < 4) n = 4;
     m_blend_mtx(n); /* setBlendMtxTimer */
     stp.t = (float)n;
-    if (sw_anim_busy()) m_clip_stop(); /* isAnimationRun(nullptr): stopAnimation(nullptr) */
+    if (sw_anim_busy() && !m_spin_clip()) m_clip_stop(); /* isAnimationRun(nullptr), not MarioActor::_3E5: stopAnimation(nullptr) */
     m->turn_slip = 0; /* _3D0 */
     m->vel = v3(0, 0, 0);
     m->turn_neutral = 0; /* mMovementStates._10 */
@@ -22684,14 +22739,13 @@ static int m_side_press_pre(Player *m)
     if (m_is_dossun(hg.wall.inst) || m_is_dossun(mw.back.inst)) return 0;
     return vlen(vtangent(vsub(m->pos, mw.p4F4), m->up)) < 100.0f;
 }
-/* MR::calcVelocityMovingPoint: how far a place on a part moved since Mario's last update (getPrevBaseMtx: kcl_pm).
- * ponytail: a part on leaves or a Move joint has no previous matrix here: still */
+/* MR::calcVelocityMovingPoint: how far a place on a part moved since Mario's last update (getPrevBaseMtx: tri_mtx2) */
 static V3 m_moving_point_vel(const Hit *h)
 {
-    if (h->inst < 0 || h->inst >= kcl_pm_n) return v3(0, 0, 0);
-    const Inst *in = &insts[h->inst];
-    if (in->leaves || in->kmove >= 0 || !memcmp(in->m, kcl_pm[h->inst], 64)) return v3(0, 0, 0); /* isSameMtx */
-    const float *m = in->m, *pm = kcl_pm[h->inst];
+    float m[16], pm[16];
+    if (h->inst < 0 || h->inst >= ninsts) return v3(0, 0, 0);
+    Tri t = {h->inst, h->sub, h->prism ? h->prism : 1, insts[h->inst].kcl};
+    if (!tri_mtx2(&t, m, pm) || !memcmp(m, pm, 64)) return v3(0, 0, 0); /* isSameMtx */
     V3 d = vsub(h->pos, v3(m[12], m[13], m[14])), prev = v3(pm[12], pm[13], pm[14]);
     for (int c = 0; c < 3; c++) { /* getBaseInvMtx, then getPrevBaseMtx */
         V3 col = v3(m[4 * c], m[4 * c + 1], m[4 * c + 2]);
@@ -22711,7 +22765,7 @@ static int m_tilt_press(int inst) /* MarioActor::selectTiltPress: _FC4's ナナ�
  * the ceiling, his ground's floor code changed on a press with 200 or more under him pushes him 10 aside; else
  * setPress 0 (a face across his head) or 1. A jump between two such faces keeps its level (cutGravityElementFromJumpVec),
  * falling into a gap under 80 he stops there. addVelocity goes to the next frame's push (m->s350: the check is after
- * the move here). ponytail: mDrawStates _1E / _A not kept */
+ * the move here); the push off a press floor sets mDrawStates._A. ponytail: its _1E marks not kept */
 static int m_side_press(Player *m)
 {
     V3 pos = hg.on ? mw.c : m->pos, g = vmul(m->up, -1.0f);
@@ -22773,6 +22827,7 @@ static int m_side_press(Player *m)
                     }
                     if ((tri_attr(&mw.shadow) & 0x3F) != m->floor && press_at(mario_ground) && m_vspeed(m) >= 200.0f) {
                         V3 hz = vtangent(vsub(mw.shadow_pos, mw.ground_pos), m->up);
+                        m_dsA = 1; /* mDrawStates._A */
                         if (vlen(hz) > 0.0f) m->s350 = vadd(m->s350, vmul(vnorm(hz), 10.0f));
                         return 0;
                     }
@@ -22871,7 +22926,8 @@ static int m_damage_polygon(Player *m, int code, V3 n)
  * than his ground's, one that acts on him (the damages, the jump floors, the sinks, Needle, RailMove, AreaMove;
  * DamageFire not as Ice Mario; none as Teresa); and Mario::update's pull (Mario.cpp:1758) after the floor check: his
  * shadow 5 or more under his ground's place and ahead of him, 5 towards it.
- * ponytail: mDrawStates._A (read by MarioAnimator, MarioMove and the shadow) is not kept */
+ * The pull sets mDrawStates._A (m_dsA). ponytail: _A's MarioAnimator (the landing clip stopped), shadow and isRefuseTalk
+ * readers not kept */
 static int m_shadow_danger(const Player *m)
 {
     if (!mw.s2) return 0;
@@ -22887,8 +22943,10 @@ static void m_shadow_danger_pull(Player *m)
 {
     if (!m_shadow_danger(m)) return;
     V3 d = vsub(mw.shadow_pos, mw.ground_pos);
-    if (vdot(d, vmul(m->up, -1.0f)) >= 5.0f && vdot(d, m->face) > 0.0f && vlen(d) > 1e-6f)
+    if (vdot(d, vmul(m->up, -1.0f)) >= 5.0f && vdot(d, m->face) > 0.0f && vlen(d) > 1e-6f) {
+        m_dsA = 1; /* mDrawStates._A */
         m->s350 = vadd(m->s350, vmul(vnorm(d), 5.0f)); /* addVelocity(setLength 5) */
+    }
 }
 static int m_dstate10; /* mDrawStates._10: in damageWallCheck (MarioFireDance::start / impact: off the wall) */
 static int m_damage_wall(Player *m) /* damageWallCheck */
@@ -25138,8 +25196,8 @@ static int m_head_push_area(const Player *m)
  * up, each face looking down (normal . gravity over 0.707) gets sendMsgUpperPunch. In a rush's flight (_3E: the
  * port's land_type, the ScenarioStarter's) the ball is at his cap + 2 x last frame's move, every face counts, and a push
  * over 45 degrees blows him (a fifth of it; _2B, _402 0, _428 60, _3E off), one against his up lands him (空中一回転).
- * ponytail: no Fur ceiling flag (mDrawStates._15, read by MarioAnimator), MarioStatus_Wait / Bury not told apart for
- * the Bee */
+ * A face of the Fur wall code met sets mDrawStates._15 (checkBeeCeilStick reads it next frame). As Bee in MarioWait
+ * (m->sleep) or MarioBury the ball stays over his feet */
 static void m_check_head_point(Player *m)
 {
     float r = 40.0f;
@@ -25147,7 +25205,8 @@ static void m_check_head_point(Player *m)
     int damaging = dmg.st == DMS_DAMAGE, punch[32], np = 0;
     if (damaging) { c = mario_joint_drawn(13); if (!dmg.d18) r = 50.0f; }
     if (m->land_type) c = vadd(mario_joint_drawn(13), vmul(m->prev_vel, 2.0f)); /* _2AC + _16C x 2 */
-    if (player_mode == PM_BEE && !m->s23 && !m->squat && !m->side_step && !m->bee_wall) c = mario_joint_drawn(13);
+    if (player_mode == PM_BEE && !m->s23 && !m->squat && !m->sleep && !m->side_step && suke.on != 2 && !m->bee_wall)
+        c = mario_joint_drawn(13); /* (not MarioStatus_Wait, SideStep nor Bury) */
     Hit h[32];
     ghost_through = player_mode == PM_TERESA && m->t418; /* isThroughWall */
     int n = kcl_query(c, r, h, 32);
@@ -25163,6 +25222,7 @@ static void m_check_head_point(Player *m)
         if (k < h[i].dist) {
             react = vadd(vsub(react, vmul(h[i].n, k)), vmul(h[i].n, h[i].dist));
             if (m_head_push_area(m)) m->vel = vadd(m->vel, vmul(h[i].n, h[i].dist));
+            if (KCL_WALL(h[i].attr) == WALL_FUR) m_ds15 = 1; /* getWallCodeString Fur: mDrawStates._15 */
             if (damaging) dm_stop_head(m, h[i].n);
             if (np < 32) punch[np++] = i;
         }
@@ -25227,7 +25287,8 @@ static void m_gravity_turn(Player *m, V3 up0, int zero)
         }
         m_334--;
     }
-    { /* Mario::updateHeadVec's turn by the gravity (the frame's end: the push above reads last frame's head) */
+    if (!m->walling && !m->side_step) { /* Mario::updateHeadVec's turn by the gravity (the frame's end: the push above reads
+                                         * last frame's head; fixHeadFrontVecByGravity: not isNonFixHeadVec's wall / side step) */
         float c = vdot(m->up, m_headv), k = m_334 / 15.0f;
         float sp = c < 0.0f ? (m_334 ? k * MC.mRotateHeadVecSpeedByGravityM + (1.0f - k) * MC.mRotateHeadVecSpeedByGravityL : MC.mRotateHeadVecSpeedByGravityL)
                  : c < 0.99f ? MC.mRotateHeadVecSpeedByGravityM : MC.mRotateHeadVecSpeedByGravityS;
@@ -25620,7 +25681,11 @@ static void update_mario_(void)
             rec.v4C = row_pos(&sc->objs[pb]); rec.v58 = vnorm(vcross(z, x)); rec.s12 = 1;
         }
         if (pb >= 0) m_do_recovery(m);
-        m_no_tri_jump = area_obj("ForbidTriangleJumpCube", m->pos) >= 0;
+        /* the CubeCamera area at him (100 up his up on the water's surface or rising in a jump): Obj_arg1 1
+         * mDrawStates._2, 2 _3 */
+        int cube1 = camera_area_arg1((swimming && sw.on_surface) || (m->jumping && m->vup > 0.0f) ? vadd(m->pos, vmul(m->up, 100.0f)) : m->pos);
+        m_ds2 = cube1 == 1;
+        m_no_tri_jump = cube1 == 2 || area_obj("ForbidTriangleJumpCube", m->pos) >= 0;
         m_heavy = area_obj("HeavySteeringCube", m->pos) >= 0;
         if (area_obj("DashChargeCylinder", m->pos) >= 0) m_item_dash = MC.mItemDashTimer; /* _434 */
         m_forbid_jump = area_obj("ForbidJumpCube", m->pos) >= 0;
@@ -25670,6 +25735,7 @@ static void update_mario_(void)
         if (mario_anim) anim_update(mario_anim);
         return;
     }
+    m_ds15 = 0; /* updateAndClearStrideParameter: mDrawStates_WORD = 0 */
     if (!hg.on && !swimming) m_check_head_point(m); /* checkHeadPoint (not MarioStatus_Stick / Hang) */
     if (!m->grounded && !m->jumping && !m->walling && m->vup != 0) { /* thrown by an object: a free jump */
         m->jumping = 1; m->digital = 1; m->keep_jump = 1; m->jump_from = m->pos; m->hip = 0;
@@ -25803,6 +25869,8 @@ static void update_mario_(void)
                                                                    * 150 a frame, thin floors would let it through */
     ghost_through = player_mode == PM_TERESA && m->t418;
     collide_ceil = 0; wall_inst = -1;
+    collide_ceil_attr = -1; ceil4c8_inst = -1; /* updateBinderInfo: _4C8->mIdx = -1 (before its binder check) */
+    m_dsA = 0; /* (updateAndClearStrideParameter, before updateBinderInfo) */
     if (pgc && hg.on) { center = vadd(center, move); b_n = 0; m->wall = 0; } /* MarioHang::start: _F44 0, offBind */
     else if (pgc) { /* Binder::bind; the faces hit: walls (the deepest), ceilings */
         center = m_bind(center, move, brad);
@@ -25827,6 +25895,7 @@ static void update_mario_(void)
                     first_ceil = 0;
                     collide_ceil_inst = b_tri[i].inst;
                     collide_ceil_attr = tri_attr(&b_tri[i]); /* *_4C8 = *triangle */
+                    ceil4c8_inst = b_tri[i].inst; ceil4c8_n = n;
                 }
                 collide_ceil = 1;
                 if (first_ceil) collide_ceil_inst = b_tri[i].inst;
@@ -25915,7 +25984,7 @@ static void update_mario_(void)
     m_dstate10 = 1;
     m_damage_wall(m);
     m_dstate10 = 0;
-    if (m_dist_to_ceil(m) < 160.0f && m_ceil_attr >= 0) m_damage_polygon(m, m_ceil_attr & 0x3F, m_ceil_n); /* _1C._F && _4C8 */
+    if (m_dist_to_ceil(m) < 160.0f && collide_ceil_attr >= 0) m_damage_polygon(m, collide_ceil_attr & 0x3F, ceil4c8_n); /* _1C._F && _4C8 */
     if (!pg) m->slip_poly = m->grounded && slip_polygon(m, ground_attr & 0x3F, m->ground_n); /* updateGroundInfo: mDrawStates._C */
     if (m->grounded && !m->jumping) m->land_timer++; /* updateTimers: _3CE */
     mario_ground = m->grounded ? ground_inst : -1; mario_ground_sub = ground_sub; mario_wall_inst = m->wall ? wall_inst : -1;
@@ -43953,8 +44022,8 @@ static void draw_eyebeams(void)
 static struct {
     int row, init, nl;
     V3 pos[LEAVES], tip[LEAVES], rest[LEAVES], up0[LEAVES], ax[LEAVES], ay[LEAVES], az[LEAVES], vel[LEAVES], wacc[LEAVES];
-    int wstep[LEAVES], wstart[LEAVES], coll[LEAVES];
-    float mat[LEAVES][16];
+    int wstep[LEAVES], wstart[LEAVES], coll[LEAVES], pinit;
+    float mat[LEAVES][16], pmat[LEAVES][16]; /* pmat: mat at Mario's last update (kcl_pm_save), pinit kept */
 } *lfs; /* (game_init: lf_alloc) */
 static void lf_alloc(void) { lfs = row_table("CoconutTreeLeaf", MAX_LEAFGROUPS, sizeof *lfs); }
 static int lf_of(int row)
@@ -43971,6 +44040,18 @@ static void lf_mat(int k, int l, float s) /* setMtxAxisXYZ, at the instance's sc
     V3 x = vmul(o->ax[l], s), y = vmul(o->ay[l], s), z = vmul(o->az[l], s);
     float m[16] = {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, o->pos[l].x, o->pos[l].y, o->pos[l].z, 1};
     memcpy(o->mat[l], m, 64);
+}
+static void lf_pm_save(void) /* (kcl_pm_save) */
+{
+    for (int i = 0; i < nlfs; i++)
+        if (lfs[i].init) { memcpy(lfs[i].pmat, lfs[i].mat, sizeof lfs[i].mat); lfs[i].pinit = 1; }
+}
+static int lf_prev(const Inst *in, int sub, float pm[16]) /* a leaf's matrix at Mario's last update */
+{
+    int k = lf_of(in->row);
+    if (k < 0 || !lfs[k].pinit || sub < 0 || sub >= lfs[k].nl) return 0;
+    memcpy(pm, lfs[k].pmat[sub], 64);
+    return 1;
 }
 static int lf_mats(const Inst *in, const float (**mats)[16], const int **coll) /* its leaves' collision matrices */
 {
@@ -53682,9 +53763,10 @@ static int vg_hidden(const Inst *in)
  * him nearest (its bit in arg3: setSurfaceAndSync); invalid with the area and while _58 holds. Its KCL is built as
  * DynamicCollisionObj::createCollision / updateTriangle / updateCollisionHeader do: one prism a triangle (its first
  * vertex, the face and three edge normals, its height), thickness 40, one octree leaf listing prisms 2 and 1.
- * ponytail: MarioAccess::addVelocityFromArea's _EA4 and the rush hosts other than a launch star and the Tamakoro
- * (_934) are not checked; no follow matrix; the prisms' attribute (their index, of no attribute table) is 0, a
- * plain face; the header's block shift is 30, not 33 less the extents' leading zeros (one leaf either way) */
+ * addVelocityFromArea: not while jetting in the water nor in a rush (_934: m_rush_host). ponytail: its _EA4 (a remote
+ * demo: the port's demos do not keep their MovementControlType) not checked; no follow matrix; the prisms' attribute
+ * (their index, of no attribute table) is 0, a plain face; the header's block shift is 30, not 33 less the extents' leading zeros (one leaf either way) */
+static const char *m_rush_host(void);
 static short *col_areas; /* the rows; bit 15: _58 */
 static int ncol_areas, col_surface; /* (hitCheck's surface: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z; -1 none) */
 typedef struct { unsigned kcl[59]; V3 c; float r; signed char surface, has, on, teresa; } ColPoly;
@@ -53860,7 +53942,7 @@ static void update_collision_areas(void)
             push = vsub(vadd(pt, vmul(vnorm(d), radius)), mw.c);
         }
         if (vdot(push, n) <= 0.0f) continue;
-        if ((swimming && sw.jet_t) || mario->launch >= 0 || tmk_riding()) continue; /* addVelocityFromArea */
+        if ((swimming && sw.jet_t) || m_rush_host()[0] != '-') continue; /* addVelocityFromArea: mJetTimer, _934 */
         mario->s350 = vadd(mario->s350, push); /* Mario::push */
 #ifdef PUT_TEST
         { static int t; if (t++ % 30 == 0) printf("collision area: row %d count %d push %d %d %d" "\n", row, count, (int)push.x, (int)push.y, (int)push.z); }
@@ -61590,9 +61672,10 @@ static unsigned mlog_status(void)
     return hg.on ? 5 : m->walling ? 1 : swimming ? 6 : m->slider ? 7 : m->side_step ? 0x15 : m->skate ? 0x1F :
            m->rabbit ? 0x17 : foo_active() ? 0x18 : m->teresa ? 0x21 : m->magic ? 0x11 : 0;
 }
+#endif
 /* MarioActor::_924 (the rush host, beginRush to endRush) as the port's binds hold him (update_mario_'s chain): its
- * class, "-" none. ponytail: JumpStand's hold (5 steps, row_turn) not told */
-static const char *mlog_rush(void)
+ * class, "-" none (_934 off). ponytail: JumpStand's hold (5 steps, row_turn) not told */
+static const char *m_rush_host(void)
 {
     const Player *m = mario;
     if (m->launch >= 0) return launches[m->launch].starter ? "ScenarioStarter" : launches[m->launch].start < 45 ? "SpinDriver" : "SuperSpinDriver";
@@ -61620,6 +61703,7 @@ static const char *mlog_rush(void)
     if (gcap.phase >= 2) return "GCaptureTarget";
     return "-";
 }
+#ifdef MLOG
 /* MarioActor::_424 (takeSensor: the pulled-out one) or getCarrySensor (_468: _428[0]): its host's class, "-" none */
 static const char *mlog_held(void)
 {
@@ -61804,7 +61888,7 @@ void game_update(void)
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
                (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
-               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mario->jump_kind, mlog_rush(), mlog_held(), mr_seed);
+               mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mario->jump_kind, m_rush_host(), mlog_held(), mr_seed);
     }
 #endif
     if (replay_g >= 90 && replay_g < 700) /* every frame: the Wii probes' fields (mWalkSpeed, states, mJumpVec) */
