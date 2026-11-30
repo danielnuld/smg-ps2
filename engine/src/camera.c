@@ -1143,6 +1143,13 @@ int camera_input(int left, int right, int reset)
     return se;
 }
 
+int camera_area_arg1(V3 p)
+{
+    for (int i = nareas - 1; i >= 0; i--)
+        if (areas[i].shape != 3 && !(i < AREA_MAX ? area_off[i] : areas[i].off) && inside(&areas[i], p)) return areas[i].arg1;
+    return 0;
+}
+
 static void update(const CamTarget *t)
 {
     shake_update();
