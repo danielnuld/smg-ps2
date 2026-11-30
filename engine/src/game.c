@@ -1326,7 +1326,10 @@ static int ground_inst = -1;     /* instance under the last collide_n's ground n
 static int ground_attr;          /* its face's codes (slice.py kcl_codes): Floor_code in bits 0-5, Sound_code 11-14 */
 static int ground_prism;         /* its prism (mGroundPolygon) */
 static int collide_ceil, collide_ceil_inst; /* collide_n pushed down off a face (isCeiling: _3A4), its instance */
-static int collide_ceil_attr = -1; /* _4C8's codes: the first ceiling a jump moved into (kept until the next) */
+static int collide_ceil_attr = -1; /* _4C8's codes (-1 invalid): cleared as the binder runs (updateBinderInfo), the first
+                                    * ceiling a jump moves into, else the first face a calcDistToCeil meets after it */
+static int ceil4c8_inst = -1;      /* _4C8's part (its mSensor) */
+static V3 ceil4c8_n;               /* _4C8's normal */
 #define KCL_SOUND(a) ((a) >> 11 & 0xF)
 #define KCL_WALL(a) ((a) >> 6 & 0xF) /* CollisionWallCode: 0 Normal .. 7 Fur, 8 NoAction (tools/slice.py kcl attributes) */
 enum { WALL_NORMAL = 0, WALL_FUR = 7 };
@@ -20776,6 +20779,7 @@ static float m_dist_to_ceil(Player *m)
             continue;
         }
         m_730 = ci; m_ceil_attr = map_line_attr; m_ceil_n = n;
+        if (collide_ceil_attr < 0) { collide_ceil_attr = map_line_attr; ceil4c8_inst = ci; ceil4c8_n = n; } /* !_4C8->isValid(): *_4C8 = triangle */
         return vlen(vsub(hp, m->pos));
     }
 }
@@ -22425,8 +22429,8 @@ static void m_blend_step(void)
  * walk speed, 0.5 at least). A jumps out of it. Before that, with a floor face ahead (_4D8, no front wall faced):
  * within 20 across and nearly square to his front it is the step (its place _50C); else, under 60 degrees of his
  * front on its normal, his velocity is turned about his side by that much. No step onto a press part or one that
- * moved (unless it is his ground's). ponytail: _4C8 only as calcDistToCeil leaves it, MarioStatus_Climb
- * and MarioActor::_3E5 not kept */
+ * moved (unless it is his ground's). A clip still running is stopped unless it is a spin's own (MarioActor::_3E5).
+ * ponytail: MarioStatus_Climb not kept */
 static struct { int on; float t, walk; } stp; /* _14, _18 */
 static float m_dist_to_ceil(Player *m);
 static int sw_anim_busy(void);
@@ -22443,7 +22447,7 @@ static void m_start_step(Player *m, V3 at) /* startStep, MarioStep::start */
     float ceil_d = m_dist_to_ceil(m); /* calcDistToCeil(false) from there */
     m->pos = old;
     if (ceil_d < 200.0f) return;
-    if (press_at(m_730)) return; /* _4C8 a press object's (calcDistToCeil's face when he met no ceiling this frame) */
+    if (collide_ceil_attr >= 0 && press_at(ceil4c8_inst)) return; /* _4C8 a press object's */
     if (mw.f4D8) { /* _4D8: no press object's, no part that moved but his ground's */
         if (press_at(mw.t4D8.inst)) return;
         if (tri_moved(&mw.t4D8) && mw.t4D8.inst != mario_ground) return;
@@ -22455,7 +22459,7 @@ static void m_start_step(Player *m, V3 at) /* startStep, MarioStep::start */
     if (n < 4) n = 4;
     m_blend_mtx(n); /* setBlendMtxTimer */
     stp.t = (float)n;
-    if (sw_anim_busy()) m_clip_stop(); /* isAnimationRun(nullptr): stopAnimation(nullptr) */
+    if (sw_anim_busy() && !m_spin_clip()) m_clip_stop(); /* isAnimationRun(nullptr), not MarioActor::_3E5: stopAnimation(nullptr) */
     m->turn_slip = 0; /* _3D0 */
     m->vel = v3(0, 0, 0);
     m->turn_neutral = 0; /* mMovementStates._10 */
@@ -25734,6 +25738,7 @@ static void update_mario_(void)
                                                                    * 150 a frame, thin floors would let it through */
     ghost_through = player_mode == PM_TERESA && m->t418;
     collide_ceil = 0; wall_inst = -1;
+    collide_ceil_attr = -1; ceil4c8_inst = -1; /* updateBinderInfo: _4C8->mIdx = -1 (before its binder check) */
     if (pgc && hg.on) { center = vadd(center, move); b_n = 0; m->wall = 0; } /* MarioHang::start: _F44 0, offBind */
     else if (pgc) { /* Binder::bind; the faces hit: walls (the deepest), ceilings */
         center = m_bind(center, move, brad);
@@ -25758,6 +25763,7 @@ static void update_mario_(void)
                     first_ceil = 0;
                     collide_ceil_inst = b_tri[i].inst;
                     collide_ceil_attr = tri_attr(&b_tri[i]); /* *_4C8 = *triangle */
+                    ceil4c8_inst = b_tri[i].inst; ceil4c8_n = n;
                 }
                 collide_ceil = 1;
                 if (first_ceil) collide_ceil_inst = b_tri[i].inst;
@@ -25846,7 +25852,7 @@ static void update_mario_(void)
     m_dstate10 = 1;
     m_damage_wall(m);
     m_dstate10 = 0;
-    if (m_dist_to_ceil(m) < 160.0f && m_ceil_attr >= 0) m_damage_polygon(m, m_ceil_attr & 0x3F, m_ceil_n); /* _1C._F && _4C8 */
+    if (m_dist_to_ceil(m) < 160.0f && collide_ceil_attr >= 0) m_damage_polygon(m, collide_ceil_attr & 0x3F, ceil4c8_n); /* _1C._F && _4C8 */
     if (!pg) m->slip_poly = m->grounded && slip_polygon(m, ground_attr & 0x3F, m->ground_n); /* updateGroundInfo: mDrawStates._C */
     if (m->grounded && !m->jumping) m->land_timer++; /* updateTimers: _3CE */
     mario_ground = m->grounded ? ground_inst : -1; mario_ground_sub = ground_sub; mario_wall_inst = m->wall ? wall_inst : -1;
