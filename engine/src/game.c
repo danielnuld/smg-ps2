@@ -1286,6 +1286,7 @@ static void sbm_place(Inst *in), sbm_joints(Inst *in);
 static int pole_try(Player *m), pole_hold(Player *m);
 static void pole_hit(void), pole_demo_appear(int row); static float pole_reach(void); static V3 pole_body(void);
 static int pole_ride = -1; /* the Pole Mario holds (poles), -1 none */
+static void ride_rush_cancel(void); /* ACTMES_RUSH_CANCEL to Pole / Plant / Creeper (after the Creeper) */
 static const Model *m_ota, *m_otafoot, *m_coco, *m_fireball2, *m_firebubble, *m_otamagma, *m_otalfoot, *m_otabloom;
 /* OtaKingMagma's clip (startBckThisAndBloomModel); one-shots go back to Wait (Down: EndWait) at their end */
 void ota_lfoot_mtx(int k, float out[16]);
@@ -26700,6 +26701,7 @@ static void miss(void)
 {
 #ifdef MISS_EVENTS
     if (mev.on) return;
+    ride_rush_cancel(); /* MarioActor::forceKill: ACTMES_RUSH_CANCEL to _924 while _934 */
     memset(&mev, 0, sizeof mev);
     mev.on = 1;
     drop_damage(); /* MarioActor::exeGameOver*: damageDropThrowMemoSensor */
@@ -27934,7 +27936,7 @@ static int vine_hold(Player *m)
  * the ground unless FreeInvalid; an enemy's attack on him while he holds it lets him go (FreeInvalid) and he takes
  * it; its ride sensor (100, 50 up its point) gets the items while he holds it (collect).
  * ponytail: its top joint not moved (the model drawn as placed; in DemoAppear its instance scaled along its up, its
- * collision left on), no isMsgRushCancel */
+ * collision left on). isMsgRushCancel: ride_rush_cancel */
 #define MAX_POLES 64
 enum { PO_FREE, PO_FREEINVALID, PO_START, PO_STARTFAST, PO_WAIT, PO_TURNL, PO_TURNR, PO_TURNEND, PO_CLIMB, PO_FALL,
        PO_HSSTART, PO_HSWAIT, PO_HSEND, PO_HSTURN, PO_DEMOAPPEAR };
@@ -28425,7 +28427,7 @@ static void draw_vines(void)
  * FreeInvalid: past 20 frames with Mario within 200. CreeperFlower at the head point, CreeperLeaf (Wait) at the root as
  * placed; the 掴まり camera. ponytail: no rail clipping (12000 from the camera); the stalk through render_strips one
  * segment a strip (Stalk.bti's V over each segment, not 1..0 along the vine; a face one colour, the mean of its two
- * vertex colours); no RushCancel (nothing sends it in the port); rails past 4750 cut (CR_PTS) */
+ * vertex colours); rails past 4750 cut (CR_PTS). RushCancel: ride_rush_cancel */
 #define MAX_CREEPERS 16
 #define CR_PTS 96
 enum { CR_FREE, CR_FREEINVALID, CR_HANGSTART, CR_HANGUP, CR_HANGDOWN };
@@ -28554,6 +28556,27 @@ static void cr_let_go(int k)
     creepers[k].rider = 0; creeper_ride = -1;
     camera_event_end(); /* endMultiActorCamera 掴まり */
     cr_set(k, CR_FREEINVALID);
+}
+/* isMsgRushCancel of the rides Mario holds: Pole (SE_PM_JUMP_M / SE_PV_JUMP_JOY unless a demo runs, mRider off, Free;
+ * its actor camera left to the caller), Plant (endMultiActorCamera 掴まり, mRider off, GrowthWaitInvalid), Creeper
+ * (endMultiActorCamera 掴まり, endBindAndPlayerJump with no speed, FreeInvalid). Sent by MarioActor::forceKill (miss);
+ * its other senders: readyDemo / readyRemoteDemo (a MarioPuppetable demo's start) not here, the port's demos keep no
+ * MovementControlType; tryRushInRush has no caller in the original */
+static void ride_rush_cancel(void)
+{
+    if (pole_ride >= 0) {
+        int k = pole_ride;
+        if (!dx.on) { se_start(SE_PM_JUMP_M, &mario->pos.x); se_start(SE_PV_JUMP_JOY, &mario->pos.x); } /* isDemoActive */
+        pole_ride = -1;
+        pole_set(k, PO_FREE);
+    }
+    if (vine_ride >= 0) {
+        int k = vine_ride;
+        vines[k].rider = 0; vine_ride = -1;
+        camera_event_end();
+        vine_set(k, VN_GROWTHWAITINVALID);
+    }
+    if (creeper_ride >= 0) { cr_let_go(creeper_ride); m_power_jump(mario, v3(0, 0, 0)); }
 }
 static int cr_try_jump(int k) /* tryJump */
 {
