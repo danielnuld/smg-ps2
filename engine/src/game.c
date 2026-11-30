@@ -18898,6 +18898,48 @@ static void m_force_free_jump(Player *m, V3 v)
     if (m->rabbit) m->rb26 = 1; /* mRabbit->forceJump (kind 12: _68 kept) */
 }
 
+/* Mario::startHipDropSlide / startJumpDropSlide (MarioTask.cpp): falling in a jump onto a sender that took no push back
+ * (receiveMsgPush: sendMsgPush to it false), the task taskOnHipDropSlide (0x100 in a hip drop, 0x200 in a jump; never
+ * both): its centre _A4C, radius _A64, the air gravity then _70C, the axis _A58 = up x (his feet from the centre; his
+ * back if that is along the gravity or zero). The hip drop's clip ヒップドロップ滑り; the jump's only more than 0.1 over
+ * the centre (along -gravity), its jump vector zeroed, over 0.707 (not Hopper) ジャンプ順滑り facing out, else
+ * ジャンプ逆滑り. ponytail: the sender's sensor kept as its place and radius only (_A68's validity, not checked) */
+static struct { int id; V3 axis, c, g; float r; } mds; /* the task's flag (1 0x100, 2 0x200, 0 none), _A58, _A4C, _70C, _A64 */
+static void m_drop_slide_start(Player *m, V3 c, float r, int hip)
+{
+    if (mds.id) return; /* isActiveTaskID(0x100 / 0x200) */
+    V3 g = vmul(m->up, -1.0f), d = vsub(m->pos, c);
+    float dot = vdot(vnorm(d), m->up);
+    if (!hip && dot <= 0.1f) return; /* sJumpDropSlideDotMin */
+    V3 x = vcross(d, g);
+    if ((fabsf(x.x) <= 0.01f && fabsf(x.y) <= 0.01f && fabsf(x.z) <= 0.01f) || v_near0(d, 0.001f)) d = vmul(m->face, -1.0f);
+    d = vnorm(d);
+    mds.id = hip ? 1 : 2;
+    mds.axis = vnorm(vcross(m->up, d));
+    mds.c = c; mds.r = r; mds.g = g;
+    if (hip) { m_anim("ヒップドロップ滑り"); return; }
+    if (player_mode != PM_HOPPER && dot > 0.707f) m_anim(vdot(m->face, d) > 0.0f ? "ジャンプ順滑り" : "ジャンプ逆滑り");
+    m_set_jv(m, v3(0, 0, 0));
+}
+/* taskOnHipDropSlide (callExtraTasks): on while the gravity is within 45 degrees of _70C, he is in the air in a jump
+ * (the hip drop for 0x100), not swimming and over the centre (along -_70C): his place round the sensor's sphere turned
+ * 0.1047 about _A58, that step set to 10 and his way out from the centre (1) added to his velocity, the jump vector
+ * without its part along the gravity */
+static int m_drop_slide_task(Player *m)
+{
+    if (mds.id == 1 && !m->hip) return 0;
+    if (ang_abs(mds.g, vmul(m->up, -1.0f)) > 0.7853982f) return 0; /* sHipDropSlideAngle */
+    if (m->grounded || !m->jumping || swimming) return 0;
+    V3 d0 = vmul(vnorm(vsub(m->pos, mds.c)), mds.r), d = vnorm(d0);
+    if (vdot(d, vmul(mds.g, -1.0f)) <= 0.0f) return 0;
+    d = vsub(vmul(rot_axis(d, mds.axis, 0.10471976f), mds.r), d0); /* sHipDropSlideRot */
+    d = vmul(vnorm(d), 10.0f); /* sHipDropSlideLen */
+    V3 gn = vnorm(mds.g), jv = vtangent(m_jv(m), m->up); /* cutGravityElementFromJumpVec, cutVecElementFromJumpVec(_70C) */
+    m_set_jv(m, vsub(jv, vmul(gn, vdot(jv, gn))));
+    m->vel = vadd(m->vel, vadd(d, vnorm(d0)));
+    return 1;
+}
+
 /* MarioActor::trampleJump(mTrampleNormal, mTrampleLong): the jump vector's part along gravity replaced by normal up
  * (x 1.2 / 1.5 on the third stomp in a row (_988 2), + extra with A held), a free jump; the stomp clips ジャンプふみ1-3
  * in turn, the hopper's ホッパーふみジャンプA / B, ふみつぶし (StepOn). _988 back to 0 on the ground (initForJump) */
@@ -18909,6 +18951,7 @@ static void m_trample_jump(Player *m, float normal)
     if (m_trample_n == 2) v = vmul(v, pad_held(PAD_CROSS) ? 1.2f : 1.5f);
     if (pad_held(PAD_CROSS)) v = vadd(v, vmul(m->up, MC.mTrampleLong)); /* checkLvlA */
     m_force_free_jump(m, v);
+    mds.id = 0; /* popTask(taskOnHipDropSlide) */
     if (player_mode != PM_HOPPER) {
         if (!m->squat) {
             if (++m_trample_n == 1) m_anim("ジャンプふみ1");
@@ -25821,6 +25864,7 @@ static void update_mario_(void)
         else { m->slip_move = vmul(m->slip_move, MC.mInertiaSlipTurn); m->vel = vadd(m->vel, m->slip_move); }
     }
     if (m_slide.n) { m->vel = vadd(m->vel, m_slide.v); m_slide.n--; } /* callExtraTasks: taskOnSlide */
+    if (mds.id && !m_drop_slide_task(m)) mds.id = 0; /* callExtraTasks: taskOnHipDropSlide (0x100 / 0x200) */
     if (m->rot_task) { /* callExtraTasks: taskOnRotation (4) */
         if (!m_anim_on("ヘリコプタージャンプ")) { m_yangle = 0.0f; m->rot_task = 0; }
         else m_yangle += m_rising(m) ? MC.mTrampleBegomaRotRise : MC.mTrampleBegomaRotFall;
@@ -26975,8 +27019,12 @@ static int m_cylinder(V3 c, float r, float w, float h)
     axial = -axial;
     return axial >= -r && r + w - radial > 0.0f && r + h - axial > 0.0f;
 }
-/* attackOrPushSensor's cylinder: width 20 + _4B0 35, height _4B4 60, 70 jumping */
-static int mario_touch(V3 c, float r) { return m_cylinder(c, r, 55.0f, mario->grounded ? 60.0f : 70.0f); }
+/* attackOrPushSensor's cylinder: width 20 + _4B0 35, height _4B4 60, 70 jumping; in a jump-drop slide (0x200) 35 x 60 */
+static int mario_touch(V3 c, float r)
+{
+    if (mds.id == 2) return m_cylinder(c, r, 35.0f, 60.0f);
+    return m_cylinder(c, r, 55.0f, mario->grounded ? 60.0f : 70.0f);
+}
 /* MarioActor::getNearestRushTarget(true) for an auto rush (ACTMES_AUTORUSH_BEGIN) on the rush sensor (c, r) his eye
  * met (addRushSensor: within r + mSensorRadiusAttack 120 of _2A0): his cylinder touching it (attackOrPushSensor's
  * touching), or it within r + 20 of the nearest of his place, his centre _2A0 and his cap _2AC */
@@ -35837,6 +35885,7 @@ static void bomb_update(Kuribo *k)
 }
 
 static void mario_push_out(V3 c, float r);
+static void mario_push_out_ex(V3 c, float r, int movable);
 static void draw_shadow(V3 pos, V3 up, V3 front, float rs, float rf, float off, float start, float len);
 /* ---- TakoHei.cpp / TakoHeiInk.cpp / TakoHeiInkHolder.cpp after Petari ----
  * Wait (120) / Walk (to a random point within 500 of home, turning 6, 0.2 from step 10, ending at 120 or near it) until
@@ -36092,7 +36141,7 @@ static void takohei_update(Kuribo *k)
             w_nrv(k, TH_ATTACKSUCCESS);
         } else mario_push_out(c, 50.0f * s);
     } else if (!th_can_attack(k) && mario_touch(c, 70.0f * s)) { /* its body: sendMsgPush both ways */
-        mario_push_out(c, 70.0f * s);
+        mario_push_out_ex(c, 70.0f * s, th_push_movable(k)); /* its receiveMsgPush's answer */
         if (th_push_movable(k)) th_pushed(k, vnorm(vsub(c, mc)), 1); /* receiveMsgPush from Mario */
     }
 }
@@ -48644,7 +48693,12 @@ static void teresa_reflect(Player *m, V3 n, int effect);
 /* MarioActor::receiveMsgPush / cylinderHitCheck: Mario out of a pushing sensor (c, r) within 100 + r of his centre and
  * its cylinder (r + _4B0 35 round, r + _4B4 60 high): the least of the sphere's, the radial and the axial way */
 static void foo_hit_wall(Player *m, V3 n);
-static void mario_push_out(V3 c, float r)
+/* movable: the sender takes Mario's push back (its receiveMsgPush true, MR::sendMsgPush). Jumping (walling, or in the
+ * air in a jump) past his first frame up, the push cuts the jump vector's part against it, and falling onto a sender
+ * that took none starts the hip / jump drop slide (startHipDropSlide / startJumpDropSlide); in the jump's (0x200)
+ * none push him. ponytail: only the Kuribo family's callers pass movable; mario_push_out takes every sender as
+ * unpushable (LiveActor::receiveMsgPush), so a pushable sender with no movable caller can start a slide wrongly */
+static void mario_push_out_ex(V3 c, float r, int movable)
 {
     if (tmk_riding()) return; /* receiveMsgPush while bound: to the Tamakoro, which takes none */
     if (ml_bound()) { if (ml_flying()) ml_landing(0); return; } /* MarioLauncher::receiveMsgPush on its Shell sensor: doLanding(-1) */
@@ -48659,13 +48713,20 @@ static void mario_push_out(V3 c, float r)
     }
     float rp = r + 35.0f - vlen(radial), ap = r + 60.0f - axial;
     if (rp <= 0.0f || ap <= 0.0f) return;
+    if (mds.id == 2) return; /* isActiveTaskID(0x200) */
     if (fo.on && vlen(delta) > 1e-6f) foo_hit_wall(mario, vmul(vnorm(delta), -1.0f)); /* receiveMsgPush: _97C->hitWall */
     V3 rn = vlen(radial) > 1e-6f ? vnorm(radial) : v3(0, 0, 0), push;
     if (sp < rp && sp < ap) push = vmul(vnorm(delta), -sp);
     else if (rp < ap) push = vmul(rn, -rp);
     else push = vadd(vmul(mario->up, -ap), vmul(rn, -1.0f));
     mario->pos = vadd(mario->pos, push);
+    if ((mario->walling || (mario->jumping && !mario->grounded)) && mario->air_timer > 1) { /* isJumping, _3BC > 1 */
+        V3 jv = m_jv(mario);
+        if (vdot(push, jv) < 0.0f) { V3 n = vnorm(push); m_set_jv(mario, vsub(jv, vmul(n, vdot(jv, n)))); } /* cutVecElementFromJumpVec */
+        if (!m_rising(mario) && !movable) m_drop_slide_start(mario, c, r, mario->hip != 0);
+    }
 }
+static void mario_push_out(V3 c, float r) { mario_push_out_ex(c, r, 0); }
 static void mi_nrv(MorphItem *k, int n) { k->nrv = n; k->step = -1; }
 static void mi_se(const MorphItem *k, u32 id) { float at[3] = {k->pos.x, k->pos.y, k->pos.z}; se_start(id, at); }
 static void mi_calc_gravity(MorphItem *k) { k->grav = vmul(up_at(k->pos, vmul(k->grav, -1.0f)), -1.0f); } /* MR::calcGravity */
