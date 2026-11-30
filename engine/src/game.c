@@ -62316,13 +62316,13 @@ void game_update(void)
 #ifdef MLOG /* the frame-by-frame line against smg-native's SMG_ORACLE_MARIO (tools/logicdiff.py; same fields, same order) */
 #ifdef MLOG_FIND /* places for put runs: Fur faces (KCL wall code 7) of the loaded zones and the placed GCaptureTargets */
     if (replay_g % 200 == 0) { /* (every 200 frames: the zones streamed in since) */
-        int nf = 0, hist[16] = {0}, nk = 0;
-        for (int i = 0; i < ninsts && nf < 40; i++) {
+        int nf = 0, hist[16] = {0}, fhist[64] = {0}, nk = 0;
+        for (int i = 0; i < ninsts; i++) { /* (every KCL for the histograms; the Fur faces capped at 40) */
             const unsigned char *k = insts[i].kcl;
             if (!k) continue;
             nk++;
             unsigned po = ((const unsigned *)k)[2], oc = ((const unsigned *)k)[3];
-            for (int p = 1; p < (int)((oc - po) / 16); p++) hist[KCL_WALL(kcl_attribute(k, p))]++;
+            for (int p = 1; p < (int)((oc - po) / 16); p++) { int at = kcl_attribute(k, p); hist[KCL_WALL(at)]++; fhist[at & 0x3F]++; }
             for (int p = 1; p < (int)((oc - po) / 16) && nf < 40; p++) {
                 if (KCL_WALL(kcl_attribute(k, p)) != WALL_FUR) continue;
                 float a[3], b[3], c[3];
@@ -62337,10 +62337,55 @@ void game_update(void)
                 nf++;
             }
         }
-        for (int q = 0; q < 2; q++) { /* the morph items (Bee / Boo mushroom) */
-            int mt = scene_type(sc, q ? "MorphItemNeoTeresa" : "MorphItemNeoBee");
-            for (u32 i = 0; mt >= 0 && i < sc->nobjs; i++)
-                if (sc->objs[i].type == mt) { V3 p = row_pos(&sc->objs[i]); printf("mlog find: morph%d %u %.1f %.1f %.1f\n", q, i, p.x, p.y, p.z); }
+        static const Scene *find_sc; /* the placements once per loaded scene (each galaxy) */
+        if (find_sc != sc) {
+            /* by class-name prefix: the suit items (MorphItemNeo Bee / Teresa / Fire / Ice / Hopper / Foo, the Rainbow's
+             * BenefitItemInvincible) and the rush hosts mlog_rush names, plus the tornados (TwisterSan, SunakazeKun) */
+            static const char *const cls[] = {"MorphItem", "BenefitItemInvincible",
+                "SpinDriver", "SuperSpinDriver", "ScenarioStarter", "EarthenPipe", "MarioLauncher", "Pole", "SwingRope", "Trapeze",
+                "JumpBranch", "JumpStand", "SpaceCocoon", "Fluff", "SurfRay", "Tamakoro", "Sandstorm", "SpiderAttachPoint",
+                "SpiderThreadAttachPoint", "BigBubble", "TrampleStar", "GravityLightRoad", "WaterRoad", "WaterBullet", "Plant",
+                "Creeper", "QuestionCoin", "TwisterSan", "SunakazeKun"};
+            find_sc = sc;
+            printf("mlog find: galaxy %s placements %u\n", game_stage_name, sc->nobjs);
+            for (u32 i = 0; i < sc->nobjs; i++) {
+                const char *nm = sc->types + 32 * sc->objs[i].type;
+                for (unsigned c = 0; c < sizeof cls / sizeof cls[0]; c++)
+                    if (!strncmp(nm, cls[c], strlen(cls[c]))) {
+                        V3 p = row_pos(&sc->objs[i]);
+                        printf("mlog find: %s %.32s %u %.1f %.1f %.1f\n", c < 2 ? "suit" : "rush", nm, i, p.x, p.y, p.z);
+                        break;
+                    }
+            }
+        }
+        { /* hang ledge candidates round Mario, the shape isEnableHang / HANG_TEST look for: from his ground on a 5 x 5 grid
+           * of 600 a wall (|n.up| <= 0.1, not NotGrab / NoAction) within 2000 along 32 ways, a flat top (>= 0.95) over
+           * it, mWallHangGrHeight .. 600 over the ground in front. ponytail: round Mario in his gravity only (12 at most),
+           * not every ledge of the packs (a ledge's up is its gravity's, unknown from the KCL alone) */
+            const Player *m = mario;
+            V3 ax = vnorm(vtangent(v3(1, 0, 0), m->up)), az = vcross(ax, m->up);
+            int nl = 0;
+            for (int gi = 0; gi < 25 && nl < 12; gi++) {
+                V3 o = vadd(vadd(m->pos, vmul(ax, (gi % 5 - 2) * 600.0f)), vmul(az, (gi / 5 - 2) * 600.0f)), c;
+                if (!map_poly(vadd(o, vmul(m->up, 1500.0f)), vmul(m->up, -3000.0f), &c, NULL)) continue;
+                c = vadd(c, vmul(m->up, 50.0f));
+                for (int i = 0; i < 32 && nl < 12; i++) {
+                    float a = i * 6.2831853f / 32.0f;
+                    V3 d = vadd(vmul(ax, cosf(a)), vmul(az, sinf(a))), wpos, fpos, gpos;
+                    Tri t;
+                    if (!map_poly(c, vmul(d, 2000.0f), &wpos, &t) || fabsf(vdot(tri_n(&t), m->up)) > 0.1f) continue;
+                    int wc = KCL_WALL(tri_attr(&t));
+                    if (wc == WALLC_NOTGRAB || wc == WALLC_NOACTION) continue;
+                    if (!map_poly(vadd(vadd(wpos, vmul(m->up, 700.0f)), vmul(d, 20.0f)), vmul(m->up, -700.0f), &fpos, &t) ||
+                        vdot(tri_n(&t), m->up) < 0.95f) continue;
+                    if (!map_poly(vadd(vsub(wpos, vmul(d, 80.0f)), vmul(m->up, 50.0f)), vmul(m->up, -800.0f), &gpos, NULL)) continue;
+                    float h = vdot(vsub(fpos, gpos), m->up);
+                    if (h < MC.mWallHangGrHeight || h > 600.0f) continue;
+                    printf("mlog find: ledge %.1f %.1f %.1f top %.1f %.1f %.1f h %.0f wall %d\n", wpos.x, wpos.y, wpos.z, fpos.x, fpos.y,
+                           fpos.z, h, wc);
+                    nl++;
+                }
+            }
         }
         { /* the Bee wall climb planets (Fur faces in their KCL): their rows, and Mario sent over the first (its zone in) */
             int bt = scene_type(sc, "BeeWallClimbPlanetA");
@@ -62354,6 +62399,9 @@ void game_update(void)
         }
         printf("mlog find: g %d kcls %d wall codes %d %d %d %d %d %d %d %d %d\n", replay_g, nk, hist[0], hist[1], hist[2], hist[3],
                hist[4], hist[5], hist[6], hist[7], hist[8]);
+        printf("mlog find: g %d floor codes", replay_g); /* code:faces, the used ones */
+        for (int q = 0; q < 64; q++) if (fhist[q]) printf(" %d:%d", q, fhist[q]);
+        printf("\n");
         int t = scene_type(sc, "GCaptureTarget");
         for (u32 i = 0; t >= 0 && i < sc->nobjs; i++)
             if (sc->objs[i].type == t) { V3 p = row_pos(&sc->objs[i]); printf("mlog find: gcapture %u %.1f %.1f %.1f\n", i, p.x, p.y, p.z); }
