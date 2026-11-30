@@ -341,6 +341,7 @@ typedef struct {
     float mspin;      /* SuperSpinDriver _13C: the spin over mloop..mend */
     u32 lvc;          /* SE_OJ_LV_SPIN_DRV_CAPTURE's handle */
     int done;         /* SuperSpinDriver arg6 1: its ドライバ出現済み already-done flag (sequence.c), -1 none */
+    int nonact, empty; /* SuperSpinDriver: NonActive until its SW_A (2: its clip started); a Green's offUse (Empty*) */
 } Launch;
 #define LAUNCH_BIND 300.0f
 
@@ -903,6 +904,7 @@ static unsigned short *row_rstep; /* MapPartsRailMover's step in Move / MoveStar
 static float *row_racc;           /* its mAcceleration */
 static const unsigned char *scene_blob_g; /* the scene blob (PATH) for rebinds */
 static int hip_hit, hip_inst;   /* Mario landed a hip drop this frame, on instance hip_inst (-1 none) */
+static int wall_punch_inst = -1; /* tryWallPunch's sendPunch this frame: the wall's instance (its collision's sensor), -1 none */
 static int ngst; /* update_gaps: the GapSt rows */
 static int mario_ground = -1;   /* instance Mario stands on this frame, -1 in the air */
 static float cur_x = 320, cur_y = 224; /* the star pointer's stand-in, moved by the right stick (HUD units) */
@@ -919,7 +921,7 @@ static struct { int inst, cool, rev; u32 spin; V3 pt, vel, side, front; } jb = {
 static void drop_carried(void), drop_damage(void); /* rushDropThrowMemoSensor / damageDropThrowMemoSensor */
 static int rush_drop(int bound) { if (bound) drop_carried(); return bound; } /* MarioActor::settingRush on a bind */
 static struct { int inst, phase, t, drop, row, dground, dwall; V3 dir, head, vel, dgrav;
-                V3 d9c, c0, cc, gn, wn, rn; float s8c, om[16]; int gr, wl, rf, gcode, wcode, rcode, wet, oriented; /* Throwing: _9C, _C0, _CC, its binder's faces and wall codes, _8C, its pose */
+                V3 d9c, c0, cc, gn, wn, rn; float s8c, om[16]; int gr, wl, rf, gcode, wcode, rcode, wet, oriented, tk, ti; /* Throwing: _9C, _C0, _CC, its binder's faces and wall codes, _8C, its pose; tk / ti its homing target _98 (jet_cand's kind, 0 none, and index) */
               } jet = {.inst = -1}; /* the JetTurtle Mario holds or threw
                                                                 * (update_jets; row / head / vel kept for a rebind); drop:
                                                                 * MarioSwim::dropJet's releaseThrowMemoSensor asked */
@@ -937,6 +939,7 @@ static int bgb_ride = -1; /* the BigBubble holding Mario (its mRider), -1 none (
 static int bgb_try(Player *m);
 static void bgb_init(void);
 static int bgb_hold(Player *m);
+static int bgb_enemy_attack(V3 a, V3 b, float r, int atk);
 static int sls_try(Player *m), sls_hold(Player *m);
 typedef struct { V3 pos, vel; int t, col; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col */
 #define MAX_SHOTS 8
@@ -1204,12 +1207,10 @@ static struct { int row, nrv, step, n, slot[FOLLOW_N], alive; float angle; V3 x,
 static struct { int row, nrv, step, hip; float vel, angle; Quat q; /* the two axis one's mRotateMtx; vel its mRotateSpeed */
                 float accel, prev, coord; int off, nut, cc, dir; u32 nlv[3]; /* mAngularAccel; SeesawMoveNut (seesaw_nut) */ } seesaws[MAX_SEESAWS];
 static int seesaw_of(int row);
-#define MAX_VINES 4
-#define VINE_PTS 256
-#define VINE_LEAVES 32
 enum { VN_WAITFAR, VN_SEEDWAIT, VN_WAITDEMO, VN_DEMOWAIT, VN_GROWUP, VN_HANGWAITGROW, VN_HANGUPGROW, VN_GROWTHSTOP,
        VN_GROWTHWAIT, VN_GROWTHWAITINVALID, VN_HANGSTART, VN_HANGUP, VN_HANGDOWN };
 typedef struct { V3 pos, side, up, front; float thick; } VPoint;
+typedef struct { float coord, size, spring, sspeed; V3 pos, side, up, front; float m[16]; } VLeaf;
 static struct {
     int row, nrv, step, alive, demo, top_on, rider, grabbed_top, accel_t, n, ngrown, nleaves, rail_n, grow_t, seeded;
     const float *rail;
@@ -1217,11 +1218,14 @@ static struct {
     int dir;
     V3 pos, up, front, base;
     float seed_m[16]; /* mSeedMtx */
-    VPoint info[VINE_PTS], stalk[VINE_PTS];
-    struct { float coord, size, spring, sspeed; V3 pos, side, up, front; float m[16]; } leaf[VINE_LEAVES];
+    VPoint *info, *stalk; /* n each (PlantRailInfo, PlantStalk: as many as its rail needs) */
+    VLeaf *leaf;          /* nleaves (initLeaf) */
     u32 lv; /* SE_OJ_LV_PLANT_GROW */
-} *vines; /* (game_init: row_table) */
-static int nvines, vine_ride = -1, vine_test_sq;
+} *vines; /* (game_init: one a Plant row) */
+static int nvines, nvines_max, vine_ride = -1, vine_test_sq;
+static VPoint *vine_vp; static VLeaf *vine_lf; /* their points and leaves, sized in game_init (vine_need), taken in order */
+static int vine_vp_n, vine_lf_n;
+static void vine_need(void);
 static int dino_cam; /* its damage camera is on (startDamageCamera .. endDamageCamera) */
 #define FOOT_MAX 32
 static struct { V3 pos, front, n; int t, valid, right; } foot[FOOT_MAX];
@@ -1286,6 +1290,8 @@ static void sbm_place(Inst *in), sbm_joints(Inst *in);
 static int pole_try(Player *m), pole_hold(Player *m);
 static void pole_hit(void), pole_demo_appear(int row); static float pole_reach(void); static V3 pole_body(void);
 static int pole_ride = -1; /* the Pole Mario holds (poles), -1 none */
+static void ride_rush_cancel(void); /* ACTMES_RUSH_CANCEL to Pole / Plant / Creeper (after the Creeper) */
+static int ride_item_touch(V3 p, float r); /* a ride's sensor tryGetItem on an item's sensor (after collect) */
 static const Model *m_ota, *m_otafoot, *m_coco, *m_fireball2, *m_firebubble, *m_otamagma, *m_otalfoot, *m_otabloom;
 /* OtaKingMagma's clip (startBckThisAndBloomModel); one-shots go back to Wait (Down: EndWait) at their end */
 void ota_lfoot_mtx(int k, float out[16]);
@@ -1856,7 +1862,7 @@ typedef struct { int c, alive, nrv, step, railpt, on_ground, on_wall, bind, air,
  * explosion(): its Explosion, SE_EM_KILLER_EXPLOSION, startRumbleWithShakeCameraWeak 1000 / 2000; trampled (a middle
  * rumble) or hip-dropped (Mario hops off along -gravity: jumpPlayer) it is Down (SE_EM_STOMPED_S; the smoke ends at a
  * rebound) and misfires at 45 (a weak shake / rumble, MisFire, SE_EM_KILLER_MISS_FIRE). IronCannonShell: base scale 1.3 (binder
- * 75, attack 60 x it). ponytail: no launcher Shot clip (drawn static), the hop as a plain jump vector (tryFreeJumpDelay) */
+ * 75, attack 60 x it). ponytail: no launcher Shot clip (drawn static) */
 #define SHELLS_PER 3
 typedef struct { V3 pos, vel, dir; int row, t, state, smoke; u32 lv; } Shell; /* state 0 none, 1 flying, 2 stomped; smoke: LocusSmoke on */
 static Shell *shells;
@@ -2294,7 +2300,7 @@ static int kcl_each(V3 c, float radius, KclEach fn, void *ctx)
         if (!in->kcl || in->row == kcl_off_row || in->nokcl) continue;
         if (kcl_ml == -2 ? !in->movelimit : in->movelimit && in->row != kcl_ml) continue;
         if (in->beeflower && row_turn && row_turn[in->row] >= 3) continue; /* BeeFlowerHover: its collision off (HardTouch, Recover) */
-        if (in->screw == 2 && row_turn && row_turn[in->row] == 3) continue; /* ScrewSwitchReverse: invalidateCollisionParts at its throw */
+        if ((in->kparent >= 0 ? insts[in->kparent].screw : in->screw) == 2 && row_turn && row_turn[in->row] == 3) continue; /* ScrewSwitchReverse: invalidateCollisionParts at its throw */
         if (in->otamagma && ota.nrv == OTA_DEAD) continue;            /* drawn till then (game_draw) */
         if (in->tdoor && !door_solid(in)) continue;
         if (in->clipp && !ca_solid(in)) continue;                    /* SimpleClipPartsObj: its SW_A */
@@ -3182,7 +3188,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     norocks = 0;
     nhhps = 0;
     nvines = 0; vine_ride = -1;
-    vines = row_table("Plant", MAX_VINES, sizeof *vines);
+    vine_need();
     lf_alloc();
     fg_alloc();
     wplants_cap = 0; /* place_waterplants: arg0 (16) plants a row, MAX_WPLANTS in all */
@@ -3389,6 +3395,10 @@ void game_init(const Scene *s, const unsigned char *blob)
         L->row = i;
         L->shown = -1; L->shine = 0; L->lv = 0; L->clip_r = 0; L->appear = 0;
         L->done = -1;
+        /* SuperSpinDriver::init: useStageSwitchReadA: NonActive, or EmptyNonActive when not isRightToUse (a Green, colour
+         * 1, before isOnGameEventFlagGreenDriver: SpecialStarGreenAll) */
+        L->nonact = super && r->type != t_starter && r->sw[SW_A] >= 0;
+        L->empty = L->nonact && r->type == t_super[2] && !gd_flag_is_on("SpecialStarGreenAll");
         if (super && r->type != t_starter && r->arg[6] == 1) { /* initAppearState: not appeared at once, arg6 1 */
             int wait = r->sw[SW_APPEAR] >= 0;
             for (int k = 0; k < ngroup_wait; k++) wait |= group_wait[k].row == (int)i; /* joinToGroupArray 惑星出現 */
@@ -4687,7 +4697,9 @@ static void update_killers(void)
         if (!brk && *ph >= 1) { float dep; int wet = in_water(k->pos, vmul(g, -1.0f), &dep); if (in->killer == 2 ? !wet : wet) brk = 1; } /* isWaterBreak */
         Hit h[1];
         int ground = 0;
-        if (!brk && vlen(vsub(c, k->pos)) < kr + HIT_BODY_R) {
+        if (!brk && *ph >= 1 && bgb_enemy_attack(k->pos, k->pos, kr, ATK_EXPLOSION)) brk = 1; /* sendMsgEnemyAttackExplosion
+                                                                                            * on a BigBubble's ride sensor (not in Appear) */
+        else if (!brk && vlen(vsub(c, k->pos)) < kr + HIT_BODY_R) {
             mario_attack(ATK_EXPLOSION, k->pos);
             printf("homing killer %d hits Mario\n", in->row);
             brk = 1;
@@ -5329,8 +5341,9 @@ static void update_birikyu(void)
         p = v3(in->m[12], in->m[13], in->m[14]);
         if (*ph == 5) in->lv[1] = se_level(SE_EM_LV_DPD_POINT, &in->m[12], in->lv[1]); /* exeStopPointing: startDPDFreezeLevelSound */
         else if (*ph != 4) in->lv[0] = se_level(SE_OJ_LV_BIRIKYU_MOVE, &in->m[12], in->lv[0]); /* exeMove / MoveCircle / WaitAtEdge / Attack */
-        if (*ph != 2 && vlen(vsub(c, p)) < rad + HIT_BODY_R && !mario->hurt_timer) { /* sendMsgEnemyAttackElectric */
-            mario_attack(ATK_ELECTRIC, p);
+        int bub = *ph != 2 && bgb_enemy_attack(p, p, rad, ATK_ELECTRIC); /* on a BigBubble's ride sensor (isSensorPlayerOrRide) */
+        if (*ph != 2 && (bub || (vlen(vsub(c, p)) < rad + HIT_BODY_R && !mario->hurt_timer))) { /* sendMsgEnemyAttackElectric */
+            if (!bub) mario_attack(ATK_ELECTRIC, p);
             *ph = 2; *t = 0;
             if (in->biri == 2) fx_at(FX_BIRIKYU_HIT, p, v3(0, 1, 0));
             biri_group(in, 0);
@@ -5786,15 +5799,34 @@ static void update_coconuts(void)
 }
 
 static void m_power_jump(Player *m, V3 v);
+static void m_end_bind_jump(Player *m, int mode, V3 v, u32 flags);
+static void m_force_power_jump(Player *m, V3 v, int a2);
+static void mario_away_jump(void);
 /* JumpStand.cpp after Petari: Mario landing on it (isMsgAutoRushBegin on its body) is held (bound, a middle rumble);
  * TrampleBound (Bound, LAND_S; A within its first 5 steps: BoundJump from that frame) throws him at step 5 along
  * -gravity at 26 (TrampolineJumpLow, BOUND_S, PV_JUMP_M) or 32 (TrampolineJumpMiddle, BOUND_M, PV_JUMP_L), then a
  * normal jump status; HipDropBound (BoundHipDrop, LAND_L) sinks him 6 - ease out a frame for 15 steps, then 43 along
  * its up (TrampolineJumpHigh, BOUND_L, PV_JUMP_JOY); the sub stick steers the throw (3 x its length across it). A
  * star piece: StarPieceBound (Bound, LAND_S). Back to Wait at its clip's end. row_turn: 0 wait, 1 trample, 2 high
- * trample, 3 hip drop, 4 star piece; row_step its step; jstand_pos the held place. ponytail: the bound actor's base
- * matrix is not turned to the stick (updateBindActorMtx); its collision stays on while it holds him */
+ * trample, 3 hip drop, 4 star piece; row_step its step; jstand_pos the held place. While it holds him his base matrix
+ * turns 0.4 a frame (blendMtxRotate) to its gravity's up and the stick's world way (updateBindActorMtx: jstand_q).
+ * ponytail: its collision stays on while it holds him */
 static V3 jstand_pos;
+static Quat jstand_q;
+static Quat q_lerp(Quat a, Quat b, float t), q_from_axes(V3 x, V3 y, V3 z), q_front_up(V3 f, V3 up);
+static void q_axes(Quat q, V3 *x, V3 *y, V3 *z);
+static V3 m_world_pad_dir(float x, float y);
+static void jstand_turn(V3 up) /* updateBindActorMtx: calcMtxFromGravityAndZAxis(its gravity, the stick's world way) */
+{
+    V3 cx, cz;
+    q_axes(jstand_q, &cx, NULL, &cz);
+    V3 z = m_world_pad_dir(pad_lx(), pad_ly()); /* calcPlayerWorldPadDir(getSubPadStickX / Y) */
+    if (vlen(z) < 0.001f) z = cz; /* isNearZero: his base matrix's Z */
+    if (vlen(vcross(z, up)) < 0.001f) z = vcross(cx, up); /* (along the up: his X x the up) */
+    V3 x = vnorm(vcross(up, z)); /* makeMtxUpFrontPos */
+    jstand_q = q_lerp(jstand_q, q_from_axes(x, up, vcross(x, up)), 0.4f);
+    q_axes(jstand_q, NULL, &mario->up, &mario->face);
+}
 static int jstand_prev = -1; /* mario_ground last frame */
 static int jstand_clip_over(const char *clip, int st) { char n[48]; int mode; snprintf(n, sizeof n, "jumpstand/%s", clip); return st >= anim_clip_info(n, &mode); }
 static int jstand_star(V3 p) /* a star piece shot: isMsgStarPieceAttack (not while it holds him): 1 if it took it */
@@ -5825,6 +5857,7 @@ static void update_jumpstands(void)
             if (mario_ground != i || prev == i || mario->launch >= 0) continue;
             *ph = hip_hit ? 3 : 1; *t = 0;
             jstand_pos = mario->pos;
+            jstand_q = q_front_up(mario->face, mario->up); /* his base matrix at the bind */
             pad_rumble(RUMBLE_MIDDLE); /* tryToStartBind */
             obj_play(in, hip_hit ? "boundhipdrop" : "bound", 0, 0);
             printf("jump stand %d: %s\n", in->row, hip_hit ? "hip drop" : "trample");
@@ -5844,18 +5877,16 @@ static void update_jumpstands(void)
             }
             mario->pos = jstand_pos;
             mario->hvel = v3(0, 0, 0); mario->vup = 0; mario->hip = 0;
+            if (*t < hold) jstand_turn(up_at(v3(in->m[12], in->m[13], in->m[14]), mario->up)); /* isMsgUpdateBaseMtx (its mGravity) */
             if (*t == hold) { /* endBindAndShootUp */
                 float v = *ph == 3 ? 43.0f : *ph == 2 ? 32.0f : 26.0f;
                 V3 jv = vmul(*ph == 3 ? up : up_at(mario->pos, mario->up), v); /* High: its up; else -gravity */
                 float sl = sqrtf(pad_lx() * pad_lx() + pad_ly() * pad_ly());
-                if (sl > 0.1f) { /* calcPlayerWorldPadDir x 3 x its length, across the throw */
-                    V3 mu = vnorm(jv), cf = vnorm(vtangent(vsub(mario->pos, cam_pos), mu)), cr = vnorm(vcross(cf, mu));
-                    V3 st = vmul(vadd(vmul(cr, pad_lx()), vmul(cf, pad_ly())), 3.0f * sl);
-                    jv = vadd(jv, vtangent(st, mu));
-                }
+                if (sl > 0.1f) /* calcPlayerWorldPadDir x 3 x its length, across the throw */
+                    jv = vadd(jv, vtangent(vmul(m_world_pad_dir(pad_lx(), pad_ly()), 3.0f * sl), vnorm(jv)));
                 se_start(*ph == 3 ? SE_OJ_JUMP_STAND_BOUND_L : *ph == 2 ? SE_OJ_JUMP_STAND_BOUND_M : SE_OJ_JUMP_STAND_BOUND_S, &in->m[12]);
                 se_start(*ph == 3 ? SE_PV_JUMP_JOY : *ph == 2 ? SE_PV_JUMP_L : SE_PV_JUMP_M, &mario->pos.x); /* startSoundPlayer */
-                m_power_jump(mario, jv); /* endBindAndPlayerJump */
+                m_end_bind_jump(mario, 2, jv, 0); /* endBindAndPlayerJump */
                 if (*ph != 3) mario->jump_kind = 0; /* becomePlayerNormalJumpStatus */
                 mario_play(*ph == 3 ? "trampolinejumphigh" : *ph == 2 ? "trampolinejumpmiddle" : "trampolinejumplow", 1.0f, 0); /* startBckPlayer */
                 printf("jump stand %d throws at %d\n", in->row, (int)v);
@@ -6651,6 +6682,13 @@ static void game_rebind_(void)
             basis_matrix(in->m, vadd(pos, vmul(up, 100.0f * r->scale[1])), up, z, 0);
             in->s = 1.0f; in->reach = md->radius;
         }
+        if (!strcmp(name, "PoleNoModel") || !strcmp(name, "PoleSquareNoModel")) { /* Pole::init, mNoModel: no model drawn;
+            * Pole.arc's Pole (PoleSquare.arc's PoleSquare) collision from a resource holder on mBaseMtx, its makeMtxTR
+            * (mScale set to 1 first; arg2's Pole9m only for the ones with a model) */
+            float one[3] = {1, 1, 1};
+            mat_translate_rot_scale(in->m, r->pos, r->rot, one);
+            in->s = 1.0f; in->reach = md->radius; in->invisible = 1;
+        }
         /* NPCActor _A0 / _B0: initDefaultPosAndQuat's placement turn (its matrix's axes, set just above) */
         in->nu = in->nu0 = vnorm(v3(in->m[4], in->m[5], in->m[6])); in->nf = in->nf0 = vnorm(v3(in->m[8], in->m[9], in->m[10]));
         if (in->rotor && row_angle) rotor_matrix(in);
@@ -6807,7 +6845,7 @@ static void game_rebind_(void)
                                                * pose, the pool full at rebind: kcl_query poses it once it has one) */
         const Inst *o = &insts[i];
         const char *cn = o->md ? s->types + 32 * s->objs[o->row].type : "";
-        if (!o->md || !o->md->skin || o->kparent >= 0 || (strcmp(cn, "HoneyQueen") && strcmp(cn, "SandUpDownTriRock") && strcmp(cn, "SeaBottomTriplePropeller") && strcmp(cn, "BeamGoRoundPlanet") && strcmp(cn, "SnowMan") && strcmp(cn, "BumpAppearPlanet"))) continue;
+        if (!o->md || !o->md->skin || o->kparent >= 0 || (strcmp(cn, "HoneyQueen") && strcmp(cn, "SandUpDownTriRock") && strcmp(cn, "SeaBottomTriplePropeller") && strcmp(cn, "BeamGoRoundPlanet") && strcmp(cn, "SnowMan") && strcmp(cn, "BumpAppearPlanet") && strncmp(cn, "ScrewSwitch", 11) && strcmp(cn, "ValveSwitch"))) continue;
         for (int j = 0; j < o->md->skin->njoints; j++)
             for (int p = 0; ninsts < insts_cap; p++) {
                 char kn[48];
@@ -9852,6 +9890,9 @@ static void fly_pose(const Launch *L, V3 dir, V3 move, int k)
 }
 
 static void m_power_jump(Player *m, V3 v);
+static void m_end_bind_jump(Player *m, int mode, V3 v, u32 flags);
+static void m_force_power_jump(Player *m, V3 v, int a2);
+static void mario_away_jump(void);
 static void m_force_free_jump(Player *m, V3 v);
 
 /* Test builds: Mario put `d` from the first shown SpinDriver (small) / SuperSpinDriver (its Capture within 240), no spin */
@@ -9914,8 +9955,7 @@ static int update_launch(Player *m)
             L->cap = 0; L->far = 0;
             m->launch = -1;
             fly_draw = 0;
-            m_force_free_jump(m, L->cv);
-            m->slip_front = 1; /* endRush mode 2: _9 */
+            m_end_bind_jump(m, 2, L->cv, 0);
             return 0;
         }
         if (shoot) { /* tryStartShoot / tryShootStart: ShootStart from where he is */
@@ -10312,11 +10352,12 @@ static int warp_update(Player *m)
         wp_end_camera();
         if (warp.mode == 0) { /* 惑星貫通終了, tryForcePowerJump(_2C x mWarpPodJumpY + _38 x mWarpPodJumpX) */
             mario_sound("惑星貫通終了"); mario_sound("声中ジャンプ");
-            m_power_jump(m, vadd(vmul(row_axis_y(p), MC.mWarpPodJumpY), vmul(pz, MC.mWarpPodJumpX)));
+            m_force_power_jump(m, vadd(vmul(row_axis_y(p), MC.mWarpPodJumpY), vmul(pz, MC.mWarpPodJumpX)), 0);
         } else if (player_mode != PM_TERESA) { /* (getPlayerMode() != 6) */
             mario_sound("声中ジャンプ");
-            m_power_jump(m, vadd(vmul(row_axis_y(p), 12.0f), vmul(pz, 5.0f)));
+            m_force_power_jump(m, vadd(vmul(row_axis_y(p), 12.0f), vmul(pz, 5.0f)), 0);
         }
+        m->wall_free = player_mode != PM_TERESA; /* MarioWarp: _22 on (off as Teresa) */
         printf("warp pod %d: arrived at %d\n", warp.from, warp.to);
         warp.from = -1;
         return 0;
@@ -10545,9 +10586,7 @@ static int gcap_nobreak(int inst) /* the binded sensor's host answers ACTMES_IS_
 
 static void gcap_release(Player *m)
 {
-    m->hvel = vtangent(gcap.vel, m->up);
-    m->vup = vdot(gcap.vel, m->up);
-    m->grounded = 0; m->jump_kind = 0; m->air_timer = 0;
+    m_end_bind_jump(m, 3, gcap.vel, 0x800000u); /* endBindAndPlayerWeakGravityLimitJump */
     printf("gcapture: released" "\n");
     gcap.phase = 0;
 }
@@ -10700,10 +10739,10 @@ static int gcap_update(Player *m)
 /* JumpBranch.cpp / SwingRopePoint.cpp: Mario in the air whose body is within 80 of the branch's axis (its X, the
  * grab point clamped 50 along it) and 70 of its plane grabs it: a point 30 from the axis, thrown on at his speed,
  * swings round it (gravity 0.2 a frame, strained to 30, friction 0.995) and he hangs under it, the branch at his
- * hands. X jumps off (16 up, plus 10 along the branch's front by the stick), a spin lets go; then it ignores him 30
- * frames (WaitInvalid). jb.inst -1 none. Mario's clips JumpBranchWait / FrontSpin / BackSpin (startBckPlayer), SE_PM_GRAB_OBJ and
- * SE_PM_SPIN at the grab (stopped at the release), SE_PM_JUMP_M / SE_PV_JUMP_S at the jump. ponytail:
- * gravity's up for the jump's world Y */
+ * hands. X jumps off (16 up the world's Y: sJumpSpeedOffsetY added to the vector's y, plus 10 along the branch's front
+ * by the stick), a spin lets go; then it ignores him 30 frames (WaitInvalid). jb.inst -1 none. Mario's clips
+ * JumpBranchWait / FrontSpin / BackSpin (startBckPlayer), SE_PM_GRAB_OBJ and SE_PM_SPIN at the grab (stopped at the
+ * release), SE_PM_JUMP_M / SE_PV_JUMP_S at the jump */
 static int jbranch_try(Player *m)
 {
     if (jb.cool) { jb.cool--; return 0; }
@@ -10745,7 +10784,7 @@ static int jbranch_update(Player *m)
         V3 cam_fwd = vnorm(vtangent(vsub(m->pos, cam_pos), m->up)), cam_right = vnorm(vcross(cam_fwd, m->up));
         V3 stick = vadd(vmul(cam_right, pad_lx()), vmul(cam_fwd, pad_ly()));
         float proj = vlen(stick) > 0.1f ? vdot(vnorm(stick), jb.front) : 0.0f;
-        V3 v = jump ? vadd(vmul(jb.front, 10.0f * proj), vmul(m->up, 16.0f)) : v3(0, 0, 0);
+        V3 v = jump ? vadd(vmul(jb.front, 10.0f * proj), v3(0, 16.0f, 0)) : v3(0, 0, 0); /* sJumpSpeed, sJumpSpeedOffsetY on y */
         m->hvel = vtangent(v, m->up); m->vup = vdot(v, m->up);
         m->grounded = 0; m->jump_kind = 0; m->air_timer = 0; m->spin_lock = 0;
         V3 fr = jb.rev ? vmul(jb.front, -1.0f) : jb.front; /* updateBind: the jump's clip by its way against his front */
@@ -10979,8 +11018,9 @@ static int cocoon_update(Player *m)
  * of him); a spin throws it along his front (Throwing) at sThrowSpdStraight (30, arg1 0: 20) a frame; it blows away the
  * walkers it touches (JetTurtleAttack: Unizos too) and is gone (reset) on a wall, after sResetStep (300, arg1 0: 480)
  * frames or 10000 from home; then it is back at home (Restart). jet.phase 1 held, 2 thrown. In water Mario jets with it
- * (MarioSwim) and dropJet throws it along his swim front. ponytail: no homing on enemies, no bounding off rebound walls,
- * no gravity in its flight, no BrakeLamp / SwimBubble / BulletWater effects, held at his hands' place as on land
+ * (MarioSwim) and dropJet throws it along his swim front; a red or golden one homes on a SearchTurtle member (exeThrowing,
+ * the eye's attackSensor), it bounds off Rebound faces and bends to the gravity. ponytail: held at his hands' place as on
+ * land
  * attackSensor: the first walker taking its ACTMES_JET_TURTLE_ATTACK (a HitAll: walkers die, Unizo doBreak, Gesso
  * knockOut, Poihana tryShock + stopSceneForDefaultHit 3, Snakehead TurtleDown) ends it: shakeCameraWeak, reset(0);
  * a wall too; sResetStep: reset(1) past 5000 from home, else reset(0); past 10000 reset(1). reset: Explosion /
@@ -11018,7 +11058,8 @@ static void jet_reset(Inst *in, int reason) /* JetTurtle::reset */
 /* ScrewSwitch.cpp / ScrewSwitchReverse.cpp: Mario standing on the screw (its binder, 150 up) spins: he is drawn
  * to its middle (Adjust, 3 frames) and held while it screws (ScrewSwitchOn: 34 frames, the reverse one 75), then
  * its SW_A goes on and he is let go; it stays done. row_turn 0 waiting, 1 screwing, 2 done; row_step its frames.
- * ponytail: its collision does not follow the Screw joint, no ScrewSwitchOn animation for Mario
+ * Its collisions on their joints (slice.py JOINT_KCL_ONLY: ScrewCol on Screw, ScrewReceiveCol on ScrewReceive;
+ * ScrewReverseCol on Screw; ValveSwitch: ValveCol on Valve), following the clip
  * On the bind TWIST_START / SPIN_ATTACK; Screw: its clip, the MOVE level SE (30 / 25 frames), then ON, a very strong
  * rumble and shakeCameraNormal; ScrewSwitch: SW_A at the clip's end and Mario let go; ScrewSwitchReverse: at step 25
  * its collision goes and Mario is thrown 28 along its up (endBindAndPlayerJump), at the clip's end EXPLODE_S, SW_A,
@@ -16457,7 +16498,7 @@ static void update_screws(void)
             top = vadd(v3(jm[12], jm[13], jm[14]), vmul(up, 75.0f));
         }
         if (row_turn[row] == 0) {
-            int on = mario_ground == i || (!valve && mario->grounded && vlen(vsub(mario->pos, top)) < (in->screw == 2 ? 120.0f : 150.0f));
+            int on = mario_ground == i || (mario_ground >= 0 && insts[mario_ground].kparent == i) || (!valve && mario->grounded && vlen(vsub(mario->pos, top)) < (in->screw == 2 ? 120.0f : 150.0f));
             /* isOnPlayer(binder): its sensor (150, 150 up; the reverse one 120, 130 up). ponytail: his ground is often
              * the planet under its Screw joint collision, so standing in its binder counts */
             if (on && mario->spin_timer > 0) { row_turn[row] = 1; row_step[row] = 0; /* isMsgRushBegin on its binder */
@@ -16484,9 +16525,10 @@ static void update_screws(void)
             if (sst == (rev ? 25 : 30)) { /* sStepToRumbleCamera */
                 se_start(rev ? SE_OJ_SCR_SWITCH_R_ON : SE_OJ_SCREW_SWITCH_ON, &in->m[12]);
                 pad_rumble(RUMBLE_VERY_STRONG); camera_shake(SHAKE_NORMAL);
-                if (rev) { /* invalidateCollisionParts, endBind: endBindAndPlayerJump(up x sJumpPower 28) */
+                if (rev) { /* invalidateCollisionParts, endBind: endBindAndPlayerJump(up x sJumpPower 28), ...ForceJump with
+                          * arg0 set (mIsForceJump) */
                     row_turn[row] = 3; /* (its collision off: kcl skip; Mario let go) */
-                    m_power_jump(mario, vmul(up, 28.0f));
+                    m_end_bind_jump(mario, 2, vmul(up, 28.0f), sc->objs[row].arg[0] != -1 ? 0x40000000u : 0);
                     printf("screw switch reverse row %d: Mario thrown" "\n", row);
                 }
             }
@@ -16530,6 +16572,8 @@ static void ge_knock(Kuribo *k, V3 from);
 static void w_nrv(Kuribo *k, int n);
 static int noko_turtle(Kuribo *k, V3 p, V3 v);
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
+static float ang_abs(V3 a, V3 b);
+static int jet_cand(int kind, int i, V3 *pos, float *r);
 static void jet_bound(void) /* JetTurtle::bound: _9C off the faces it binds (sBoundReductionXZ 0.8 ground / roof, sBoundReductionY 0.9 wall) */
 {
     float s;
@@ -16637,7 +16681,7 @@ static void update_jets(void)
                 /* receiveMsgThrow: _9C the player's throw vector, _8C his speed for the plain shell (_92 0), _C0 the place */
                 jet.d9c = vnorm(jet.drop ? jet.dir : mario->face);
                 jet.s8c = type == 0 ? vlen(vadd(mario->hvel, vmul(mario->up, mario->vup))) : 0.0f;
-                jet.c0 = in->head; jet.gr = jet.wl = jet.rf = 0;
+                jet.c0 = in->head; jet.gr = jet.wl = jet.rf = 0; jet.tk = 0; /* (_98 none: the player's throw) */
                 in->hvel = vmul(jet.d9c, jet.s8c + (const float[]){30, 20, 30}[type]); /* sThrowSpdStraight */
                 jet.drop = 0;
                 jet.phase = 2; jet.t = 0;
@@ -16669,10 +16713,11 @@ static void update_jets(void)
         if (jet.inst == i && jet.phase == 2) { /* Throwing */
             /* exeThrowing: its speed _8C + sThrowSpdStraight along _9C; a wall or roof resets it unless its wall code
              * is Rebound (bound(): 0.9 off a wall, 0.8 off a roof or ground); _9C bends to the gravity by
-             * sGravityLevel where the gravity changes; no gravity resets it; its pose its velocity ahead, -gravity
-             * up; reset after sResetStep or 10000 from the throw (reason 1 over 5000). Its binder: 35 at 20 along
-             * its Y. ponytail: no homing (the eye sensor's SearchTurtle target, BulletSearch), JET_TURTLE_ATTACK to
-             * the binded faces' sensors only through the hit list below */
+             * sGravityLevel where the gravity changes (not while homing); no gravity resets it; its pose its velocity
+             * ahead, -gravity up; reset after sResetStep or 10000 from the throw (reason 1 over 5000). Its binder: 35
+             * at 20 along its Y. A red or golden shell homes (_98: its eye's SearchTurtle target, jet_cand) at
+             * sThrowSpdHoming. ponytail: JET_TURTLE_ATTACK to the binded faces' sensors only through the hit list
+             * below */
             static const float grav_lv[3] = {0.017f, 0.01f, 0.0055f}; /* sGravityLevel */
             static const char *const blur[3] = {"Blur", "BlurRed", "BlurGold"};
             int st = jet.t++, gone = 0, reason = 0;
@@ -16688,7 +16733,15 @@ static void update_jets(void)
             fx_named("JetTurtle", jet.wet ? "WaterBlur" : blur[shell], in->m, jw, (const char *)in + 2);
             if (st == (const int[]){300, 480, 300}[type]) { gone = 1; reason = fh > 5000.0f; } /* sResetStep */
             else {
-                in->hvel = vmul(vlen(jet.d9c) > 1e-6f ? vnorm(jet.d9c) : jet.d9c, jet.s8c + (const float[]){30, 20, 30}[type]);
+                V3 tp;
+                if (jet.tk && jet_cand(jet.tk, jet.ti, &tp, NULL) <= 0) jet.tk = 0; /* _98 no longer mValidByHost */
+                if (jet.tk) { /* _9C turned 0.2 to its target, at sThrowSpdHoming; Bullet / BulletWater again after BulletSearch */
+                    V3 to = vsub(tp, in->head);
+                    blend_sphere(jet.d9c, vlen(to) > 1e-6f ? vnorm(to) : to, &jet.d9c, 0.2f);
+                    if (in->anim && in->anim->done) obj_play(in, in_water(in->head, mario->up, &dep) ? "bulletwater" : "bullet", 0, 0);
+                    in->hvel = vmul(vlen(jet.d9c) > 1e-6f ? vnorm(jet.d9c) : jet.d9c, jet.s8c + (const float[]){24, 20, 24}[type]);
+                } else
+                    in->hvel = vmul(vlen(jet.d9c) > 1e-6f ? vnorm(jet.d9c) : jet.d9c, jet.s8c + (const float[]){30, 20, 30}[type]);
                 if (fh > 10000.0f) { gone = 1; reason = 1; }
                 else {
                     if (jet.wl || jet.rf) {
@@ -16700,8 +16753,10 @@ static void update_jets(void)
                 V3 gv = vmul(up_at(in->head, v3(0, 0, 0)), -1.0f); /* calcGravityVector */
                 if (!gone && vlen(gv) < 0.001f) { gone = 1; camera_shake(SHAKE_WEAK); }
                 if (!gone) {
-                    if (gv.x != jet.cc.x || gv.y != jet.cc.y || gv.z != jet.cc.z) blend_sphere(jet.d9c, gv, &jet.d9c, grav_lv[type]);
-                    jet.cc = gv;
+                    if (!jet.tk) { /* (no target only) */
+                        if (gv.x != jet.cc.x || gv.y != jet.cc.y || gv.z != jet.cc.z) blend_sphere(jet.d9c, gv, &jet.d9c, grav_lv[type]);
+                        jet.cc = gv;
+                    }
                     /* its binder */
                     V3 y = vnorm(v3(in->m[4], in->m[5], in->m[6])), ctr = vadd(in->head, vmul(y, 20.0f)), to = m_bind(ctr, in->hvel, 35.0f);
                     float dg = -1.0f, dw = -1.0f, dr = -1.0f;
@@ -16744,7 +16799,24 @@ static void update_jets(void)
                 if (e->kind == WALK_BEGOLAUNCH) continue; /* (no sensor) */
                 if (jet_hit_walker(e, p, in)) { camera_shake(SHAKE_WEAK); gone = 1; break; } /* shakeCameraWeak, reset(0) */
             }
-            if (gone) { jet.inst = -1; jet.phase = 0; jet.oriented = 0; jet_reset(in, reason); continue; } /* (a NokonokoLand's: hidden, its Koopa back) */
+            if (gone) { jet.inst = -1; jet.phase = 0; jet.oriented = 0; jet.tk = 0; jet_reset(in, reason); continue; } /* (a NokonokoLand's: hidden, its Koopa back) */
+            /* attackSensor of its eye (8, 1000): with no target yet, not the green shell (mShellType 0), the first
+             * SearchTurtle member's sensor it overlaps within 30 degrees of its velocity: _9C turned 0.2 to it, it is
+             * _98, BulletSearch */
+            for (int k = 1; !jet.tk && shell != 0 && k <= 7; k++)
+                for (int j = 0;; j++) {
+                    float rr = 0.0f;
+                    V3 q = in->head;
+                    int v = jet_cand(k, j, &q, &rr);
+                    if (v < 0) break;
+                    V3 to = vsub(q, in->head);
+                    if (!v || vlen(to) >= 1000.0f + rr || ang_abs(in->hvel, to) >= 0.5235988f) continue;
+                    blend_sphere(jet.d9c, vlen(to) > 1e-6f ? vnorm(to) : to, &jet.d9c, 0.2f);
+                    jet.tk = k; jet.ti = j;
+                    obj_play(in, "bulletsearch", 0, 0);
+                    printf("jet turtle row %d: homing on %d/%d" "\n", in->row, k, j);
+                    break;
+                }
             jet_place(in);
             if (jet.oriented) for (int k = 0; k < 12; k++) if (k % 4 != 3) in->m[k] = jet.om[k]; /* (mRotation from its velocity) */
             jet.row = in->row; jet.head = in->head; jet.vel = in->hvel;
@@ -17358,7 +17430,7 @@ static void m_check_wall_push(Player *m);
  * spin), MarioActor.cpp updateSwingAction / MarioActorPunch.cpp trySpinPunch; constants MC (tools/mario_const.py).
  * The gravity is -up; mJumpVec is hvel + up x vup. m->vel is the frame's move (mVelocity).
  * The map: MarioActor's Binder, checkGround, checkAllWall, calcFrontFloor, calcShadowPos (see update_mario_).
- * ponytail: skating, as Rabbit / Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
+ * ponytail: as Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
  * the height over the ground in the air is a probe. The quad walk blend (基本: WalkSoft / Walk / Run / Wait at
  * sWeightTable, its tracks blended by anim.c's calcBlend). mMovementStates._34 (decideInertiaOnIce /
  * decideOnIceAnimation) is never set in Petari (no write but the word's clears in Mario's constructor and
@@ -17382,7 +17454,8 @@ static float m_sz; /* (mStickPos.z, below) */
  * (only ObjNameTable names it): not ported.
  * The sudden gravity turn (updateGravityVec, m_gravity_turn) sets _10.turning, which clears the 2D stick on the ground.
  * A moving part's face in 2D pushes him: createAtField (m_create_at_field).
- * ponytail: checkForceGrounding and beforeJumping2D's _628 (read nowhere) are not kept */
+ * beforeJumping2D's _628 (set there, zeroed by clear2DStick) is read nowhere in Petari: nothing to keep.
+ * ponytail: checkForceGrounding's 2D branch (mDrawStates._0: the move kept along the gravity) is not kept */
 static struct {
     int on, circ, was, was_circ;   /* mMovementStates._37, _10._15; last frame's (_20._37, _28 bit 10) */
     V3 fx, fy, fz;                 /* _F4: the area's rotation (its columns) */
@@ -17749,6 +17822,12 @@ static void m_stick_margin(float *px, float *py)
         else y = y > 0 ? (y - MC.mStickMarginY) / (1.0f - MC.mStickMarginY) : (y + MC.mStickMarginY) / (1.0f - MC.mStickMarginY);
     }
     *px = x; *py = y;
+}
+static V3 m_world_pad_dir(float x, float y) /* MarioModule::calcWorldPadDir: zero for a still stick, the margins, calcMoveDir */
+{
+    if (fabsf(x) < 0.001f && fabsf(y) < 0.001f) return v3(0, 0, 0);
+    m_stick_margin(&x, &y);
+    return m_move_dir(x, y);
 }
 
 /* Mario::inputStick: x 1.5, clamped, |stick| under 0.01 is 0, angles within mStickAngleMargin of an axis snap to it */
@@ -18730,7 +18809,7 @@ static int bee_entry_wall_walk(Player *m, V3 pos, V3 n)
     m->bee_wall = 5;
     V3 front = m_headv; /* mHeadVec */
     m->pos = pos;
-    m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; /* stopJump */
+    m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump */
     m_stop_walk(m);
     m->up = m_headv = vnorm(n); /* setGravityVec(-n), setHeadVec(n) */
     m_front(m, front);
@@ -18759,7 +18838,7 @@ static void bee_mode_gravity(Player *m, V3 up0)
             m->bee_wall = 5;
             g = vmul(wn, -1.0f);
             m->pos = m_wall_pos(m); /* getWallPos */
-            m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; /* stopJump, stopAnimation, stopWalk */
+            m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump, stopAnimation, stopWalk */
             m_stop_walk(m);
             g0 = g; /* _240 = rVec */
             m->up = m_headv = wn; /* setGravityVec, setHeadVec(-rVec) */
@@ -19007,7 +19086,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
         else { m_anim("腹ばいジャンプ"); mario_sound("声小ジャンプ"); mario_sound("ジャンプ踏切"); }
     } else if (m->jump_kind == 2 && dash) m_anim("ダッシュジャンプ");
     else mario_play(clips[m->jump_kind], 1.0f, 0);
-    if (m->jump_kind == 0 && stick_anim) m_anim("尻滑りジャンプ"); /* (_428 30 not kept) */
+    if (m->jump_kind == 0 && stick_anim) { m_anim("尻滑りジャンプ"); m->air_lock = 0x1E; } /* _428 */
     if (m->jump_kind == 3) ;
     else if (m->jump_kind == 0) {
         mario_sound(m->bee_wall ? "ハチ壁ジャンプ" : "小ジャンプ");
@@ -19090,9 +19169,10 @@ static void m_try_wall_jump(Player *m, V3 v, int a2) /* tryWallJump(v, a2): a2 h
     m_stop_walk(m);
 }
 
-/* endBindAndSpinDriverJump (RushEndInfo 3, flags 0xC0000000) -> tryForcePowerJump: kind 13, digital, no air walk
- * (_2F) until the next jump */
-static void m_power_jump(Player *m, V3 v)
+/* tryForcePowerJump(v, a2) -> tryForceJump(v, true): kind 13, digital; _2F only held on through tryForceJump (its
+ * procJump), so left as it was; not a2 (MarioFlip / MarioWall pass true) the air walk back (mAirWalkTime) and, as Bee,
+ * ハチ体力完全回復 */
+static void m_force_power_jump(Player *m, V3 v, int a2)
 {
     m->jump_kind = 13;
     m->slip_up = 0; m->jump_at_wall = 1; m->slip_front = 0; /* _6, _2A, _9 */
@@ -19100,18 +19180,45 @@ static void m_power_jump(Player *m, V3 v)
     m_set_jv(m, v);
     m->air_timer = 0; m->back_t = 0; m->air_walk_t = 0; m->fall_t = 0; m->keep_jump = 1;
     m->jump_from = m->pos;
-    if (player_mode == PM_BEE) m->s774 = 60; /* MarioActorRush::endRush (3) */
     m->fly11 = 0;
-    m->air_spin = MC.mAirWalkTime;
-    if (player_mode == PM_BEE) mario_sound("ハチ体力完全回復");
+    if (!a2) {
+        m->air_spin = MC.mAirWalkTime;
+        if (player_mode == PM_BEE) mario_sound("ハチ体力完全回復");
+    }
     m->s76C = 0;
     m->spin_lock = 0;
-    m->no_air_walk = 1;
     m->drop_free = vdot(v, m->up) < 0; /* _20: no drop speed cap */
     m_reset_tornado(m); /* (tryForceJump) */
-    m->wall_free = 1;                  /* _22: walls leave the jump vector alone */
     if (m->rabbit) { m->rb26 = 1; if (m->jump_kind != 12) m->rb68 = 1; } /* mRabbit->forceJump */
 }
+/* MarioActor::endRush's jumps (MarioActorRush.cpp), by RushEndInfo's mode and _20 flags (PlayerUtil.cpp's
+ * endBindAndPlayer*): _22 off first; mode 2 (endBindAndPlayerJump, ...ForceJump: 0x40000000) initJumpParam, _21 (Z
+ * held does not squat), Bee _774 60, tryForceFreeJump, _9; mode 3 (...WeakGravityJump, ...ForceWeakGravityJump
+ * 0x40000000, ...ForceWeakGravityJumpInputOff / SpinDriverJump / Damage / Flip 0xC0000000, ...WeakGravityLimitJump
+ * 0x800000, ...JumpWithRollLanding 0x400000) Bee _774 60, tryForcePowerJump(v, false), 0x800000 _20 off; both: _2F
+ * (no air walk) = 0x40000000, 0x80000000 _22 (walls leave the jump alone, input off). Not here: the mode 3 damage
+ * types (the callers' own), _10._D (the port has no isRequestSpin / isRequestThrow to hold), _10._8 (0x400000, the
+ * roll landing: not kept, see doLanding), the bind's blend timer (visual) */
+static void m_end_bind_jump(Player *m, int mode, V3 v, u32 flags)
+{
+    m->wall_free = 0; /* _22 */
+    if (mode == 2) {
+        m_init_jump(m);
+        m->squat_lock = 1; /* _21 */
+        if (player_mode == PM_BEE) m->s774 = 60;
+        m_force_free_jump(m, v);
+        m->slip_front = 1; /* _9 */
+    } else {
+        if (player_mode == PM_BEE) m->s774 = 60;
+        m_force_power_jump(m, v, 0);
+        if (flags & 0x800000u) m->drop_free = 0; /* _20 */
+    }
+    m->no_air_walk = (flags >> 30) & 1; /* _2F */
+    if (flags >> 31) m->wall_free = 1;  /* _22 */
+}
+/* endBindAndSpinDriverJump (RushEndInfo 3, flags 0xC0000000): kind 13, digital, no air walk (_2F) until the next
+ * jump */
+static void m_power_jump(Player *m, V3 v) { m_end_bind_jump(m, 3, v, 0xC0000000u); }
 
 /* tryForceFreeJump -> tryForceJump(v, true): kind 12, digital, the air walk back (mAirWalkTime) */
 static void m_force_free_jump(Player *m, V3 v)
@@ -19205,7 +19312,7 @@ static int m_combo; /* MarioActor _989: 全滅用クリボー stomped in a row (
  * tornado's air walk and the spin back (_402, _2B), trampleJump. Its combo (_989: playSoundTrampleCombo, a 1-up at the
  * fifth 砲弾 / eighth 全滅用クリボー) counts only those two actors: 砲弾 is KoopaJrShip's boss shell (the port's cannon
  * shells are IronCannonShell, キャノン弾砲台の弾: no combo) and 全滅用クリボー, the ExterminationKuriboKeySwitch's
- * ChildKuribo (mario_trample_child). ponytail: no 砲弾 count (KoopaJrShip's boss shell not ported) */
+ * ChildKuribo (mario_trample_child), and KoopaJrShip's shells (mario_trample_shell) */
 static void mario_trample(void)
 {
     Player *m = mario;
@@ -19215,6 +19322,20 @@ static void mario_trample(void)
     m->spin_lock = 0;
     m_trample(m);
 }
+/* MarioActor::receiveOtherMsg ACTMES_AWAYJUMP (sendMsgAwayJump: some enemies' answer to a hip drop):
+ * doTrampleJump on the sender (none of the combo actors), rumble 3, his front x 10 off the jump vector,
+ * 飛びすさりジャンプ */
+static void mario_away_jump(void)
+{
+    Player *m = mario;
+    if (m->walling) m->walling = 0; /* closeStatus */
+    m->air_spin = MC.mAirWalkTimeTornado;
+    m->spin_lock = 0;
+    m_trample(m);
+    m_pad_vib(3);
+    m_set_jv(m, vsub(m_jv(m), vmul(m->face, 10.0f)));
+    m_anim("飛びすさりジャンプ");
+}
 /* doTrampleJump on 全滅用クリボー (ChildKuribo): playSoundTrampleCombo(_989) (under 7: SE_SY_TRAMPLE_COMBO, port 11),
  * _989 + 1, at 8 or more a 1-up (requestOneUp, incPlayerLeft), then trampleJump. ponytail: no マリオ連続踏み counter
  * (CollectCounter's layout) */
@@ -19222,6 +19343,14 @@ static void mario_trample_child(void)
 {
     if (m_combo < 7) { u32 h = se_start(SE_SY_TRAMPLE_COMBO, NULL); if (h) se_port(h, 11, (u16)m_combo); }
     if (++m_combo >= 8) { lives++; request_one_up(); printf("trample combo: 1-up, lives %d\n", lives); }
+    mario_trample();
+}
+/* doTrampleJump on 砲弾 (KoopaJrShipCannonShell, KoopaJrShip's): playSoundTrampleCombo(_989), _989 + 1, at the
+ * fifth a 1-up and _989 back to 0, then trampleJump. ponytail: no マリオ連続踏み counter (CollectCounter's layout) */
+static void mario_trample_shell(void)
+{
+    if (m_combo < 7) { u32 h = se_start(SE_SY_TRAMPLE_COMBO, NULL); if (h) se_port(h, 11, (u16)m_combo); }
+    if (++m_combo == 5) { m_combo = 0; lives++; request_one_up(); printf("trample combo: 1-up, lives %d\n", lives); }
     mario_trample();
 }
 /* doTrampleJump on an ATYPE_PLAYER_AUTO_JUMP sensor (a spring: JumpBeamer, JumpGuarder, BegomanSpring): _988 0,
@@ -19415,7 +19544,10 @@ static void m_air_walk(Player *m)
 {
     if (m->jump_kind == 3 || m->no_air_walk) return;
     if (m->neutral) { if (m->air_timer > MC.mWaitNeutralTimer) m->neutral = 0; return; }
-    if (m->air_lock) { m->air_lock--; return; }
+    if (m->air_lock) { /* _428: no stick for its frames; at 0 the slope slide's lying clips stop */
+        if (--m->air_lock == 0) { m_stop_anim("坂すべり上向きうつぶせ", NULL); m_stop_anim("坂すべり下向きあおむけ", NULL); }
+        return;
+    }
     V3 md = vtangent(m_move_dir(m_sx, m_sy), m->up), side;
     int inhibit = 0;
     float fd = vdot(md, m->face);
@@ -20301,7 +20433,7 @@ static int m_flip_rot(Player *m, V3 dir) /* Mario::doFlipRot */
     m->vel = vadd(m->vel, vmul(dmg.l18, 5.0f));
     dmg.l12 = 0; dmg.l14 = 0; dmg.l28 = -0.75f;
     if (vlen(dmg.l18) > 1e-6f) m_front(m, vmul(dmg.l18, -1.0f));
-    m->jumping = 0; m->spin_lock = 0; m->spun = 0; /* stopJump */
+    m->jumping = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump */
     m_stop_walk(m);
     dm_change(m, DMS_FLIP);
     return 1;
@@ -20311,7 +20443,7 @@ static int m_flip_jump(Player *m, V3 dir) /* Mario::doFlipJump */
     if (m_anim_on("壁はじき")) return 0;
     m_stop_walk(m);
     V3 v = vlen(dir) > 1e-6f ? vmul(vnorm(dir), MC.mWallSpinFlipGround) : v3(0, 0, 0);
-    m_power_jump(m, vadd(v, vmul(m->up, MC.mWallSpinHopGround))); /* tryForcePowerJump */
+    m_force_power_jump(m, vadd(v, vmul(m->up, MC.mWallSpinHopGround)), 1); /* tryForcePowerJump(v, true) */
     m_anim("壁はじき");
     m->spin_timer = 0; /* stopPunch */
     m->spin_lock = 1;  /* _2B */
@@ -20989,7 +21121,8 @@ static int mario_touch_jump(V3 from)
         v = vlen(v) > 1e-6f ? vmul(vnorm(v), MC.mMsgJumpGroundPowerXZ) : v;
         v = vadd(v, vmul(m->up, MC.mMsgJumpGroundPowerY));
     } else if (vlen(v) > 1e-6f) v = vmul(vnorm(v), MC.mMsgJumpAirPower);
-    m_power_jump(m, v);
+    m_force_power_jump(m, v, 0);
+    mario_sound("声壁反射");
     return 1;
 }
 
@@ -21691,19 +21824,20 @@ static int m_wall_start_jump(Player *m)
     return 1;
 }
 /* tryWallPunch on land: off the wall (mWallSpinFlipGround, x mWallSpinFlipAirRatio jumping) and up mWallSpinHopGround
- * (tryForcePowerJump), 壁ヒット at the wall, no swing for 30 (_EF6). ponytail: no sendPunch to the wall's sensor, no skate
- * floor code 0x21 */
+ * (tryForcePowerJump), 壁ヒット at the wall, sendPunch to the wall's sensor (its instance: break_boxes takes it, the
+ * map's faces have none), no swing for 30 (_EF6). ponytail: no skate floor code 0x21 */
 static void m_wall_punch(Player *m)
 {
     if (m->spin_lock || m_check_wall_code(WALLC_NOACTION, 0)) return;
     m_stop_walk(m);
     V3 v = vmul(m_wall_norm(m), MC.mWallSpinFlipGround);
     if (m->jumping) v = vmul(v, MC.mWallSpinFlipAirRatio);
-    m_power_jump(m, vadd(v, vmul(m->up, MC.mWallSpinHopGround)));
+    m_force_power_jump(m, vadd(v, vmul(m->up, MC.mWallSpinHopGround)), 1); /* tryForcePowerJump(v, true) */
     m->spin_lock = 1; /* _2B */
     m_pad_vib(2);
     mario_sound("壁反射"); mario_sound("声スピンキャンセル");
     mario_named_fx("WallHit", NULL); /* playEffectTrans(壁ヒット, getWallPos) */
+    wall_punch_inst = mario_wall_inst; /* sendPunch(mFrontWallTriangle / Back / Side ->mSensor) */
     swing_inhibit = 30; /* MarioActor::_EF6 */
 }
 /* MarioWall::update: the binder's ground (twice running with no move along it lets go), on the ground under 80 lands,
@@ -22638,6 +22772,7 @@ static void m_stop_jump(Player *m) /* stopJump */
 {
     m->hvel = v3(0, 0, 0); m->vup = 0;
     m->jumping = 0; m->hip = 0; m->spin_lock = 0; m->spun = 0; m->slip_up = 0;
+    m->air_lock = 0; /* _428 */
 }
 static int m_check_ground(Player *m);
 static void m_check_hang(Player *m) /* checkHang */
@@ -22735,11 +22870,15 @@ static void m_map_info(Player *m)
     m_check_all_wall(m);
     m_calc_shadow(m);
 }
-/* updateFloorCode (_960, _41C) and mDrawStates._C from his ground's codes and normal */
+/* updateFloorCode (_960, _41C) and mDrawStates._C from his ground's codes and normal. On a bee wall (mBeeWallWalk)
+ * _41C is held at 15 and the slope never turns his floor code to slip (0x80): getGravityVec's grounded branch (its
+ * mAirGravityVec answer on a bee wall) reads that code. The port has no getGravityVec of its own: the ground
+ * alternative _374 is not kept (m_check_ground), so the gravity is always m->up (mAirGravityVec), the bee wall's answer */
 static void m_floor_code(Player *m, int attr, V3 n)
 {
     m->floor = attr & 0x3F;
-    if (angle_d(m, n) > MC.mSlipAngle) {
+    if (m->bee_wall) m->slip_keep = SLIP_KEEP; /* mBeeWallWalk: _41C 15, return */
+    else if (angle_d(m, n) > MC.mSlipAngle) {
         if (angle_d(m, n) > MC.mForceWallAngle) m->slip_keep = 0;
         if (m->slip_keep) m->slip_keep--;
         if (!m->slip_keep) m->floor = 0x80;
@@ -23802,7 +23941,8 @@ static void sw_drop_jet(Player *m, int damage) /* dropJet: the shell thrown (rel
     sw.jet_t = 0;
     if (sw.fspeed > MC.mSwimFrontMaxSpeed) sw.fspeed = MC.mSwimFrontMaxSpeed;
     m_anim(damage ? "水泳ジェット終了" : "水泳亀投げ");
-    jet.drop = 1; jet.dir = vnorm(fo.front); /* (damageDropThrowMemoSensor: never asked) */
+    if (damage) drop_damage(); /* damageDropThrowMemoSensor (tryJetAttack, a ring dash into a wall) */
+    else { jet.drop = 1; jet.dir = vnorm(fo.front); } /* releaseThrowMemoSensor */
     sw.knock_t = 15; sw.knock = v3(0, 0, 0);
     m_pad_vib(0);
 }
@@ -23818,12 +23958,12 @@ static void sw_jet_jump(Player *m, int type) /* doJetJump: out of the water with
     d = vlen(d) > 1e-6f ? vnorm(d) : d;
     sw.next = SWX_POWER_JUMP;
     sw_close(m);
-    m_power_jump(m, vadd(vmul(d, h * 1.25f), vmul(sw.up, v)));
+    m_force_power_jump(m, vadd(vmul(d, h * 1.25f), vmul(sw.up, v)), 0);
     m_anim("水泳ジェット");
 }
 static void sw_jet(Player *m) /* MarioSwim::jet: with a shell he jets (mSwimFrontJetSpeed, Slow), Z brakes (the shell's
-                               * BrakeLamp from the press to the release); else the ring dash. ponytail: no
-                               * setStageBGMStateBit(4); KameckTurtle's shell shows no lamp */
+                               * BrakeLamp from the press to the release); else the ring dash; setStageBGMStateBit(4) while
+                               * jetting. ponytail: KameckTurtle's shell shows no lamp */
 {
     (void)m;
     if (!m_carry_jet()) { sw.jet_t = 0; sw.jet_cool = 0; }
@@ -24137,7 +24277,7 @@ static void sw_add_damage(Player *m, V3 dir) /* addDamage */
     if (sw.on_surface) {
         V3 kb = vtangent(dir, sw.up);
         kb = vlen(kb) > 1e-6f ? vmul(vnorm(kb), MC.mSwimSurfaceDamageSpeed) : kb;
-        m_power_jump(m, vadd(vmul(sw.up, MC.mWaterSurfaceDamageJump), kb));
+        m_force_power_jump(m, vadd(vmul(sw.up, MC.mWaterSurfaceDamageJump), kb), 0);
         m_anim("水上ダメージ中");
         mario_sound("水面ダメージ"); mario_sound("声小ダメージ");
         sw.front = vmul(kb, -1.0f);
@@ -24165,7 +24305,21 @@ static void sw_add_damage(Player *m, V3 dir) /* addDamage */
     V3 pd = vtangent(dir, m->up);
     if (vlen(pd) > 1e-6f) sw.front = vmul(vnorm(pd), -1.0f);
 }
-static void sw_hit_wall(Player *m, V3 n) /* hitWall (doSwimmingHitCheck's head ball; tryWallPunch) */
+static int m_jet_attack(int inst, V3 *sp);
+/* MarioSwim::tryJetAttack: MarioActor::tryJetAttack (ACTMES_JET_TURTLE_ATTACK from his dummy sensor) to the face's
+ * sensor (its collision's host `inst`, -1 the map: none); taken, dropJet(1) and addDamage from that sensor */
+static int sw_try_jet_attack(Player *m, int inst)
+{
+    V3 sp;
+    if (!m_jet_attack(inst, &sp)) return 0;
+    sw_drop_jet(m, 1);
+    sw_add_damage(m, vsub(m->pos, sp));
+    return 1;
+}
+/* hitWall (doSwimmingHitCheck's head ball; tryWallPunch): `inst` the face's collision host (-1 the map). With the shell,
+ * sendPunch then tryJetAttack to the face's sensor first. ponytail: sendPunch (here and for the spins) is not sent: the
+ * hosts tryJetAttack reaches take no ACTMES_PLAYER_PUNCH, the punch to other collision hosts is D3 / B8 (open) */
+static void sw_hit_wall(Player *m, V3 n, int inst)
 {
     float fd = -vdot(n, vmul(m->up, -1.0f));
     if (!sw.on_surface && fd > 0.70700002f) { sw.b1F = 1; return; }
@@ -24181,8 +24335,8 @@ static void sw_hit_wall(Player *m, V3 n) /* hitWall (doSwimmingHitCheck's head b
         else if (sw_stick_y() >= 0.0f) sw.vangle += 0.1f;
     }
     sw.wall_t = 6; sw.dash_t = 0;
-    if (sw.jet_t || (vlen(sw.stream_dir) > 1e-6f && sw.lock_t)) { /* with the shell, or a stream pressing him on it.
-        * ponytail: the shell's sendPunch / tryJetAttack on the wall's sensor first (map faces have none here) */
+    if (sw.jet_t || (vlen(sw.stream_dir) > 1e-6f && sw.lock_t)) { /* with the shell, or a stream pressing him on it */
+        if (sw.jet_t && sw_try_jet_attack(m, inst)) return;
         float into = vdot(fo.up, vmul(n, -1.0f));
         V3 tang = vadd(vsub(fo.up, vmul(vmul(n, -1.0f), into)), vmul(n, into * 1.5f)), va = vtangent(tang, m->up);
         float spr = MC.mTurboReductionHitWall;
@@ -24226,6 +24380,7 @@ static void sw_hit_wall(Player *m, V3 n) /* hitWall (doSwimmingHitCheck's head b
         hit = 1;
     }
     if (sw.ring_t) {
+        if (sw.jet_t) sw_drop_jet(m, 1);
         sw.fspeed = 0.0f;
         m_anim("水泳壁ヒット");
         mario_named_fx("WallHit", NULL);
@@ -24247,8 +24402,20 @@ static void sw_hit_poly(Player *m, V3 n) /* hitPoly (the other balls) */
     float inv = -vdot(n, vmul(m->up, -1.0f));
     if (inv >= 0.5f && ang_abs_h(vmul(n, -1.0f), sw.front, m->up) <= 3.1415927f / 4) sw.b22 = 1;
 }
-static void sw_hit_head(Player *m, V3 n, V3 hp) /* hitHead (checkHeadPoint) */
+static void sw_hit_head(Player *m, V3 n, V3 hp, int inst) /* hitHead (checkHeadPoint) */
 {
+    if (sw.jet_t) { /* with the shell: sendPunch (never taken, see sw_hit_wall), tryJetAttack to the face's sensor; a
+                     * face against the gravity turns his front along it (his _1FC off it 1.5 times, at least 10) */
+        if (sw_try_jet_attack(m, inst)) return;
+        V3 g = vmul(m->up, -1.0f);
+        if (vdot(n, g) > 0.0f) {
+            float e = vdot(fo.up, vmul(n, -1.0f));
+            V3 vp = vadd(vsub(fo.up, vmul(vmul(n, -1.0f), e)), vmul(n, e * 1.5f));
+            if (vlen(vp) < 10.0f) vp = vlen(vp) > 1e-6f ? vmul(vnorm(vp), 10.0f) : vp; /* setLength (a zero vector stays) */
+            V3 d = vsub(vp, vmul(g, vdot(vp, g)));
+            if (vlen(d) > 1e-6f) sw.front = vnorm(d);
+        }
+    }
     V3 pb = vsub(m->pos, hp);
     pb = vsub(pb, vmul(n, vdot(pb, n)));
     if (vlen(pb) > 1e-6f) sw_add_vel(m, vmul(vnorm(pb), 5.0f));
@@ -24266,7 +24433,7 @@ static void sw_start(Player *m) /* Mario::startSwim and MarioSwim::start */
     int was_jumping = m->jumping, sinkt = 0;
     float height = m->height;
     V3 jv = m_jv(m);
-    m->jumping = 0; m->spin_lock = 0; m->spun = 0; /* stopJump */
+    m->jumping = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump */
     if (m->wall) m->pos = vadd(m->pos, vmul(m->wall_n, 50.0f)); /* addVelocity(getWallNorm(), 50) */
     (void)sinkt;
     sw.on = 1; swimming = 1; fo.sw = 1;
@@ -24397,7 +24564,7 @@ static void sw_close(Player *m) /* MarioSwim::close */
         if (!map_line(vadd(m->pos, vmul(m->up, 50.0f)), vmul(m->up, -150.0f), &hp, &n, &ci) || vlen(vsub(hp, m->pos)) >= 100.0f ||
             slip_code(map_line_attr & 0x3F)) {
             sw.next = SWX_POWER_JUMP;
-            m_power_jump(m, vadd(vmul(sw.front, 5.0f), vmul(m->up, 15.0f)));
+            m_force_power_jump(m, vadd(vmul(sw.front, 5.0f), vmul(m->up, 15.0f)), 0);
         } else { m->pos = hp; m->grounded = 1; m->jumping = 0; m->ground_n = n; } /* snapped to the ground */
         if (sw.next == SWX_SLIDE) climb_start(m); /* connectToClimb */
     } else fo.blend = fo.blend_n = 4; /* forceSetHeadVecKeepSide, setBlendMtxTimer(4) */
@@ -24498,7 +24665,7 @@ static int sw_update(Player *m)
             int spinmove = m_anim_on("水泳スピン移動");
             sw.next = SWX_POWER_JUMP;
             sw_close(m);
-            m_power_jump(m, lm);
+            m_force_power_jump(m, lm, 0);
             m_anim(spinmove ? "水泳スピン移動" : "水泳スピンジャンプ");
             return 2;
         }
@@ -24508,7 +24675,7 @@ static int sw_update(Player *m)
             m->connect = 0;
             sw.next = SWX_POWER_JUMP;
             sw_close(m);
-            m_power_jump(m, vadd(vmul(m->last_move, 2.0f), vmul(m->up, 10.0f)));
+            m_force_power_jump(m, vadd(vmul(m->last_move, 2.0f), vmul(m->up, 10.0f)), 0);
             m_anim("リングダッシュ");
             return 2;
         }
@@ -24739,17 +24906,18 @@ static int swim_update(Player *m)
     for (int b = 0; b < 3 && sw.on; b++) {
         Hit h[8];
         int n = kcl_query(at[b], rad[b], h, 8);
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < n && sw.on; i++) {
             if (vdot(m->vel, vmul(h[i].n, -1.0f)) < 0.0f) continue;
             sw_add_vel_s(m, h[i].n, h[i].dist); /* mSwim->addVelocity(normal, depth) */
-            if (b == 0) sw_hit_wall(m, h[i].n); else sw_hit_poly(m, h[i].n);
+            if (b == 0) sw_hit_wall(m, h[i].n, h[i].inst); else sw_hit_poly(m, h[i].n);
         }
     }
     V3 c = vadd(vadd(m->pos, vmul(m->up, BODY_RADIUS)), m->vel), gn, wn;
     int wall = 0;
     Hit hh[8];
     int nh = kcl_query(vadd(c, vmul(fo.head, 40.0f)), 40.0f, hh, 8); /* checkHeadPoint */
-    for (int i = 0; i < nh; i++) if (vdot(hh[i].n, m->up) < -0.5f) sw_hit_head(m, hh[i].n, vsub(vadd(c, vmul(fo.head, 40.0f)), vmul(hh[i].n, 40.0f - hh[i].dist)));
+    for (int i = 0; i < nh && sw.on; i++) if (vdot(hh[i].n, m->up) < -0.5f) sw_hit_head(m, hh[i].n, vsub(vadd(c, vmul(fo.head, 40.0f)), vmul(hh[i].n, 40.0f - hh[i].dist)), hh[i].inst);
+    if (!sw.on) return 0; /* (addDamage on the surface closed the swim: tryJetAttack) */
     /* the Binder (radius calcCenterPos's, round his place + _2C4): its deepest floor and wall */
     m_upd_2C4(m);
     m_978 = m->vel;
@@ -24765,8 +24933,9 @@ static int swim_update(Player *m)
     if (wall) { /* a walkable face ahead: mDrawStates._F, _380 */
         float ad = angle_d(m, wn);
         if (ad > 5.0f && ad < 80.0f && vdot(wn, sw.front) < 0.0f) { sw.shore = 1; sw.shore_n = wn; }
-        if (pad_pressed(PAD_SQUARE) || m->spin_timer) sw_hit_wall(m, wn); /* tryWallPunch (in the punch's frames) */
+        if (pad_pressed(PAD_SQUARE) || m->spin_timer) sw_hit_wall(m, wn, b_tri[bw].inst); /* tryWallPunch (in the punch's frames) */
     } else if (ground && ang_abs(gn, m->up) > 0.0873f && vdot(gn, sw.front) < 0.0f) { sw.shore = 1; sw.shore_n = gn; }
+    if (!sw.on) return 0; /* (the same) */
     m->hvel = vtangent(m->vel, m->up); m->vup = vdot(m->vel, m->up);
     /* postureCtrl: _1FC eased to the head */
     if (ang_abs(fo.up, fo.head) > MC.mHeadAngleFixMargin && !blend_sphere(fo.up, fo.head, &fo.up, MC.mHeadRotateRatio))
@@ -25125,11 +25294,14 @@ void game_test_2d_input(int frame)
 /* Mario::saveLastSafetyTrans: on his feet with every ground sensor on (_1C._11), on a Normal / NoSlip / Sand / Glass /
  * WaterBottom / Wet / NoStampSand floor (_960), no wall met, not on a slip polygon, over 160 from the ceiling, under 10
  * over his shadow, on under 15 degrees of an unmoved part: the place 5 / 8 his own, 3 / 8 the ground's corners, within
- * 50 of him (_7D4); the last one kept (_814) while its part has not moved. ponytail: no _96A (setNotSafetyTimer: the
- * push message), no MapObjMoveCollision ground sensor test (0x48), MarioFireDamage not a status here */
+ * 50 of him (_7D4); the last one kept (_814) while its part has not moved; none for 2 frames after a push (_96A:
+ * setNotSafetyTimer in receiveMsgPush, counted down here). ponytail: no MapObjMoveCollision ground sensor test (0x48),
+ * MarioFireDamage not a status here */
+static int m_96a; /* Mario::_96A */
 static void m_save_safety(Player *m)
 {
     if (rec.on || !mgc.s11) return;
+    if (m_96a) { m_96a--; return; }
     switch (m->floor) {
     case 0: case 3: case 13: case 14: case 20: case 21: case 22: case 23: case 30: break;
     default: return;
@@ -25483,8 +25655,9 @@ static void update_mario(void)
  * camera's -z, his distance x (180 - step) / (181 - step), his scale 1 - mBlackHoleScaleSpeed x step (down to
  * mBlackHoleScaleLimit); step 60 the miss (マリオ奈落 / ゲームオーバー: miss() with the abyss's voice), step
  * mBlackHoleHideTime he is hidden (_482) with ブラックホール消滅 (MarioDieBlackHoleVanish).
- * ponytail: no BlackHoleCamera (startBlackHoleCamera) for a hole without its own camera, no star pointer death mode,
- * a build without the miss events (MISS_EVENTS) ends it at the miss */
+ * A hole without its own camera starts the BlackHoleCamera (camera_event_black_hole) unless in a PlaneModeCube.
+ * Its first step starts the star pointer's DemoMarioDeath mode (startStarPointerModeDemoMarioDeath: game_tick).
+ * ponytail: a build without the miss events (MISS_EVENTS) ends it at the miss */
 static void bh_start(Player *m, const Inst *in)
 {
     memset(&bh, 0, sizeof bh);
@@ -25496,7 +25669,7 @@ static void bh_start(Player *m, const Inst *in)
         V3 x, z;
         row_axes(&sc->objs[in->row], &x, &z);
         camera_actor_start(sc->types + 32 * sc->objs[in->row].type, "", (unsigned short)row_camset[in->row], m->up, z, bh.pos);
-    }
+    } else if (!m2.on) camera_event_black_hole(bh.pos, m->pos); /* startBlackHoleCamera (not in a PlaneModeCube: _37) */
     m_anim("ブラックホール落下"); /* changeAnimationNonStop */
     mario_smoke(SMOKE_BLACKHOLE);
     mario_sound("ブラックホール吸い込まれ");
@@ -25762,12 +25935,17 @@ static void m_free_jump(Player *m, V3 v)
  * drop's landing clip (_728), on a floor of code 6 / 0x22 (mCodeJumpPower[0] along his ground's normal), 7 ([1]),
  * 8 ([2]) or 0xB (his last velocity _16C across the gravity at 10, [3] up) a jump is kept (_304, _2E) and made the
  * frame after: tryFreeJump(_304, true), not with no life left. Hurt (MarioStatus_Damage) the status closes, with no
- * life left as a NonStop game over. フリージャンプ and its sounds. Returns _2E: the update ends there.
- * ponytail: the ground's host gets no message 2; tryForceJumpDelay's _2D has no caller here */
+ * life left as a NonStop game over. フリージャンプ and its sounds. Returns _2E: the update ends there. The objects'
+ * delayed jumps go first: _2D (tryForceJumpDelay) tryForceFreeJump(_304), then _2E (tryFreeJumpDelay) as above.
+ * ponytail: the ground's host gets no message 2 */
+static V3 v304;     /* Mario::_304 */
+static int s2D, s2E; /* mMovementStates._2D, _2E */
+/* MR::forceJumpPlayer -> MarioAccess::forceJump: _21, tryForceJumpDelay (the jump made at his next update) */
+static void m_force_jump_delay(V3 v) { mario->squat_lock = 1; s2D = 1; v304 = v; }
+/* MR::jumpPlayer -> MarioAccess::freeJump: _21, tryFreeJumpDelay */
+static void m_free_jump_delay(V3 v) { mario->squat_lock = 1; s2E = 1; v304 = v; }
 static int m_check_force_jump(Player *m)
 {
-    static V3 v304;
-    static int s2E;
     int force = 0;
     V3 v = v3(0, 0, 0);
     if ((m->grounded && !m->jumping) || m->hip == HIP_LAND) {
@@ -25783,6 +25961,14 @@ static int m_check_force_jump(Player *m)
             break;
         }
     }
+    if (s2D) {
+        force = 0;
+        if (life != 0) {
+            if (dmg.st == DMS_DAMAGE) dm_change(m, 0); /* closeStatus */
+            m_force_free_jump(m, v304);
+        }
+        s2D = 0;
+    }
     if (s2E) {
         force = 0;
         if (life != 0) {
@@ -25796,7 +25982,8 @@ static int m_check_force_jump(Player *m)
             dm_game_over_nonstop(1); /* mHealth 0: forceGameOverNonStop */
             dm_change(m, 0);
         }
-        s2E = 1; /* (_21: no jump voice at the next jump, not kept) */
+        m->squat_lock = 1; /* _21 */
+        s2E = 1;
         v304 = v;
         m_anim("フリージャンプ");
         if (!miss_running()) { mario_sound("トランポリンジャンプ大"); mario_sound("声大ジャンプ"); mario_sound("ジャンプ踏切"); } /* isEnableNerveChange */
@@ -26003,6 +26190,8 @@ static void update_mario_(void)
         int on = row_shown(L->row);
         if (on && !L->shown) { /* appear: isUseAppearCamera ? requestStartDemo 出現 : Appear */
             L->appear = launch_appear_frames(L) > 0 ? -1 : 1;
+            L->empty = !small && (int)sc->objs[L->row].type == scene_type(sc, "SuperSpinDriverGreen") &&
+                       !gd_flag_is_on("SpecialStarGreenAll"); /* SuperSpinDriver::appear: offUse, requestEmptyAppear */
             if (L->done >= 0) { seq_done_update(L->done, 1); printf("launch row %d: ドライバ出現済み set" "\n", L->row); } /* updateAlreadyDoneFlag */
         }
         L->shown = on;
@@ -26014,7 +26203,17 @@ static void update_mario_(void)
         else if (L->shine) L->shine--;
         if (on && !L->cool && m->launch != i && L->shine)
             L->lv = se_level(L->start < 45 ? SE_OJ_LV_SPIN_DRV_SHINE : SE_OJ_LV_S_SPIN_DRV_SHINE, &L->pos.x, L->lv);
-        if (!on || L->cool || m->launch == i) L->wait = -1;
+        if (on && !L->appear && L->nonact) { /* exeNonActive / exeEmptyNonActive */
+            if (L->empty && gd_flag_is_on("SpecialStarGreenAll")) L->empty = 0; /* isRightToUse: onUse, NonActive */
+            if (sw_on(&sc->objs[L->row], SW_A)) { /* listenStageSwitchOnA: requestActive (requestAppear / requestEmptyAppear) */
+                L->nonact = 0;
+                L->appear = launch_appear_frames(L) > 0 ? -1 : 1;
+            } else if (!L->empty) {
+                if (L->nonact == 1) { launch_play(L, "nonactive"); L->nonact = 2; } /* first step: startBck NonActive */
+                if (swing) L->rotv = fminf(L->rotv + 0.1f, 0.23f); /* addSwingSignRotateY */
+            }
+        } else if (on && !L->appear && L->empty && gd_flag_is_on("SpecialStarGreenAll")) L->empty = 0; /* exeEmptyWait: onUse, Wait */
+        if (!on || L->cool || m->launch == i || L->appear || L->nonact || L->empty) L->wait = -1; /* not in its Wait nerve */
         else { /* exeWait */
             if (++L->wait == 0) launch_play(L, "wait"); /* first step: startBck Wait */
             if (small) { if (swing) L->rotv += 0.05f; if (L->shine) L->rotv += 0.008f; }
@@ -26037,7 +26236,7 @@ static void update_mario_(void)
             float dist = vlen(vsub(vadd(m->pos, vmul(m->up, BODY_RADIUS)), L->pos));
             if (L->cool || !row_shown(L->row) || dist >= LAUNCH_BIND || !mode_rush(sc->types + 32 * sc->objs[L->row].type))
                 continue;
-            if (L->start >= 45 && L->wait <= 90) continue; /* isNerveEnableBind: sCanBindTime */
+            if (L->wait < 0 || (L->start >= 45 && L->wait <= 90)) continue; /* isNerveEnableBind: in Wait (sCanBindTime) */
             int cap = !swing;
             if (cap && (L->starter || !L->pull || !L->far || dist >= 240.0f)) continue;
             {
@@ -26186,7 +26385,8 @@ static void update_mario_(void)
     }
     /* updateGroundInfo: on his feet (or waiting out mDropWaitTime) he checks his ground before the action */
     V3 p270 = m->pos; /* MarioActor _270: his place before the update */
-    int pgc = !swimming && !m->skate && !m->rabbit && !m->teresa && !fo.on, landed = 0;
+    int pgc = !swimming && !m->teresa && !fo.on, landed = 0; /* (isEnableCheckGround: not swimming;
+                                                              * MarioSkate's and MarioRabbit's ground is checkGround's) */
     if (pgc) {
         int was = m->grounded;
         m->grounded = m_check_ground(m);
@@ -26204,10 +26404,10 @@ static void update_mario_(void)
             ground_inst = m_gtri.inst; ground_sub = m_gtri.sub; ground_prism = m_gtri.prism; ground_attr = tri_attr(&m_gtri);
             se_map_code(KCL_SOUND(ground_attr));
             if (m->hip == HIP_FALL) m_hip_land(m);
-            else if (!m->hip && !dmg.st) m_do_landing(m);
+            else if (!m->hip && !m->rabbit && !dmg.st) m_do_landing(m);
             m->spin_lock = 0; /* checkTornado: after procJump, on the ground (the spin back for the next jump) */
             if (!m->hip) { m->vup = 0; m->hvel = v3(0, 0, 0); }
-            landed = 1;
+            landed = !m->rabbit; /* (MarioRabbit: no procJump; its update reads this frame's ground) */
         }
     }
     /* checkMap's end: sliding on 30 degrees or more, a line from 100 up his ground's normal 150 down the slide (_904)
@@ -26303,7 +26503,7 @@ static void update_mario_(void)
 
     /* MarioActor's Binder (initBinder 60, setBinderOffsetVec _2C4): radius 60 round his place + _2C4, up x 70 on the
      * ground (50 squatting), eased 0.1 a frame to -gravity x 70 off it; checkGround keeps him on the ground. Hanging his
-     * binder is off (MarioHang _F44). Skating, as Rabbit / Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
+     * binder is off (MarioHang _F44). As Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
      * _984), the 0.5 ease on _10._23 / _934 not kept */
     if (m2.on || m2.circ) { /* writeBackPhyisicalVector in 2D: his place on the plane through _688, eased to the centre */
         V3 d = vsub(m->pos, m2.v688);
@@ -26601,11 +26801,13 @@ static void miss_after_wipe(void)
 {
     if (mev.pf == 30) { /* requestEndMissDemo: a comet's scenario has the CometRetryButton (its own PlayerMissLeft) */
         miss_retry = cur_comet()[0] && menu_comet_retry_appear(lives);
+        if (miss_retry) menu_wipe_circle_force(0); /* exeCometRetryAfterMiss: forceOpenWipeCircle */
         if (!miss_retry && !cur_comet()[0]) menu_miss_left_start(lives);
     }
     if (mev.pf++ < 30) return;
     if (miss_retry) { /* CometRetryButton::exeEnd: requestChangeStageAfterMiss / requestChangeStageGoBackAstroDome */
         int r = menu_comet_retry_result();
+        if (r) menu_wipe_circle_force(1); /* CometRetryButton::kill: forceCloseWipeCircle */
         if (r == 1) seq_galaxy_move(SEQ_MISS, NULL, -1, -1, 0);
         else if (r == 2) seq_galaxy_move(SEQ_GALAXY_OUT, NULL, 1, -1, 0);
     } else if (menu_miss_left_dead()) seq_galaxy_move(SEQ_MISS, NULL, -1, -1, 0);
@@ -26693,6 +26895,7 @@ static void miss(void)
 {
 #ifdef MISS_EVENTS
     if (mev.on) return;
+    ride_rush_cancel(); /* MarioActor::forceKill: ACTMES_RUSH_CANCEL to _924 while _934 */
     memset(&mev, 0, sizeof mev);
     mev.on = 1;
     drop_damage(); /* MarioActor::exeGameOver*: damageDropThrowMemoSensor */
@@ -27495,6 +27698,23 @@ static int m_punch_ok(const void *id, V3 c)
     }
     return 1;
 }
+/* MarioActor::attackOrPushSensor as Teresa (MarioActorOffensiveMsg.cpp:95), past the hip drop / punch / trample
+ * tries: a sensor (c, r) within r + mTeresaBodyRadius of his centre _2A0 reflects him off it (doTeresaReflection, not
+ * an auto-rush sensor; ACTMES_TERESA_PLAYER_TOUCH, which only Teresa and Banekiti take), and an enemy sensor (its body
+ * or its attack: isSensorEnemy) ends Boo Mario (setPlayerMode(Normal)). 1 when he touched it: the caller's own
+ * contact (attack, push) is the non-Teresa branch, skipped. selectTeresaThru (auto_efx_bitmap's テレサ時は無視) holds
+ * only for ポール / ポール（鉄骨）, none of these callers; tryGetItem is the items' own */
+static void teresa_reflect(Player *m, V3 n, int effect);
+static int teresa_touch(V3 c, float r, int enemy)
+{
+    if (player_mode != PM_TERESA) return 0;
+    V3 off = vsub(mw.c, c);
+    float sep = vlen(off);
+    if (sep >= r + MC.mTeresaBodyRadius) return 0;
+    if (sep > 1e-4f) teresa_reflect(mario, vmul(vnorm(off), r + MC.mTeresaBodyRadius - sep), 0); /* setLength */
+    if (enemy) set_player_mode(PM_NORMAL, 1);
+    return 1;
+}
 static int mario_offence(const void *id, V3 c, float r, V3 grav)
 {
     tmk_offence = 0;
@@ -27664,20 +27884,48 @@ static void vleaf_mtx(float m[16], V3 side, V3 up, V3 front, float s, V3 pos) /*
     m[12] = pos.x; m[13] = pos.y; m[14] = pos.z;
 }
 
+static const float *vine_rail(const Row *r, u32 *np, float *len) /* its rail and length, NULL none */
+{
+    int closed = 0;
+    const float *pts = r->path >= 0 ? find_rail(scene_blob_g, r->zone, r->path, np, &closed) : NULL;
+    if (!pts || *np < 2) return NULL;
+    *len = 0.0f;
+    for (u32 i = 0; i + 1 < *np; i++) *len += vlen(vsub(v3(pts[3 * i + 3], pts[3 * i + 4], pts[3 * i + 5]), v3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2])));
+    return pts;
+}
+static int vine_npts(float len) { return (int)(len / 30.0f) + 2; } /* PlantRailInfo (speed 30) */
+static int vine_nleaves(float len) { return (int)((len - 100.0f - 200.0f) / (300.0f - 100.0f)) + 2; } /* initLeaf */
+static void vine_need(void) /* game_init: every Plant's points and leaves, as the original's news would make them */
+{
+    nvines_max = 0;
+    int vp = 0, lf = 0, ty = scene_type(sc, "Plant");
+    for (u32 i = 0; ty >= 0 && i < sc->nobjs; i++) {
+        u32 np = 0;
+        float len;
+        if ((int)sc->objs[i].type != ty || !vine_rail(&sc->objs[i], &np, &len)) continue;
+        int nl = vine_nleaves(len);
+        nvines_max++; vp += 2 * vine_npts(len); lf += nl > 0 ? nl : 0;
+    }
+    vines = nvines_max ? mem_alloc(MEM_OBJECTS, (u32)nvines_max * sizeof *vines) : NULL;
+    vine_vp = vp ? mem_alloc(MEM_OBJECTS, (u32)vp * sizeof *vine_vp) : NULL;
+    vine_lf = lf ? mem_alloc(MEM_OBJECTS, (u32)lf * sizeof *vine_lf) : NULL;
+    vine_vp_n = vine_lf_n = 0;
+}
+
 static int vine_of(int row)
 {
     for (int i = 0; i < nvines; i++) if (vines[i].row == row) return i;
-    if (nvines == MAX_VINES) return -1;
+    if (nvines == nvines_max) return -1;
     const Row *r = &sc->objs[row];
     u32 np = 0;
-    int closed = 0;
-    const float *pts = r->path >= 0 ? find_rail(scene_blob_g, r->zone, r->path, &np, &closed) : NULL;
-    if (!pts || np < 2) return -1;
+    float len;
+    const float *pts = vine_rail(r, &np, &len);
+    if (!pts) return -1;
     int k = nvines;
     typeof(&vines[0]) o = &vines[k];
     memset(o, 0, sizeof *o);
     o->row = row; o->rail = pts; o->rail_n = (int)np; o->dir = 1;
-    for (u32 i = 0; i + 1 < np; i++) o->len += vlen(vsub(v3(pts[3 * i + 3], pts[3 * i + 4], pts[3 * i + 5]), v3(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2])));
+    o->len = len;
     o->jump = r->arg[0] != -1 ? (float)r->arg[0] : 30.0f; /* getJMapInfoArg0NoInit */
     o->jump_oy = r->arg[1] != -1 ? (float)r->arg[1] : 0.0f;
     o->demo = r->arg[2] != -1;
@@ -27685,8 +27933,8 @@ static int vine_of(int row)
     o->pos = o->base = vrail_pos(k, 0); /* calcRailStartPointPos */
     o->up = v3(0, 1, 0); o->front = v3(0, 0, 1);
     /* PlantRailInfo (speed 30) */
-    o->n = (int)(o->len / 30.0f) + 2;
-    if (o->n > VINE_PTS) o->n = VINE_PTS; /* ponytail: rails over 7600 cut */
+    o->n = vine_npts(o->len);
+    o->info = vine_vp + vine_vp_n; o->stalk = o->info + o->n; vine_vp_n += 2 * o->n; /* (vine_need sized them) */
     for (int i = 0; i < o->n - 1; i++) vpoint(&o->info[i], vrail_pos(k, 30.0f * i), vrail_tan(k, 30.0f * i), 1.0f);
     vpoint(&o->info[o->n - 1], vrail_pos(k, o->len), o->info[o->n - 2].up, 1.0f);
     o->info[0].side = o->info[o->n - 2].side; o->info[0].up = o->info[o->n - 2].up; o->info[0].front = o->info[o->n - 2].front;
@@ -27697,8 +27945,8 @@ static int vine_of(int row)
     }
     o->stalk[0].pos = o->pos;
     /* initLeaf */
-    o->nleaves = (int)((o->len - 100.0f - 200.0f) / (300.0f - 100.0f)) + 2;
-    if (o->nleaves > VINE_LEAVES) o->nleaves = VINE_LEAVES;
+    o->nleaves = vine_nleaves(o->len);
+    o->leaf = vine_lf + vine_lf_n; vine_lf_n += o->nleaves > 0 ? o->nleaves : 0;
     V3 base = v3(0, 0, 1);
     float lp = o->len - 100.0f;
     for (int i = 0; i < o->nleaves; i++) {
@@ -27827,8 +28075,8 @@ static void vine_release(int k, V3 v, int top) /* endBindAndPlayerJump / ...Forc
     vines[k].rider = 0; vine_ride = -1;
     camera_event_end(); /* endMultiActorCameraAtLanding 掴まり */
     if (mario_anim) mario_play("growplantjump", 1.0f, 0);
-    if (top) m_power_jump(mario, v);
-    else { mario->hvel = v3(0, 0, 0); mario->vup = 0; mario->grounded = 0; mario->jump_kind = 0; mario->air_timer = 0; }
+    if (top) m_end_bind_jump(mario, 3, v, 0x40000000u);
+    else m_end_bind_jump(mario, 2, v3(0, 0, 0), 0);
     vine_set(k, VN_GROWTHWAITINVALID);
     printf("plant %d: let go%s\n", vines[k].row, top ? " at the top" : "");
 }
@@ -27927,7 +28175,7 @@ static int vine_hold(Player *m)
  * the ground unless FreeInvalid; an enemy's attack on him while he holds it lets him go (FreeInvalid) and he takes
  * it; its ride sensor (100, 50 up its point) gets the items while he holds it (collect).
  * ponytail: its top joint not moved (the model drawn as placed; in DemoAppear its instance scaled along its up, its
- * collision left on), NoModel ones have no collision, no isMsgRushCancel */
+ * collision left on). isMsgRushCancel: ride_rush_cancel */
 #define MAX_POLES 64
 enum { PO_FREE, PO_FREEINVALID, PO_START, PO_STARTFAST, PO_WAIT, PO_TURNL, PO_TURNR, PO_TURNEND, PO_CLIMB, PO_FALL,
        PO_HSSTART, PO_HSWAIT, PO_HSEND, PO_HSTURN, PO_DEMOAPPEAR };
@@ -27997,7 +28245,7 @@ static int pole_jump(int k, int handstand, float rot) /* tryJump */
     if (o->square) mario->pos = vadd(mario->pos, vmul(jf, 50.0f)); /* sSquareJumpPosOffset */
     se_start(SE_PM_JUMP_M, &mario->pos.x); se_start(SE_PV_JUMP_JOY, &mario->pos.x);
     pole_release(k, PO_FREEINVALID);
-    m_power_jump(mario, jv); /* endBindAndPlayerJump (the port's binds: m_power_jump) */
+    m_end_bind_jump(mario, 2, jv, 0); /* endBindAndPlayerJump */
     if (mario_anim) mario_play(handstand ? "treehandstandjump" : "walljump", 1.0f, 0);
     return 1;
 }
@@ -28418,9 +28666,8 @@ static void draw_vines(void)
  * FreeInvalid: past 20 frames with Mario within 200. CreeperFlower at the head point, CreeperLeaf (Wait) at the root as
  * placed; the 掴まり camera. ponytail: no rail clipping (12000 from the camera); the stalk through render_strips one
  * segment a strip (Stalk.bti's V over each segment, not 1..0 along the vine; a face one colour, the mean of its two
- * vertex colours); no RushCancel (nothing sends it in the port); rails past 4750 cut (CR_PTS) */
+ * vertex colours). RushCancel: ride_rush_cancel */
 #define MAX_CREEPERS 16
-#define CR_PTS 96
 enum { CR_FREE, CR_FREEINVALID, CR_HANGSTART, CR_HANGUP, CR_HANGDOWN };
 typedef struct { V3 pos, neutral, vel, side, up, front, proj; } CrPoint;
 static struct {
@@ -28429,7 +28676,7 @@ static struct {
     float len, coord, t, speed, bend, bend_bee, jf, ju;
     V3 pos, up, front, bend_dir;
     float leaf_m[16];
-    CrPoint p[CR_PTS];
+    CrPoint *p; /* n (initPoints: as many as its rail needs) */
     u32 lvu, lvd, upse;
 } *creepers; /* (creeper_init: row_table) */
 static int ncreepers, creeper_ride = -1, creeper_test_sq;
@@ -28497,7 +28744,7 @@ static void creeper_init(void)
         float at[3] = {o->pos.x, o->pos.y, o->pos.z};
         mat_translate_rot_scale(o->leaf_m, at, r->rot, r->scale); /* copyTransRotateScale */
         o->n = (int)(o->len / 50.0f) + 1; /* initPoints */
-        if (o->n > CR_PTS) o->n = CR_PTS;
+        o->p = mem_alloc(MEM_OBJECTS, (u32)o->n * sizeof *o->p);
         V3 sum = v3(0, 0, 0);
         for (int k = 0; k < o->n; k++) {
             float d = k < o->n - 1 ? 50.0f * k : o->len;
@@ -28548,6 +28795,27 @@ static void cr_let_go(int k)
     camera_event_end(); /* endMultiActorCamera 掴まり */
     cr_set(k, CR_FREEINVALID);
 }
+/* isMsgRushCancel of the rides Mario holds: Pole (SE_PM_JUMP_M / SE_PV_JUMP_JOY unless a demo runs, mRider off, Free;
+ * its actor camera left to the caller), Plant (endMultiActorCamera 掴まり, mRider off, GrowthWaitInvalid), Creeper
+ * (endMultiActorCamera 掴まり, endBindAndPlayerJump with no speed, FreeInvalid). Sent by MarioActor::forceKill (miss);
+ * its other senders: readyDemo / readyRemoteDemo (a MarioPuppetable demo's start) not here, the port's demos keep no
+ * MovementControlType; tryRushInRush has no caller in the original */
+static void ride_rush_cancel(void)
+{
+    if (pole_ride >= 0) {
+        int k = pole_ride;
+        if (!dx.on) { se_start(SE_PM_JUMP_M, &mario->pos.x); se_start(SE_PV_JUMP_JOY, &mario->pos.x); } /* isDemoActive */
+        pole_ride = -1;
+        pole_set(k, PO_FREE);
+    }
+    if (vine_ride >= 0) {
+        int k = vine_ride;
+        vines[k].rider = 0; vine_ride = -1;
+        camera_event_end();
+        vine_set(k, VN_GROWTHWAITINVALID);
+    }
+    if (creeper_ride >= 0) { cr_let_go(creeper_ride); m_power_jump(mario, v3(0, 0, 0)); }
+}
 static int cr_try_jump(int k) /* tryJump */
 {
     typeof(&creepers[0]) o = &creepers[k];
@@ -28561,7 +28829,7 @@ static int cr_try_jump(int k) /* tryJump */
     cr_anim("growplantjump");
     mario->pos = o->pos;
     cr_let_go(k);
-    m_power_jump(mario, vsub(vmul(lf, o->jf), vmul(CR_G, o->ju))); /* endBindAndPlayerForceWeakGravityJump */
+    m_end_bind_jump(mario, 3, vsub(vmul(lf, o->jf), vmul(CR_G, o->ju)), 0x40000000u); /* endBindAndPlayerForceWeakGravityJump */
     swing_inhibit = 60; /* sStepInvalidSpin */
     if (o->upse) se_stop(o->upse);
     se_start(SE_PV_JUMP_JOY, &mario->pos.x); se_start(SE_PM_JUMP_L, &mario->pos.x); se_start(SE_OJ_CREEPER_FLIP, &o->pos.x);
@@ -28664,7 +28932,7 @@ static void update_creepers(void)
             o->speed = o->speed < 0 ? 0 : o->speed > 20.0f ? 20.0f : o->speed;
             if (o->dir > 0 ? o->coord >= o->len - 80.0f : o->coord <= 80.0f) { /* isRailReachedNearGoal(sHangEndCoord) */
                 cr_let_go(k);
-                mario->hvel = v3(0, 0, 0); mario->vup = 0; mario->grounded = 0; mario->jump_kind = 0; mario->air_timer = 0; /* endBindAndPlayerJump(0) */
+                m_end_bind_jump(mario, 2, v3(0, 0, 0), 0); /* endBindAndPlayerJump(0) */
                 se_start(SE_PV_JUMP_S, &mario->pos.x); se_start(SE_OJ_CREEPER_SWING, &o->pos.x);
                 printf("creeper %d: let go at its root\n", o->row);
             } else {
@@ -29564,7 +29832,7 @@ static void update_okeys(void)
             else o->demo++;
         }
         V3 c = vadd(o->pos, vmul(o->up, 105.0f));
-        if (o->nrv != OK_DEMOSTART && !(o->nrv == OK_APPEAR && o->step <= 60) && mario_touch(c, 105.0f)) { /* isMsgItemGet */
+        if (o->nrv != OK_DEMOSTART && !(o->nrv == OK_APPEAR && o->step <= 60) && (mario_touch(c, 105.0f) || ride_item_touch(c, 105.0f))) { /* isMsgItemGet (a ride's tryGetItem too) */
             okey_se(i, SE_OJ_KEY_SWITCH_GET);
             pad_rumble(RUMBLE_MIDDLE);
             const Row *r = &sc->objs[o->owner];
@@ -29730,7 +29998,7 @@ static void update_bitems(void)
             b->restart = 0;
         }
         V3 sc_ = vadd(b->pos, vmul(vnorm(v3(b->base[4], b->base[5], b->base[6])), 50.0f));
-        if (mario_touch(sc_, 50.0f)) { /* ACTMES_ITEM_GET -> exeCatch */
+        if (mario_touch(sc_, 50.0f) || ride_item_touch(sc_, 50.0f)) { /* ACTMES_ITEM_GET -> exeCatch (a ride's tryGetItem too) */
             pad_rumble(RUMBLE_WEAK);
             if (b->life) { change_item_status(10); fx_named("BenefitItemObj", "GetLifeUp", b->base, NULL, NULL); }
             else { /* BenefitItemObj::exeCatch: requestOneUp, incPlayerLeft, explainOneUpIfAtFirst */
@@ -31566,6 +31834,7 @@ static void basa_update(Kuribo *k)
         return;
     }
     if (msg == MSG_HITALL && !icy) { m_punch(k, k->pos, 0); bb_punch(k, mario->pos, 1); return; }
+    if (teresa_touch(k->pos, 90.0f, 1)) return; /* as Teresa: its body (the attack's 60 inside it) */
     if (k->nrv == BB_HITBACK) return; /* attackSensor: not in HitBack */
     if (vlen(vsub(msens.c, k->pos)) < 60.0f + HIT_BODY_R) {
         if (mario->hip != HIP_FALL && mario_attack(ice ? ATK_FREEZE : swimming ? ATK_STRONG : ATK_ENEMY, k->pos)) { /* BasaBasa.cpp attackSensor: Freeze (ice), EnemyAttackStrong swimming, else EnemyAttack */
@@ -31856,7 +32125,7 @@ static void bbd_update(Kuribo *k)
         }
     } else if (bbd_flying(k) && msg != MSG_NONE) {
         if (msg == MSG_TRAMPLE) mario_trample();
-        if (msg == MSG_HIPDROP) { V3 a = vtangent(vsub(mario->pos, k->pos), k->grav); mario->hip = 0; m_power_jump(mario, vadd(vmul(vlen(a) > 1e-6f ? vnorm(a) : k->qz, 10.0f), vmul(mario->up, 25.0f))); } /* sendMsgAwayJump */
+        if (msg == MSG_HIPDROP) mario_away_jump(); /* sendMsgAwayJump */
         bbd_damage(k);
         return;
     }
@@ -32458,7 +32727,7 @@ static void kanina_update(Kuribo *k)
         if (k->nrv != KA_ATTACK) {
             w_nrv(k, KA_GUARD);
             if (msg == MSG_TRAMPLE) mario_trample();
-            else { V3 a = vtangent(vsub(mario->pos, k->pos), k->grav); mario->hip = 0; m_power_jump(mario, vadd(vmul(vlen(a) > 1e-6f ? vnorm(a) : k->qz, 10.0f), vmul(mario->up, 25.0f))); } /* sendMsgAwayJump */
+            else mario_away_jump(); /* sendMsgAwayJump */
         }
         return;
     }
@@ -34100,6 +34369,7 @@ static void strspider_update(Kuribo *k)
             m_punch(k, body, 0);
             if (k->nrv == SR_SPINNED) { ss_blow(k, mario->pos); printf("string spider row %d blown\n", k->row); }
             else if (ss_spin_hit(k, mario->pos)) { w_nrv(k, SR_SPINNED); printf("string spider row %d spun\n", k->row); }
+        } else if (teresa_touch(body, 80.0f * s, 1)) { /* as Teresa: its body */
         } else if (vlen(vsub(mc, body)) < 80.0f * s + HIT_BODY_R) {
             V3 up = k->qy, top = vadd(k->pos, vmul(up, 80.0f * s)), tu = vsub(mc, top);
             int above = vlen(tu) > 1e-6f && vdot(up, vnorm(tu)) > 0.25f; /* isPlayerExistUp */
@@ -34554,7 +34824,7 @@ static void begospike_update(Kuribo *k)
             mario_attack(ATK_ENEMY, body); /* sendMsgEnemyAttack(Mario) */
             if (k->nrv != BG_TRAMPLEREACTION || k->step >= 30) w_nrv(k, BG_TRAMPLEREACTION);
         } else if (msg == MSG_HIPDROP) { /* forceJumpPlayer(-gravity) */
-            m_set_jv(mario, vmul(k->grav, -15.0f)); mario->hip = 0; mario->grounded = 0; /* (its speed as BegomanSpring's port) */
+            m_force_jump_delay(vmul(k->grav, -1.0f));
         } else if (msg == MSG_HITALL) {
             if (k->nrv == BG_NOCALCWAIT) k->bind_off = 0; /* finishNoCalcWait */
             m_punch(k, body, 2); /* isMsgHitmarkEmit; ATYPE_BEGOMAN */
@@ -35224,8 +35494,7 @@ static void bbego_update(Kuribo *k)
                 printf("boss begoman trampled (life %d)\n", bb.life);
             }
         } else if (msg == MSG_HIPDROP && !bb_hurt(k)) { /* sendMsgAwayJump, TrampleReaction */
-            V3 a = vtangent(vsub(mario->pos, k->pos), k->grav);
-            mario->hip = 0; m_power_jump(mario, vadd(vmul(vlen(a) > 1e-6f ? vnorm(a) : k->qz, 10.0f), vmul(mario->up, 25.0f)));
+            mario_away_jump();
             w_nrv(k, BBG_TRAMPLEREACTION);
         } else if (!bb_hurt(k) && mario_offence(k, body, br, k->grav) == MSG_HITALL) {
             if (!hd_switch_on() && bb_side(k)) { if (!mario->hurt_timer) mario_attack(ATK_FIRERUN, body); w_nrv(k, BBG_PROVOKE); } /* sendMsgEnemyAttackFire */
@@ -35812,7 +36081,8 @@ static void update_kfires(void)
         fx_named("KabokuriFire", "KabokuriFire", m, NULL, &kfs[i]);
         kfs[i].lv = se_level(SE_OJ_LV_PHANTOM_TOACH_BURN, &kfs[i].pos.x, kfs[i].lv);
         V3 c = vadd(kfs[i].pos, vmul(kfs[i].up, 90.0f));
-        if (!mario->hurt_timer && vlen(vsub(mc, c)) < 40.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, c); /* sendMsgEnemyAttackFire */
+        if (teresa_touch(c, 40.0f, 1)) ; /* as Teresa: its body (an enemy sensor) */
+        else if (!mario->hurt_timer && vlen(vsub(mc, c)) < 40.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, c); /* sendMsgEnemyAttackFire */
         if (++kfs[i].t > 320) kfs[i].alive = 0;
     }
 }
@@ -35911,6 +36181,7 @@ static void kabo_update(Kuribo *k)
         return;
     }
     if (msg == MSG_TRAMPLE) { w_nrv(k, KB_TRAMPLED); mario_trample(); return; }
+    if (teresa_touch(body, 100.0f * sy, 1) || teresa_touch(att, 70.0f * sy, 1)) return; /* as Teresa: its body, its attack */
     if (enable_attack && !mario->hurt_timer && mario->hip != HIP_FALL && mario_touch(att, 70.0f * sy)) { hurt_mario(att, 15.0f); w_nrv(k, KB_ATTACKSUCCESS); } /* sendMsgEnemyAttack */
 }
 
@@ -37096,8 +37367,7 @@ static void noko_update(Kuribo *k)
             return;
         }
         if (msg == MSG_HIPDROP && (nk_walk(k) || nk_rattle(k))) { /* receiveHipDrop: sendMsgAwayJump */
-            V3 a = vtangent(vsub(mario->pos, k->pos), k->grav);
-            mario->hip = 0; m_power_jump(mario, vadd(vmul(vlen(a) > 1e-6f ? vnorm(a) : k->qz, 10.0f), vmul(mario->up, 25.0f)));
+            mario_away_jump();
             nk_set(k, NK_SHELLSTART);
             return;
         }
@@ -38804,8 +39074,8 @@ static void sls_player_end(int damage) /* endBindAndPlayerJump(this, 0, 0) / end
 {
     sls_ride = -1;
     mario->up = up_at(mario->pos, mario->up);
-    m_power_jump(mario, v3(0, 0, 0));
-    if (damage) m_damage(mario, v3(0, 0, 0));
+    if (damage) { m_power_jump(mario, v3(0, 0, 0)); m_damage(mario, v3(0, 0, 0)); } /* ...Damage: mode 3, 0xC0000000, type 1 */
+    else m_end_bind_jump(mario, 2, v3(0, 0, 0), 0);
 }
 static void sls_end_bind(int i) /* endBind */
 {
@@ -39790,13 +40060,13 @@ static void break_boxes(void)
         }
     for (int i = 0; i < ninsts; i++)
         if (insts[i].breaks == 1 && (row_step[insts[i].row] & 0x7FFF)) row_step[insts[i].row]--;
-    if (mario->spin_timer <= 0 && !hip_hit)
+    if (mario->spin_timer <= 0 && !hip_hit && wall_punch_inst < 0)
         return;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->breaks || in->breaks >= 3) continue;
         V3 p = v3(in->m[12], in->m[13], in->m[14]);
-        if (hip_hit ? i != hip_inst : in->breaks == 2 || vlen(vsub(c, p)) > in->reach + 120.0f) continue;
+        if (hip_hit ? i != hip_inst : in->breaks == 2 || (i != wall_punch_inst && (mario->spin_timer <= 0 || vlen(vsub(c, p)) > in->reach + 120.0f))) continue; /* (a wall punch: the sendPunch to its collision) */
         if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "PunchBox") && !hip_hit && mario_ground == i) continue; /* receiveMsgPlayerAttack:
             * HitAll not while he is on its body; a hip drop with _8C, set by his ACTMES_FLOOR_TOUCH on it
             * (MarioActor::attackOrPushPolygons) as WoodBox's mFloorTouchTimer: the hip drop that lands on it */
@@ -40741,7 +41011,7 @@ static void update_shellfish(Inst *in, int st)
     if ((g->i & 0x100) && !(g->i & 0x200)) { /* the item taken (its coin's gone; the chip at a touch) */
         int taken = 0;
         if (in->gap == GAP_SHELLCOIN) taken = coins[g->i & 0xFF].alive == PICK_GONE;
-        else if (vlen(vsub(msens.c, g->v)) < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80 */
+        else if (vlen(vsub(msens.c, g->v)) < 80.0f + HIT_BODY_R || ride_item_touch(g->v, 80.0f)) { /* ChipBase's sensor 80 (a ride's tryGetItem too) */
             float m[16];
             basis_matrix(m, g->v, up, vnorm(v3(in->m[8], in->m[9], in->m[10])), 0);
             fx_emit(FX_YELLOWCHIP_GET, m); pad_rumble(RUMBLE_MIDDLE); /* ChipBase::exeGot */
@@ -42717,7 +42987,7 @@ static void update_rbeamers(void)
             float br = o->br;
             int msg = o->nrv == RB_HIDE || o->nrv == RB_DOWN ? MSG_NONE : mario_offence(o, body, br, vmul(up, -1.0f));
             if (msg == MSG_TRAMPLE) { mario_trample(); o->nrv = RB_HOPSTART; o->step = -1; }
-            else if (msg == MSG_HIPDROP) { m_set_jv(mario, vmul(up, 15.0f)); mario->grounded = 0; mario->hip = 0; } /* forceJumpPlayer */
+            else if (msg == MSG_HIPDROP) m_force_jump_delay(up); /* forceJumpPlayer(-mGravity) */
             else if (msg == MSG_HITALL && o->nrv != RB_HOPSTART) { m_punch(o, body, 0); o->nrv = RB_HOPSTART; o->step = -1; }
             V3 out = vtangent(vsub(mc, body), mario->up);
             float l = vlen(out), want = br + 35.0f;
@@ -43202,7 +43472,7 @@ static void wb_release(int b, V3 v, int roll) /* endBindAndPlayerJump(WithRollLa
     wb_ride = -1;
     camera_event_end(); /* endHostCamera */
     mario->up = up_at(mario->pos, mario->up);
-    m_power_jump(mario, v);
+    m_end_bind_jump(mario, roll ? 3 : 2, v, roll ? 0x400000u : 0);
     if (mario_anim) mario_play(roll ? "gcapturebreak" : "spin2nd", 1.0f, 0);
 }
 static void wb_kill(int b)
@@ -43489,7 +43759,7 @@ static int tz_jump(int k) /* tryJump */
     mario->face = fd;
     se_start(SE_PV_JUMP_JOY, &mario->pos.x); se_start(SE_PM_JUMP_M, &mario->pos.x);
     mario->up = up_at(mario->pos, mario->up);
-    m_power_jump(mario, jv); /* endBindAndPlayerWeakGravityJump */
+    m_end_bind_jump(mario, 3, jv, 0); /* endBindAndPlayerWeakGravityJump */
     if (mario_anim) mario_play(vdot(fd, jv) >= 0.0f ? "trapezefrontspin" : "trapezebackspin", 1.0f, 0);
     tz_set(k, TZ_FREEINVALID);
     return 1;
@@ -43977,13 +44247,14 @@ static void update_fpressures(void)
             else { o->grow = -1; o->len = 500.0f; }
         }
         int hot = (o->nrv == FR_RADIATE && st >= 25) || (o->nrv == FR_MARGIN && st < 50);
-        if (hot && in->anim && in->anim->skin && in->anim->skin->njoints > 3 && !mario->hurt_timer) { /* updateHitSensor */
+        if (hot && in->anim && in->anim->skin && in->anim->skin->njoints > 3) { /* updateHitSensor */
             float jm[16];
             mat_mul(jm, in->m, in->anim->world[3]);
             V3 x = vnorm(v3(jm[0], jm[1], jm[2])), a = vadd(v3(jm[12], jm[13], jm[14]), vmul(x, 50.0f)), b = vadd(a, vmul(x, o->len - 50.0f)), d = vsub(b, a);
+            bgb_enemy_attack(a, b, 50.0f, ATK_FIRERUN); /* sendMsgEnemyAttackFire on a BigBubble's ride sensor */
             float t = vdot(d, d) > 0 ? vdot(vsub(mario->pos, a), d) / vdot(d, d) : 0;
             V3 foot = vadd(a, vmul(d, t < 0 ? 0 : t > 1 ? 1 : t));
-            if (vlen(vsub(mc, foot)) < 50.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, foot); /* sendMsgEnemyAttackFire */
+            if (!mario->hurt_timer && vlen(vsub(mc, foot)) < 50.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, foot); /* sendMsgEnemyAttackFire */
         }
         V3 body = vadd(row_pos(r), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), out = vtangent(vsub(mc, body), mario->up);
         float l = vlen(out), want = 70.0f + 35.0f;
@@ -46080,7 +46351,7 @@ static void update_tbox_items(void) /* a chip's or an air bubble's box, opened: 
             if (d < 130.0f + HIT_BODY_R || (mario->spin_timer > 0 && d < 250.0f)) { bubble_break(at); row_hold[in->row] = 1; printf("treasure box row %d: its bubble taken%c", in->row, 10); }
             continue;
         }
-        if (d < 80.0f + HIT_BODY_R) { /* ChipBase's sensor 80: requestGet, exeGot */
+        if (d < 80.0f + HIT_BODY_R || ride_item_touch(at, 80.0f)) { /* ChipBase's sensor 80: requestGet, exeGot (a ride's tryGetItem too) */
             float m[16];
             int yel = item == 2;
             basis_matrix(m, at, vnorm(v3(in->m[4], in->m[5], in->m[6])), vnorm(v3(in->m[8], in->m[9], in->m[10])), 0);
@@ -46200,10 +46471,10 @@ static V3 bigfan_wind(V3 p, float *speed);
  * or hurt). Bubbles touching push apart (0.18) and the bigger one (or Mario's) swallows the other (Merged 45 frames
  * on its nearest face, then its volume added, 5 at most). The shape: OctahedronBezierSurface's 8 triangle patches on
  * its 6 face points (each eased by its deformation speeds: pressure 10, rebound 0.02, damped 0.93), drawn with the
- * BezierSurface tables (bezier_tab.h) at the divide level of its screen radius. ponytail: one texture a GS pass (the
- * env map pass, then the rainbow added at the env map's mean alpha: tools/jpa.py), no isPressedMovingWall, no ground
- * water, no other enemies' attacks, no BigBubbleGoalArea / SwitchArea (none placed), no shadow, no Generate BCK, no
- * pointer nozzle aim, Mario's jump lock of endBindAndPlayerJump (30) not kept */
+ * BezierSurface tables (bezier_tab.h) at the divide level of its screen radius. Enemy attacks on its ride sensor:
+ * bgb_enemy_attack. BigBubbleGoalArea / BigBubbleSwitchArea are never placed (no galaxy has one): no Goal nerve.
+ * ponytail: one texture a GS pass (the env map pass, then the rainbow added at the env map's mean alpha:
+ * tools/jpa.py), no isPressedMovingWall, no ground water, no shadow, no Generate BCK, no pointer nozzle aim, Mario's jump lock of endBindAndPlayerJump (30) not kept */
 #include "bezier_tab.h"
 #define BGB_MAX 16
 #define BGB_GENS 16
@@ -46356,9 +46627,7 @@ static void bgb_release(int jump, V3 v) /* endBindAndPlayerJump (1) / WeakGravit
 {
     bgb_ride = -1;
     mario->up = up_at(mario->pos, mario->up);
-    if (jump) { m_power_jump(mario, v); return; }
-    mario->hvel = vtangent(v, mario->up); mario->vup = vdot(v, mario->up);
-    mario->grounded = 0; mario->jump_kind = 0; mario->air_timer = 0;
+    m_end_bind_jump(mario, jump ? 2 : 3, v, jump ? 0 : 0x800000u);
 }
 static void bgb_kill(BBubble *b) { b->nrv = BGB_DEAD; if (bgb_ride == (int)(b - bgbs)) bgb_ride = -1; } /* makeActorDead: mRider null */
 static void bgb_fx(const BBubble *b, const char *name, V3 up, V3 at)
@@ -46624,6 +46893,27 @@ static void bgb_exe(BBubble *b, int i)
 }
 static int bgb_pushable(const BBubble *b) { return b->nrv == BGB_WAIT || b->nrv == BGB_CAPTURE; }
 static int bgb_sensors(const BBubble *b) { return b->nrv != BGB_DEAD && b->nrv != BGB_APPEAR; } /* invalidateHitSensors until Appear's end */
+/* BigBubble::receiveMsgEnemyAttack: an enemy's attack sensor (r about the point of a..b nearest the bubble) on a
+ * bubble's ride sensor (valid in Capture; isEnemyAttackBreakable) breaks it, its rider getting the attack
+ * (endBindAndPlayerDamageMsg). The senders whose attackSensor takes isSensorPlayerOrRide in the bubble galaxies:
+ * Birikyu (BigBirikyu), HomingKiller, FirePressureRadiate (SpaceMine: bgb_mines). 1: a bubble took it */
+static int bgb_enemy_attack(V3 a, V3 b, float r, int atk)
+{
+    if (bgb_gen_type < 0) return 0;
+    V3 d = vsub(b, a);
+    for (int i = 0; i < BGB_MAX; i++) {
+        BBubble *bb = &bgbs[i];
+        if (bb->nrv != BGB_CAPTURE) continue;
+        float t = vdot(d, d) > 0 ? vdot(vsub(bb->pos, a), d) / vdot(d, d) : 0;
+        V3 p = vadd(a, vmul(d, t < 0 ? 0 : t > 1 ? 1 : t));
+        if (vlen(vsub(p, bb->pos)) >= r + bgb_size(bb)) continue;
+        if (bgb_ride == i) { bgb_release(0, v3(0, 0, 0)); mario_attack(atk, p); }
+        bgb_break(bb);
+        printf("big bubble %d broken by an enemy attack\n", i);
+        return 1;
+    }
+    return 0;
+}
 static void bgb_pairs(void) /* attackSensor body to body: ACTMES_PUSH, ACTMES_BIG_BUBBLE_MERGE */
 {
     for (int i = 0; i < BGB_MAX; i++) {
@@ -47542,10 +47832,9 @@ static int pipe_bind(Player *m)
         if (vlen(vtangent(o->front, o->up)) > 1e-3f) m->face = vnorm(vtangent(o->front, o->up));
         if (pipe_t > 1 && (!mario_anim || mario_anim->done)) {
             float depth;
-            m->vup = o->vf;
-            m->hvel = in_water(o->top, o->up, &depth) ? v3(0, 0, 0) : vmul(vtangent(o->front, o->up), o->hf);
-            m->grounded = 0; m->jump_kind = 0; m->air_timer = 0; m->hip = 0;
-            if (vlen(m->hvel) > 0.1f) m->face = vnorm(m->hvel);
+            V3 h = in_water(o->top, o->up, &depth) ? v3(0, 0, 0) : vmul(vtangent(o->front, o->up), o->hf);
+            m_end_bind_jump(m, 3, vadd(vmul(o->up, o->vf), h), 0xC0000000u); /* endBindAndPlayerForceWeakGravityJumpInputOff */
+            if (vlen(h) > 0.1f) m->face = vnorm(h);
             mario_se(SE_PM_JUMP_M); mario_se(SE_PV_JUMP_JOY); /* exePlayerOut: the bck stopped */
             if (mario_anim) mario_play("earthenpipejump", 1.0f, 0);
             if (row_camset[o->row] != -1) camera_event_stop(); /* the partner's tryHideDown: endMultiActorCamera 出現
@@ -48237,7 +48526,7 @@ static void update_shells(void)
         if (mario->hip == HIP_FALL && vdot(vsub(mario->pos, o->pos), up) > 30.0f) { /* isMsgPlayerHipDrop: HipDropDown */
             o->state = 2; o->t = 0;
             pad_rumble(RUMBLE_MIDDLE);
-            mario->hip = 0; mario->grounded = 0; mario->hvel = v3(0, 0, 0); mario->vup = 1.0f; /* jumpPlayer(-mGravity) */
+            m_free_jump_delay(up); /* jumpPlayer(-mGravity) */
         } else if (mario->vup < 0 && vdot(vsub(mario->pos, o->pos), up) > 30.0f) { /* trampled */
             o->state = 2;
             o->t = 0;
@@ -49094,9 +49383,9 @@ static int note_hidden(int k) /* FlashingCtrl (start(mCounter)): off on the even
 
 /* QuestionCoin::exeThrowActor: Mario held at the binder (sBindStartBlendFrame 0: at once) in mLaunchQuat (the coin's
  * up and side) until step sBindAnimFrame 3, then QuestionCoinJump with its Y x arg0 and the coin is killed.
- * ponytail: endBindAndPlayerJump and ...ForceWeakGravityJump (arg1 0) are both m_power_jump, as the port's other
- * binds; no actor camera, no SE */
-static struct { int row, t; V3 pos, up, face, vel; } qth = {.row = -1};
+ * endBindAndPlayerForceWeakGravityJump with arg1 0 (mIsWeakGravity), else endBindAndPlayerJump (its blend timer 3:
+ * visual). ponytail: no actor camera, no SE */
+static struct { int row, t, weak; V3 pos, up, face, vel; } qth = {.row = -1};
 
 static int qcoin_bind(Player *m)
 {
@@ -49104,7 +49393,7 @@ static int qcoin_bind(Player *m)
     m->pos = qth.pos; m->up = qth.up; m->face = qth.face; /* setBaseTRMtx(mBoundActor) at the binder */
     m->hvel = v3(0, 0, 0); m->vup = 0; m->grounded = 0;
     if (++qth.t < 3) return 1;
-    m_power_jump(m, qth.vel);
+    m_end_bind_jump(m, qth.weak ? 3 : 2, qth.vel, qth.weak ? 0x40000000u : 0);
     if (mario_anim) mario_play("questioncoinjump", 1.0f, 0);
     row_kill(qth.row);
     qth.row = -1;
@@ -49159,6 +49448,7 @@ static void mario_push_out_ex(V3 c, float r, int movable)
     V3 mc = mw.c, delta = vsub(c, mc), radial = vtangent(delta, mario->up);
     float axial = vdot(delta, mario->up), sp = 100.0f + r - vlen(delta);
     if (sp < 0.0f || axial <= -r) return;
+    m_96a = 2; /* setNotSafetyTimer (before the Stick / Crush / isEnableMoveMario / rush checks) */
     if (player_mode == PM_TERESA) { /* attackOrPushSensor as Teresa: within r + mTeresaBodyRadius he bounces off it */
         V3 off = vsub(mc, c);
         float sep = vlen(off);
@@ -49475,7 +49765,7 @@ static void mi_update_one(int i)
         mario_push_out(sc_, k->sens_r); /* attackSensor: sendMsgPush */
         return;
     }
-    if (vlen(vsub(mc, sc_)) > k->sens_r + HIT_BODY_R) return;
+    if (vlen(vsub(mc, sc_)) > k->sens_r + HIT_BODY_R && !ride_item_touch(sc_, k->sens_r)) return; /* (a ride's tryGetItem too) */
     if (morph_t || morph_reset || life <= 0) return; /* MarioActor: _3D8, mMorphResetTimer, mHealth */
     if (mi_take(i)) { /* ATYPE_MORPH_ITEM: the one before revives */
         if (morph_item >= 0 && morph_item != i) mi_revive(morph_item);
@@ -49599,7 +49889,7 @@ static void update_items(void)
         if (in->item == ITEM_ONEUP || in->item == ITEM_LIFEUP || in->item == ITEM_INVINCIBLE) { benefit_update(in); if (row_turn[in->row] == 4 || (in->invisible && row_turn[in->row] == 1)) continue; }
         float r;
         V3 p = item_sensor(in, &r);
-        if (vlen(vsub(c, p)) > r + HIT_BODY_R) continue;
+        if (vlen(vsub(c, p)) > r + HIT_BODY_R && (in->item == ITEM_STAR || !ride_item_touch(p, r))) continue; /* (a ride's tryGetItem) */
         if (in->item == ITEM_STAR) {
             printf("power star %d got\n", ++stars);
             { /* GameDataHolder::setPowerStar: its id (PowerStar arg0, else the scenario's). ponytail: set at the touch,
@@ -49655,6 +49945,7 @@ static void update_items(void)
                 qth.row = in->row; qth.t = 0; qth.pos = p;
                 qth.up = vnorm(vcross(z, x)); qth.face = vnorm(vcross(x, qth.up)); /* mLaunchQuat: makeMtxUpSide */
                 qth.vel = vmul(qth.up, (float)qr->arg[0]);                      /* getYDir x mLaunchSpeed */
+                qth.weak = qr->arg[1] == 0;                                      /* mIsWeakGravity */
                 in->invisible = 1;                                               /* hideModel */
                 if (mario_anim) mario_play("questioncoinjumpstart", 1.0f, 0);
                 se_start(SE_PV_JUMP_JOY, &mario->pos.x);
@@ -53930,16 +54221,33 @@ static float ride_reach(V3 *c)
     if (flf.inst >= 0 && flf.inst < ninsts) { const Inst *in = &insts[flf.inst]; *c = v3(in->m[12], in->m[13], in->m[14]); return 300.0f + 55.0f; } /* Fluff.cpp:298 */
     return 0.0f;
 }
+/* the sensor of the ride Mario is on whose attackSensor does tryGetItem (the largest; its radius + a coin's 55), 0
+ * none: in a BigBubble its ride sensor, on a Tamakoro its Body, a SurfRay / SwingRope / Pole their ride sensors, a
+ * Plant / Trapeze / Fluff (ride_reach) */
+static float ride_sensor(V3 *c)
+{
+    float reach = 0.0f;
+    if (bgb_reach() > reach) { reach = bgb_reach(); *c = bgbs[bgb_ride].pos; }
+    if (tmk_reach() > reach) { reach = tmk_reach(); *c = tmk_body(); }
+    if (sr_reach() > reach) { reach = sr_reach(); *c = sr_body(); }
+    if (swr_reach() > reach) { reach = swr_reach(); *c = swr_body(); }
+    if (pole_reach() > reach) { reach = pole_reach(); *c = pole_body(); }
+    { V3 rc; float rr = ride_reach(&rc); if (rr > reach) { reach = rr; *c = rc; } }
+    return reach;
+}
+/* MR::tryGetItem from that sensor to an item's (p, r) other than a coin or a star piece: ACTMES_ITEM_GET, which
+ * ChipBase, BenefitItemObj, KeySwitch, QuestionCoin and MorphItemObjNeo take as Mario's body touch */
+static int ride_item_touch(V3 p, float r)
+{
+    V3 c;
+    float reach = ride_sensor(&c);
+    return reach > 0.0f && vlen(vsub(p, c)) < reach - 55.0f + r;
+}
 /* r: the item's sensor radius (Coin.cpp:45 55, StarPiece.cpp:109 30) */
 static void collect(Pickup *p, int n, float reach, float r, int *counter, int fx, u32 se)
 {
     V3 c = vadd(mario->pos, vmul(mario->up, BODY_RADIUS));
-    if (bgb_reach() > reach) { reach = bgb_reach(); c = bgbs[bgb_ride].pos; } /* in a BigBubble: its ride sensor gets them */
-    if (tmk_reach() > reach) { reach = tmk_reach(); c = tmk_body(); } /* on a Tamakoro: its Body sensor's tryGetItem */
-    if (sr_reach() > reach) { reach = sr_reach(); c = sr_body(); } /* on a SurfRay: its ride sensor's tryGetItem */
-    if (swr_reach() > reach) { reach = swr_reach(); c = swr_body(); } /* on a SwingRope: its ride sensor's tryGetItem */
-    if (pole_reach() > reach) { reach = pole_reach(); c = pole_body(); } /* on a Pole: its ride sensor's tryGetItem */
-    { V3 rc; float rr = ride_reach(&rc); if (rr > reach) { reach = rr; c = rc; } } /* on a Plant / Trapeze / Fluff */
+    { V3 rc; float rr = ride_sensor(&rc); if (rr > reach) { reach = rr; c = rc; } }
     for (int i = 0; i < n; i++)
         if (pickup_on(&p[i], 1) && (vlen(vsub(p[i].pos, c)) < reach || plane_get(p[i].pos, r))) {
             p[i].alive = PICK_GONE;
@@ -54827,9 +55135,7 @@ static int npc_react(NpcReact *s, V3 body, float rad, V3 up, V3 pos, float near,
         if (msg == MSG_TRAMPLE && !s->c9C) { s->c9C = 30; now |= 1; mario_trample(); }
         else if (msg == MSG_HIPDROP) { /* sendMsgAwayJump */
             now |= 1;
-            V3 a = vtangent(vsub(mario->pos, body), up);
-            mario->hip = 0;
-            m_power_jump(mario, vadd(vmul(vlen(a) > 1e-6f ? vnorm(a) : mario->face, 10.0f), vmul(mario->up, 25.0f)));
+            mario_away_jump();
         }
     }
     if (near > 0.0f && swing_perm && pad_pressed(PAD_SQUARE) && vlen(vsub(mario->pos, pos)) < near) now |= 2; /* isNearPlayer(_12C) */
@@ -55732,8 +56038,8 @@ static void dm_bluestar_update(void)
         if (dm.bs.step == 45) dn_set(&dm.bs, BS_SELECT);
         break;
     case BS_BINDEND: /* endBindAndPlayerWeakGravityLimitJump */
-        mario->hvel = v3(0, 0, 0); mario->vup = 0; mario->grounded = 0;
         mario->up = v3(0, 1, 0);
+        m_end_bind_jump(mario, 3, v3(0, 0, 0), 0x800000u);
         dn_set(&dm.bs, BS_WAIT);
         break;
     }
@@ -59832,7 +60138,8 @@ static void update_km_beams(void)
             b->pos = p;
             km_fx("BossKameckBeam", turt ? "BeamTurtle" : "BeamFire", b->pos, g, b); /* emitBeamEffect */
             if (mario->spin_timer > 0 && vlen(vsub(mc, b->pos)) < 500.0f && turt) { if (!kmb_turtle(i)) kmb_kill(i); break; } /* requestStorm */
-            if (vlen(vsub(mc, b->pos)) < r + HIT_BODY_R) { /* attackSensor */
+            if (teresa_touch(b->pos, r, 1)) ; /* as Teresa: its attack sensor (an enemy one) */
+            else if (vlen(vsub(mc, b->pos)) < r + HIT_BODY_R) { /* attackSensor */
                 if (mario_attack(turt ? ATK_STRONG : b->kind >= KB_FIRE1 ? ATK_FIRERUN : ATK_ENEMY, b->pos)) {
                     if (b->kind != KB_NONE) km_hit_beam(b->lis);
                     kmb_kill(i);
@@ -59894,7 +60201,8 @@ static void update_km_beams(void)
             if (vdot(f->vel, vmul(g, -1.0f)) >= 1.0f) km_se(p, SE_BM_KAMECK_FIRE_BOUND);
         }
         f->pos = p;
-        if (vlen(vsub(mc, f->pos)) < 58.0f + HIT_BODY_R && mario_attack(ATK_FIRERUN, f->pos)) { km_hit_beam(f->lis); kmf_kill(i); continue; }
+        if (teresa_touch(f->pos, 58.0f, 1)) ; /* as Teresa: its attack sensor (an enemy one) */
+        else if (vlen(vsub(mc, f->pos)) < 58.0f + HIT_BODY_R && mario_attack(ATK_FIRERUN, f->pos)) { km_hit_beam(f->lis); kmf_kill(i); continue; }
         float depth;
         if (f->st > 180 || in_water(f->pos, vmul(g, -1.0f), &depth)) kmf_kill(i); /* sLife */
     }
@@ -59936,7 +60244,8 @@ static void update_km_beams(void)
                 printf("kameck turtle %d: trampled, its shell out\n", i);
                 continue;
             }
-            if (mario_touch(body, 50.0f)) { /* attackSensor */
+            if (teresa_touch(body, 50.0f, 1)) ; /* as Teresa: its body (an enemy sensor) */
+            else if (mario_touch(body, 50.0f)) { /* attackSensor */
                 if (st < 300) { /* isEnableAttack (sEnableAttackTime) */
                     if (mario_attack(ATK_FLIP_JUMP, body)) {
                         V3 n = vtangent(vsub(mc, body), g);
@@ -60100,6 +60409,7 @@ static void kameck_update(Kuribo *k)
         else if ((msg == MSG_TRAMPLE || msg == MSG_HIPDROP) && km_down_ok(k)) { /* requestPressDown */
             if (msg == MSG_TRAMPLE) mario_trample();
             km_reset_beam(k); k->bind_off = 0; k->lvt[2] = 1; w_nrv(k, KM_PRESSDOWN);
+        } else if (teresa_touch(body, 120.0f, 1) || teresa_touch(k->pos, 80.0f, 1)) { /* as Teresa: its body, its attack */
         } else if (mario->hip != HIP_FALL && mario_touch(k->pos, 80.0f)) { /* attackSensor: requestAttack */
             if (km_attack_ok(k)) { if (mario_attack(ATK_ENEMY, k->pos)) { km_reset_beam(k); w_nrv(k, KM_HIT); } else mario_push_out(k->pos, 80.0f); }
         }
@@ -60825,6 +61135,97 @@ static void update_appears(void)
 #include "trample_star.inc" /* TrampleStar: trs_* */
 #include "syati.inc" /* Syati / TalkSyati, PrizeRing: sy_*, prg_* */
 #include "surf.inc" /* SurfRay, SurfRayTutorial, PenguinCoach 2 / 3: sr_*, srt_*, pcs_* */
+/* The thrown JetTurtle's eye (attackSensor): the sensors of the AttributeGroupSearchTurtle members the port has, by
+ * kind (1 the walkers that join it: Gesso, Jellyfish, JellyfishElectric, Kameck, Kanina, Pukupuku, Snakehead, TakoHei,
+ * Unizo, NokonokoLand, Poihana; 2 SkeletalFishBaby's four; 3 SkeletalFishBossHead's body and its 16 wounds; 4
+ * SkeletalFishGuard; 5 TreasureBoxCracked; 6 BreakableCage; 7 BossKameck) and index i: -1 past the last, 0 not valid
+ * (dead, hidden, its sensors off), 1 pos / r its sensor. ponytail: the other members (KoopaJrShip, WaterBazooka and
+ * its capsule, HomingKiller, Kiraira, OtaRock, PunchBox, SwitchBox, Shellfish, PenguinRacer, the NPCs) are not
+ * searched, a thrown shell flies straight past them */
+static int jet_cand(int kind, int i, V3 *pos, float *r)
+{
+    float rr = 0.0f;
+    V3 p = v3(0, 0, 0);
+    if (kind == 1) {
+        if (i >= nkuribo) return -1;
+        const Kuribo *e = &kuribo[i];
+        int k = e->kind;
+        if (k != WALK_GESSO && k != WALK_JELLYFISH && k != WALK_JELEC && k != WALK_KAMECK && k != WALK_KANINA && k != WALK_PUKUPUKU &&
+            k != WALK_SNAKEHEAD && k != WALK_TAKOHEI && k != WALK_UNIZO && k != WALK_NOKO && k != WALK_POIHANA) return 0;
+        if (e->state == KURIBO_DEAD || !row_shown(e->row)) return 0;
+        p = vadd(e->pos, vmul(e->up, 60.0f)); rr = 80.0f; /* (the shell's hit list's walker sensor) */
+    } else if (kind == 2) {
+        if (i >= nsfb * 4) return -1;
+        const SfBaby *b = &sfb[i / 4];
+        if (b->dead || !row_shown(b->row) || !b->rc.p) return 0;
+        p = sfb_sensor_pos(b, i % 4); rr = sfb_sensor[i % 4].r;
+    } else if (kind == 3) {
+        if (i > 16) return -1;
+        if (sfk.row < 0 || !sfk.alive || sfk.dead || sfk.hidden || sfk.head_dead || !sfk.hd->skin) return 0;
+        if (i == 0) { p = tb_mulp(sfk.head, v3(0, -120.0f, 320.0f)); rr = 400.0f; }
+        else {
+            float jw[16];
+            sfk_joint_w(sfk.hd, sfk.head, sfk_wound[i - 1].jow ? 3 : 0, jw);
+            p = tb_mulp(jw, vmul(v3(sfk_wound[i - 1].x, sfk_wound[i - 1].y, sfk_wound[i - 1].z), 0.9f)); rr = 270.0f;
+        }
+    } else if (kind == 4) {
+        if (i >= 4) return -1;
+        const SfGuard *g = &sfk.g[i];
+        if (sfk.row < 0 || !g->alive || g->hidden || g->nrv == SG_KILL || g->nrv == SG_WAIT || (g->nrv == SG_NORMAL && g->st < 2)) return 0;
+        p = g->pos; rr = 120.0f;
+    } else if (kind == 5 || kind == 6) {
+        if (i >= ninsts) return -1;
+        const Inst *in = &insts[i];
+        if (!row_shown(in->row)) return 0;
+        if (kind == 5) {
+            if (!in->tbox || row_turn[in->row]) return 0; /* (OpenWait: invalidateHitSensors) */
+            p = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 50.0f)); rr = 200.0f;
+        } else {
+            const char *name = sc->types + 32 * sc->objs[in->row].type;
+            if (in->breaks != 5 || row_dead[in->row] || strncmp(name, "Breakable", 9)) return 0;
+            p = v3(in->m[12], in->m[13], in->m[14]);
+            rr = (!strcmp(name, "BreakableCageL") ? 600.0f : !strcmp(name, "BreakableFixation") ? 425.0f : 300.0f) * in->s;
+        }
+    } else if (kind == 7) {
+        if (i > 0) return -1;
+        if (bk.row < 0 || bk.dead || bk.bn == BKB_DEAD) return 0;
+        p = bk.pos; rr = 300.0f;
+    } else return -1;
+    *pos = p;
+    if (r) *r = rr;
+    return 1;
+}
+/* MarioActor::tryJetAttack to a face's sensor: the collision host `inst` (-1 the map: no sensor) taking
+ * ACTMES_JET_TURTLE_ATTACK from his dummy sensor; *sp that sensor's place. The hosts with a collision that take it and
+ * that he can swim into: TreasureBoxCracked (not the gold one: his sensor is no ATYPE_SPECIAL_WEAPON, its refusal),
+ * BreakableCage (tryBreak), WaterfallCaveCover (Wait: Break). (KoopaJrShip and WaterBazooka are not met swimming) */
+static int m_jet_attack(int inst, V3 *sp)
+{
+    if (inst < 0 || inst >= ninsts) return 0;
+    Inst *in = &insts[inst];
+    if (!row_shown(in->row)) return 0;
+    const char *name = sc->types + 32 * sc->objs[in->row].type;
+    if (in->tbox) {
+        if (row_turn[in->row]) return 0; /* OpenWait / AlwaysOpen */
+        int ok = sc->objs[in->row].arg[2] != 1; /* mOpenCondition */
+        tbox_open(in, 1);
+        *sp = vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 50.0f));
+        return ok;
+    }
+    if (in->breaks == 5 && !row_dead[in->row] && !strncmp(name, "Breakable", 9)) {
+        cage_jet_row = in->row; cage_jet_sc = sc; /* (broken by break_boxes) */
+        *sp = v3(in->m[12], in->m[13], in->m[14]);
+        return 1;
+    }
+    if (st_kind(sc->objs[in->row].type) == ST_WCC) {
+        StSt *g = st_get(in->row);
+        if (g->n) return 0;
+        st_wcc_break(in, g);
+        *sp = v3(in->m[12], in->m[13], in->m[14]);
+        return 1;
+    }
+    return 0;
+}
 /* Test builds: Mario in the boss's SwitchCylinder until it starts, then dropped in a hip drop on its BodyHipDrop part
  * whenever a hit is open; game_bsb_state: sequencer x 100 + nerve */
 int game_test_bsb(void)
@@ -62287,7 +62688,7 @@ void game_update(void)
        * DemoMarioDeath (MarioActor's miss) / PowerStarGetDemo) */
         menu_pointer_request(SPM_GAME);
         if (demo_on || in_opening) menu_pointer_request(SPM_DEMO);
-        if (mev.on) menu_pointer_request(SPM_DEMOMARIODEATH);
+        if (mev.on || bh.on) menu_pointer_request(SPM_DEMOMARIODEATH); /* (the game over nerves; the black hole's from its first step) */
         if (star_demo) menu_pointer_request(SPM_POWERSTARGETDEMO);
     }
     if (!opening_on && starter >= 0 && game_frame == 2) { /* ScenarioStarter::exeRailMove: the flight in (SpinDriverShootPath) */
@@ -62487,7 +62888,7 @@ void game_update(void)
             if (menu_time_limit_up()) { printf("time up" "\n"); miss(); time_on = 2; } /* forceKillPlayerByWaterRace */
         }
     }
-    hip_hit = 0;
+    hip_hit = 0; wall_punch_inst = -1;
     if (!opening_on) game_frame++; /* frames of play: the starter flight begins at 2 */
     hs_flip();
 #ifdef PUSH_TEST

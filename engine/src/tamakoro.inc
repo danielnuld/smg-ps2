@@ -452,8 +452,7 @@ static int tmk_request_end_bind(void) /* requestEndBind */
     if (tmk.nrv == TMK_BINDEND || tmk.nrv == TMK_STANDBYBIND) return 0;
     tmk_mbck("SwingRopeSpin", NULL);
     mario->up = up_at(mario->pos, mario->up);
-    m_force_free_jump(mario, vadd(vmul(tmk.mario_front, -5.0f), vmul(tmk.grav, -35.0f))); /* endBindAndPlayerForceJump sEndBindFrontPower, sEndBindJumpPower */
-    mario->slip_front = 1; /* endRush mode 2: _9 */
+    m_end_bind_jump(mario, 2, vadd(vmul(tmk.mario_front, -5.0f), vmul(tmk.grav, -35.0f)), 0x40000000u); /* endBindAndPlayerForceJump sEndBindFrontPower, sEndBindJumpPower */
     tmk.upper_y = 0.0f;
     tmk.hidden = 1; tmk.sensors = 0; tmk.vel = v3(0, 0, 0);
     tmk_set(TMK_BINDEND);
@@ -1228,9 +1227,7 @@ static void tmt_sensors(void) /* its body (enemy, 100 at 100 up) and push (200, 
         int msg = mario_offence(NULL, body, 100.0f, vmul(tmk.tup, -1.0f));
         if (msg == MSG_TRAMPLE) { se_start(SE_OJ_SIGN_BOARD_TRAMP_PLR, &tmk.tpos.x); mario_trample(); }
         else if (msg == MSG_HIPDROP) { /* sendMsgAwayJump */
-            V3 a = vtangent(vsub(mario->pos, tmk.tpos), tmk.tup);
-            mario->hip = 0;
-            m_power_jump(mario, vadd(vmul(vlen(a) > 1e-6f ? vnorm(a) : tmk.tfront, 10.0f), vmul(mario->up, 25.0f)));
+            mario_away_jump();
         }
     }
 }

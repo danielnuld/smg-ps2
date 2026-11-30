@@ -134,7 +134,7 @@ static int wrd_ride_update(Player *m) /* updateRide */
     if (wrd.rail.coord >= wrd.rail.len) { /* isRailReachedGoal */
         se_start(SE_OJ_WATER_ROAD_BIND_END, &m->pos.x); se_start(SE_PV_JUMP_M, &m->pos.x);
         m->up = up_at(m->pos, m->up);
-        m->hvel = v3(0, 0, 0); m->vup = 0; m->grounded = 0; m->jump_kind = 0; m->air_timer = 0; /* endBindAndPlayerJump(0) */
+        m_end_bind_jump(m, 2, v3(0, 0, 0), 0); /* endBindAndPlayerJump(0) */
         camera_event_end(); /* endMultiActorCamera バインド中 */
         wrd.ride = 0;
         wrd_set(WRD_DISAPPEAR);

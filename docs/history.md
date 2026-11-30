@@ -11,6 +11,23 @@ Four agents in worktrees D:/smg-ps2-wt/{perf,release,goodegg,gaps} (branches age
 build with their own build.sh, run ELFs copied to D:/smg-ps2/out/wt-<name>-<mode>.elf, take PCSX2 in turns through
 `mkdir D:/smg-ps2-wt/pcsx2.lock`; only the release agent writes out/packs). From Git Bash call WSL as
 `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/d/...` (else the /mnt path is rewritten: E_INVALIDARG). Merged:
+- Mario's movement, section 4 of mario-todo.md (2026-11-30, branches mt/s4-{jumps,ledge,shell,transport,suits}, PR
+  from mt/s4-all; build, memcheck (_end -759680 B against the baseline), host tests; **not run in PCSX2 nor against
+  smg-native**). One commit per item: B10 / H14 the forced power jump's second argument, every bind's own end
+  (endBindAndPlayerJump / ForceJump / the WeakGravity variants) for about 30 hosts, forceJumpPlayer / jumpPlayer queued
+  to the next update, the Begoman hip drop's push 1 (was 15), the away-jump message as the original's 飛びすさりジャンプ
+  (left: the spin lock after a bind, the roll-landing bit, blend timers); B13 the slide jump's 30-frame stick lock; B16
+  KoopaJrShip shells in the stomp combo; E3 NoModel poles invisible with unscaled collision, isMsgRushCancel for Pole
+  / Plant / Creeper (demo senders not wired); E4 / E5 Plant and Creeper points sized per rail in the arena (the cap of
+  four Plants lifted); E7 every item taken by the ride's sensor; E8 the branch jump's 16 on world Y; D3 / B8 sendPunch
+  to the wall's owner; F4 / M1 the red / golden shell's homing (jet_cand: the targets ported; others pass, ponytail),
+  the swim attack into walls / ceilings (m_jet_attack) and its damage; H1 / H2 SuperSpinDriver's SW_A NonActive /
+  Appear, green stars until SpecialStarGreenAll, bind only in Wait; H8 JumpStand turned to the stick; H10 the push's
+  not-safe timer _96A; H12 enemy attacks burst the bubble (goal / switch areas placed nowhere); H17 Screw / Valve
+  collisions on their joints (slice.py: needs the repack); J3 _41C held on a bee wall; J6 teresa_touch for the enemies
+  Boo Mario meets; J8 / J10 Ice skate and Spring through checkGround and the 60 binder; K12 BlackHoleCamera for holes
+  without one; K15 the retry wipe and the pointer's death mode at the hole's first frame; L3 _628 read nowhere
+  (comment). What to run later: the end of docs/mario-todo.md.
 - Mario's movement, the code-only batch of 2026-11-29 (mario-todo sections 1-4; branches mt/*, PR from mt/transport;
   build, memcheck (_end -773120 B against the baseline), host tests, logicdiff --selftest; **not run in PCSX2 nor
   against smg-native**). One commit per item, its message names the Petari functions: MLOG_FIND (suit items, rush

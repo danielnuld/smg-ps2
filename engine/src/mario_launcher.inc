@@ -120,8 +120,7 @@ static void ml_landing(int damage) /* doLanding(msg): damage the msg's (endBindA
     m->pos = mla.pp;
     m->up = up_at(m->pos, m->up);
     if (!near0(vtangent(mla.pf, m->up))) m->face = vnorm(vtangent(mla.pf, m->up));
-    m_force_free_jump(m, vmul(mla.reb, 0.4f)); /* sLandingSpeedRatio */
-    m->slip_front = 1; /* endRush mode 2: _9 */
+    m_end_bind_jump(m, 2, vmul(mla.reb, 0.4f), 0); /* sLandingSpeedRatio */
     if (!damage && !v_near0(mla.reb, 0.001f)) { m->land_type = 1; m_set_jv(m, mla.reb); }
     ml_show_model(in, 1);
     if (in) obj_play(in, "Wait", 1, 0);
@@ -265,8 +264,7 @@ static void ml_nerve(void)
             mla.bound = 0;
             m->pos = mla.pp; m->up = up_at(m->pos, mla.pu);
             if (!near0(vtangent(mla.pf, m->up))) m->face = vnorm(vtangent(mla.pf, m->up));
-            m_force_free_jump(m, vsub(vmul(mla.ly, 10.0f), vmul(mla.lz, 10.0f)));
-            m->slip_front = 1; /* endRush mode 2: _9 */
+            m_end_bind_jump(m, 2, vsub(vmul(mla.ly, 10.0f), vmul(mla.lz, 10.0f)), 0);
             mario_se(SE_PV_JUMP_S);
         }
         if (st == 30) { row_turn[mla.row] = 1; mla.row = -1; } /* sWaitFrame: validateHitSensor Bind, Wait */
