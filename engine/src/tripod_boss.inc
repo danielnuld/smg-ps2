@@ -313,7 +313,7 @@ static void tl_control(TbLeg *l) /* control: mEndJointMtx's place, separateAnkle
     tl_sep_yzx(l->axz, l->ax, l->end, l->j60);
     tb_setcol(l->ax, 3, l->fep); tb_setcol(l->axz, 3, l->fep);
     /* attackSensor: its body sensor (radius 1000 at (500, 200, 0) on the end joint) on Mario's */
-    l->press = vlen(vsub(vadd(mario->pos, vmul(mario->up, HIT_BODY_H)), tb_mulp(l->end, v3(500, 200, 0)))) < 1000.0f + HIT_BODY_R;
+    l->press = vlen(vsub(msens.c, tb_mulp(l->end, v3(500, 200, 0)))) < 1000.0f + HIT_BODY_R;
 }
 
 /* --- TripodBoss --- */
@@ -716,7 +716,7 @@ static int tb_wall_part(V3 p, float r, int brk)
 }
 static void tb_wall_push(void) /* the parts' collision against Mario: out of the band to its nearer side */
 {
-    V3 c = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 c = msens.c;
     if (tb_wall_part(c, HIT_BODY_R, 0) < 0) return;
     float ib[16]; tb_inv(ib, tb.wall_m);
     V3 l = tb_mulp(ib, mario->pos); float rr = sqrtf(l.x * l.x + l.z * l.z);
@@ -765,7 +765,7 @@ static void tbk_killer(TbCannon *c) /* HomingKiller: Appear, Move (straight), Ch
     c->lv = se_level(SE_EM_LV_KILLER_FLY, &k->pos.x, c->lv);
     if (!brk) k->pos = vadd(k->pos, vmul(k->front, 12.0f));
     Hit h[1]; h[0].inst = -9;
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     if (!brk && vlen(vsub(mc, k->pos)) < 70.0f + HIT_BODY_R) { mario_attack(ATK_EXPLOSION, k->pos); brk = 1; }
     if (!brk && (c->kph == 3 || t >= 35)) {
         tb_explosion(k->pos, 70.0f); /* attackSensor: the parts' sensors it touches (sendMsgEnemyAttackExplosion) */

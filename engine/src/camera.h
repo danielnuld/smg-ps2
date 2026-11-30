@@ -9,7 +9,9 @@ typedef struct {
     unsigned short cam;        /* CAMS index, 0xFFFF if the stage has no such camera */
     float pos[3], rot[3], scale[3];
     short sw_a, sw_b;          /* CubeCameraArea::movement: valid once SW_A is on, invalid once SW_B is (-1 none) */
-    unsigned char off, pad[3]; /* starts invalid (Validity "Invalid" or a SW_A) */
+    unsigned char off;         /* starts invalid (Validity "Invalid" or a SW_A) */
+    signed char arg1;          /* its Obj_arg1 (Mario's updateCubeCode: 1 mDrawStates._2, 2 _3; 0 in older blobs) */
+    unsigned char pad[2];
 } CamArea; /* 48 bytes, matches tools/camera.py CARE (older blobs: 40, game.c widens them) */
 
 /* One camera of cameraparam.bcam (CAMS chunk, tools/camera.py; defaults already applied). */
@@ -40,6 +42,8 @@ typedef struct { V3 pos, front, up; int jumping; int flying; V3 fly_dir; /* flyi
 
 /* Index of the last area (in the blob's priority order) that contains p, or -1 (AreaObjMgr::find_in). */
 int camera_area_at(const CamArea *a, int n, V3 p);
+/* MR::getAreaObj("CubeCamera", p) for Mario::updateCubeCode: the Obj_arg1 of the valid area holding p, 0 none */
+int camera_area_arg1(V3 p);
 extern int camera_big_bubble; /* MR::isPlayerBindedBigBubble (game.c): the BigBubbleCameraBox areas count */
 /* given by game.c: a stage switch's state (zone, id as placed), and a "Camera" rail by its l_id (CameraRailHolder):
  * its polyline in the world, n points, closed */
