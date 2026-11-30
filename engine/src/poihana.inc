@@ -304,7 +304,7 @@ static void poihana_update(Kuribo *k)
     if (k->bshow) { mario->pos = k->bpos; mario->hvel = v3(0, 0, 0); mario->vup = 0; } /* ACTMES_UPDATE_BASEMTX: his own matrix kept */
     if (!ph_sensors_on(k)) return;
     /* Mario's messages to its body (70 at Body) */
-    V3 body = w_joint(k, m_poihana, 1, v3(0, 0, 0)), ms = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 body = w_joint(k, m_poihana, 1, v3(0, 0, 0)), ms = msens.c;
     int msg = k->bshow ? MSG_NONE : mario_offence(k, body, 70.0f, k->grav);
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) { /* isMsgPlayerTrample / HipDrop */
         if (ph_shocked(k) || ph_in(k, PH_SLEEPSTART, PH_SLEEP, PH_GETUP, -1)) {

@@ -156,7 +156,7 @@ static void rm_player_at(V3 pos, V3 up, V3 front) /* setPlayerBaseMtx: Mario at 
     mario->hvel = v3(0, 0, 0); mario->vup = 0; mario->launch = -1;
 }
 static void rm_player_bck(const char *b) { rm.bck = b; rm.bck_demo = "レース"; } /* startBckPlayer (played while the レース demo holds him) */
-static V3 rm_player_center(void) { return vadd(mario->pos, vmul(mario->up, HIT_BODY_H)); } /* getPlayerCenterPos */
+static V3 rm_player_center(void) { return mw.c; } /* getPlayerCenterPos: _2A0 */
 static void rn_reset_racer(RNpc *t);
 static void sk_init(RNpc *t, const Row *r);
 static void pg_init(RNpc *t, const Row *r, int leader), pg_prep_racer(RNpc *t), pg_reset_racer(RNpc *t);

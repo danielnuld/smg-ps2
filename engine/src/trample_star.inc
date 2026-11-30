@@ -128,7 +128,7 @@ static void trs_update(void)
         s->lod = lod;
         if (s->nrv != TRS_WAIT || trs.host >= 0 || glr_host >= 0 || tz_ride >= 0 || swr_ride || wrd.ride || pole_ride >= 0 || wb_ride >= 0 || mario->launch >= 0) continue;
         /* receiveOtherMsg ACTMES_AUTORUSH_BEGIN from the player's sensor */
-        if (vlen(vsub(mw.c, s->pos)) >= s->r + HIT_BODY_R) continue;
+        if (vlen(vsub(msens.c, s->pos)) >= s->r + HIT_BODY_R) continue;
         V3 vel = vadd(mario->hvel, vmul(mario->up, mario->vup));
         float rate = vlen(vel);
         int best = 0;
