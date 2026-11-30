@@ -26093,7 +26093,10 @@ static void update_mario_(void)
     else if (m->walling) m_wall_update(m);
     else if (m->jumping) { m_proc_jump(m, 0); m_check_hang(m); m_check_wall_stick(m); }
     else { m_main_move(m); m_update_walk_speed(m); bee_on_ground(m); }
-    if (!dmg.st && m->grounded) mw.s30 = mw.s31 = 1; /* actionMain (doFrontStep: MarioFrontStep not ported) */
+    if (!dmg.st && m->grounded) mw.s30 = mw.s31 = 1; /* actionMain. doFrontStep never starts MarioFrontStep: it wants
+                                                       * calcAngleD(_368) under 30 and mAirGravityVec . _374 under 0.25,
+                                                       * and _374 is always -_368 (setGroundNorm, the gravity's change), so
+                                                       * the second is the cosine of the first (over 0.866): not ported */
     m_calc_front_floor(m);
     if (m->s23 && m->grounded && s24 && slip_polygon(m, tri_attr(&t460) & 0x3F, tri_n(&t460))) { /* Mario::update: the slide
         * along the face ahead, half its part into it turned up his ground's normal */
@@ -26132,7 +26135,8 @@ static void update_mario_(void)
     m->s350 = v3(0, 0, 0);
     m_power_moves(m); /* powerAreaMove, powerRailMove */
     m_force_ground(m); /* checkForceGrounding */
-    m_check_step(m); /* checkStep (ponytail: checkBump not ported) */
+    m_check_step(m); /* checkStep. checkBump never starts MarioBump: it wants _4DC valid, which checkAllWall sets only
+                      * past MR::diffAngleAbs(_368, n) > 30.0 (radians, at most pi; the same in the US main.dol, 802D05B8): not ported */
 
     /* MarioActor's Binder (initBinder 60, setBinderOffsetVec _2C4): radius 60 round his place + _2C4, up x 70 on the
      * ground (50 squatting), eased 0.1 a frame to -gravity x 70 off it; checkGround keeps him on the ground. Hanging his
@@ -61968,7 +61972,9 @@ static void wipe_ring_center(void) /* WipeRing::updatePlayerPos: getMarioCenterP
 /* Mario::getCurrentStatus for the MLOG line: the status on top of his stack (changeStatus pushes, the newest on top),
  * from the port's flags; the ones that start over others first. MarioTalk: TalkDirector _59 from prepTalk to termTalk
  * (the port has no Puppetable starts: arg4 always on, so _59 is mDemoType != 0, td.demo). Not ported (never printed):
- * FireDamage 8, AbyssDamage 0xC, Stick 0x16, Bump 0x1E, FrontStep 0x20 */
+ * FireDamage 8, AbyssDamage 0xC; never reached in the original (US main.dol): Stick 0x16 (no actor makes an
+ * ATYPE_BEE_FLOWER sensor), Bump 0x1E (checkAllWall never sets _4DC), FrontStep 0x20 (doFrontStep's two angle tests
+ * exclude each other) */
 static unsigned mlog_status(void)
 {
     static const unsigned char dms[] = {0, 2, 3, 4, 0x14, 9, 0xA, 0xB, 0xD, 0xF, 0xE, 0x19}; /* DMS_* */
