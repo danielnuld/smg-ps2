@@ -367,7 +367,7 @@ static void swr_update(void)
         pole_ride >= 0 || wb_ride >= 0) return;
     float t = vdot(vsub(mario->pos, swr.base), swr.grav) / swr.len;
     V3 sp = vadd(swr.base, vmul(swr.grav, swr.len * (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t)));
-    if (vlen(vsub(msens.c, sp)) >= 200.0f + HIT_BODY_R || !mode_rush("SwingRope")) return;
+    if (!mario_rush_near(sp, 200.0f) || !mode_rush("SwingRope")) return;
     float max = swr.len - 200.0f, c;
     swr.stretched = 0;
     swr.grav = vmul(up_at(mario->pos, vmul(swr.grav, -1.0f)), -1.0f);
