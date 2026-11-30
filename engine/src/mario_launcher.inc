@@ -32,7 +32,6 @@ static struct {
     V3 tp;                  /* mCameraTargetMtx's place (its axes the launcher's) */
     V3 pp, pu, pf;          /* mPlayerMtx: place, Y, Z */
     V3 sp, sv, sy, sz, reb; /* the shell: place, velocity, mBaseMtx's Y / Z, mReboundDir */
-    V3 head;                /* Mario's head vector as the bind ended (_1FC) */
     float rx, ry, bx, by;   /* CameraDPD mRealPointPos / mBlendPointPos */
     float mx;               /* the launcher's m[12] while its model is hidden */
     u32 lv_aim, lv_fly;
@@ -43,7 +42,6 @@ static struct {
 static void ml_set(int n) { mla.nrv = n; mla.st = -1; }
 static int ml_flying(void) { return mla.row >= 0 && mla.bound && mla.nrv == ML_FLIGHT; }
 static int ml_bound(void) { return mla.row >= 0 && mla.bound; }
-static V3 ml_head(void) { return mla.head; }
 static void ml_show_model(Inst *in, int on) /* showModel / hideModel */
 {
     if (!in || on == !mla.hidden) return;
@@ -117,7 +115,7 @@ static void ml_landing(int damage) /* doLanding(msg): damage the msg's (endBindA
     if (mario_anim) anim_play(mario_anim, "wallhit", 1.0f, 0, 15); /* !isBindedGround (the shell has no gravity: never) */
     /* MarioActor::endRush (mode 2: tryForceFreeJump), its front the base matrix's Z; ATYPE_MARIO_LAUNCHER_BIND: _3E 1,
      * mJumpVec = _938 (his last bound move) */
-    mla.bound = 0; mla.head = mla.pu;
+    mla.bound = 0; m_land_head = mla.pu; /* _1FC */
     mario_hidden = 0;
     m->pos = mla.pp;
     m->up = up_at(m->pos, m->up);
