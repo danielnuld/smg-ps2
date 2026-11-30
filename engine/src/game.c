@@ -17160,8 +17160,10 @@ static void m_check_wall_push(Player *m);
  * The gravity is -up; mJumpVec is hvel + up x vup. m->vel is the frame's move (mVelocity).
  * The map: MarioActor's Binder, checkGround, checkAllWall, calcFrontFloor, calcShadowPos (see update_mario_).
  * ponytail: skating, as Rabbit / Teresa Mario keeps the old 50 sphere (collide_n) and its ground;
- * the height over the ground in the air is a probe; no _34 (decideInertiaOnIce / decideOnIceAnimation: its setter is not in the decomp); the quad walk blend
- * (基本: WalkSoft / Walk / Run / Wait at sWeightTable) and その場足踏み (Run / Wait) play their heaviest clip */
+ * the height over the ground in the air is a probe. The quad walk blend (基本: WalkSoft / Walk / Run / Wait at
+ * sWeightTable, its tracks blended by anim.c's calcBlend). mMovementStates._34 (decideInertiaOnIce /
+ * decideOnIceAnimation) is never set in Petari (no write but the word's clears in Mario's constructor and
+ * MarioActorRush): its branches are left out as dead */
 static V3 m_cx, m_cy;          /* the camera's axes on the plane under Mario (calcMoveDir) */
 static V3 m_camx, m_camy, m_camz; /* MarioActor mCamDirX / Y / Z (getCamDirX / Y / Z: Z looks forward) */
 static float ang_abs(V3 a, V3 b);
