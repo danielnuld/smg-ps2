@@ -42664,7 +42664,6 @@ static void wb_kill(int b)
 }
 static void update_wbullets(void)
 {
-    V3 mc = msens.c;
     for (int b = 0; b < MAX_WBULLETS; b++) {
         typeof(&wbs[0]) o = &wbs[b];
         if (!o->alive) continue;
@@ -42691,7 +42690,7 @@ static void update_wbullets(void)
         /* control(): the front turned 2.5 a frame to its velocity on the side's plane */
         turn_on_plane(&o->front, vlen(o->vel) > 1e-6f ? o->vel : g, o->side, cosf(2.5f * 0.0174533f));
         /* AutoRushBegin: Mario touching it */
-        if (wb_ride < 0 && vlen(vsub(mc, o->pos)) < 100.0f + HIT_BODY_R && mario->launch < 0 && pole_ride < 0) {
+        if (wb_ride < 0 && mario_rush_near(o->pos, 100.0f) && mario->launch < 0 && pole_ride < 0) {
             float c = vlen(o->vel) > 1e-6f ? vdot(vnorm(o->vel), g) : 0.0f;
             if (mario->grounded && c > cosf(60.0f * 0.0174533f) && o->sand) o->vel = vtangent(o->vel, g); /* _B1: killVelocityVertical */
             else if (mario->grounded && c > cosf(60.0f * 0.0174533f)) { /* isNearAngleDegree(velocity, gravity, 60): it pops */
@@ -47009,10 +47008,9 @@ static void update_pipes(void)
         return;
     }
     if (mario->launch >= 0) return;
-    V3 c = msens.c;
     for (int i = 0; i < npipes; i++) {
         const Pipe *p = &pipes[i];
-        if (p->partner < 0 || vlen(vsub(c, vsub(p->top, vmul(p->up, 50.0f)))) > 70.0f + HIT_BODY_R) continue;
+        if (p->partner < 0 || !mario_rush_near(vsub(p->top, vmul(p->up, 50.0f)), 70.0f)) continue;
         if (i == pipe_hide || (row_step && (p->mode == 1 || p->mode == 2) && !row_step[p->row])) continue; /* WaitToHideDown / HideDown / Hide */
         V3 d = vsub(mario->pos, p->top);
         if (vlen(vtangent(d, p->up)) > 50.0f && vdot(d, p->up) < -5.0f) continue; /* beside the pipe, below its top */
