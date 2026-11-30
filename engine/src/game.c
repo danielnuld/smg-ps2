@@ -505,6 +505,7 @@ static V3 star_pos(const Inst *in, int *state);
 static V3 tb_unfollow(const Row *r, V3 p); /* TripodBoss (tripod_boss.inc): an area following its joints */
 static int tb_hidden(int row), tb_demo(void);
 static void tb_init(const Scene *s, const unsigned char *blob), update_tb(void), tb_draw(void);
+static void fol_init(const Scene *s, const unsigned char *blob); /* BaseMatrixFollower: gravities / areas on a moving actor */
 static void dd_init(const Scene *s, const unsigned char *blob), update_dd(void), dd_draw(void); /* Dodoryu (dodoryu.inc) */
 static int dd_shot(V3 at);
 static void sf_init(const Scene *s, const unsigned char *blob), update_sf(void), sf_draw(void); /* skeletal_fish.inc */
@@ -3091,6 +3092,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         }
     bk_init(s, blob);
     tb_init(s, blob);
+    fol_init(s, blob);
     dd_init(s, blob);
     kp_init(s, blob);
     sf_init(s, blob);
@@ -17005,6 +17007,128 @@ static int fluff_update(Player *m)
     return 1;
 }
 
+/* BaseMatrixFollowTargetHolder.cpp, GraviryFollower.cpp and AreaObjFollower.cpp after Petari: a gravity or an area
+ * whose placement names a placed actor (JMapLinkInfo::setLinkInfo: the first of MapParts_ID / Obj_ID / ChildObjId,
+ * that actor's l_id in its zone; slice.py FOLT) moves with it. BaseMatrixFollowTargetHolder::movement (a map object
+ * movement) gives each follower its target's follow matrix: the target's base matrix times the inverse of its
+ * placement's (BaseMatrixFollowTarget::set, getJMapInfoMatrixFromRT: no scale). GraviryFollower::update moves the
+ * gravity by it (PlanetGravity::updateMtx: its records from their design place) and keeps it on (mValidFollower)
+ * while the target lives; AreaObjFollower::update keeps it as the area's mFollowMtx (AreaForm's world place) and the
+ * area valid (_15) while the target lives. Dead, both keep their last matrix. The target's base matrix is its
+ * instance's world matrix without its scale (taken after the frame's movers, update_tb's place: the next frame's
+ * Mario and walkers use it). TripodBoss's joints are tb_* (FOLW).
+ * ponytail: a clipped target (GraviryFollower: MR::isClipped) keeps its gravity on, dead is row_dead (broken) only,
+ * the validaters (BossStinkBug, RunawayRabbit: their camera cubes) and the camera cubes (not OBJS rows) are not
+ * followed, a target without an instance stays put, a wire gravity's points do not move */
+typedef struct { short row, target, inst, grav; unsigned char off; float inv[16], f[16]; Gravity g0; } Follower;
+static Follower *fol;
+static int nfol;
+static unsigned char *fol_of_row; /* per OBJS row: its follower + 1, 0 none */
+static V3 fol_mulp(const float *m, V3 p) { return v3(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]); }
+static V3 fol_rotv(const float *m, V3 p) { return v3(m[0] * p.x + m[4] * p.y + m[8] * p.z, m[1] * p.x + m[5] * p.y + m[9] * p.z, m[2] * p.x + m[6] * p.y + m[10] * p.z); }
+static V3 fol_rotv_t(const float *m, V3 p) { return v3(m[0] * p.x + m[1] * p.y + m[2] * p.z, m[4] * p.x + m[5] * p.y + m[6] * p.z, m[8] * p.x + m[9] * p.y + m[10] * p.z); }
+static void fol_rigid_inv(float *o, const float *m) /* (rotation and translation only) */
+{
+    V3 t = fol_rotv_t(m, v3(m[12], m[13], m[14]));
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) o[4 * c + r] = m[4 * r + c];
+    o[3] = o[7] = o[11] = 0.0f;
+    o[12] = -t.x; o[13] = -t.y; o[14] = -t.z; o[15] = 1.0f;
+}
+static void fol_init(const Scene *s, const unsigned char *blob)
+{
+    nfol = 0; fol = NULL; fol_of_row = NULL;
+    u32 sz;
+    const unsigned char *c = blob_chunk(blob, "FOLT", &sz);
+    int n = c ? *(const int *)c : 0, tj = scene_type(s, "TripodBossBaseJointPosition");
+    if (n <= 0) return;
+    if (n > 255) n = 255;
+    const short *p = (const short *)(c + 4);
+    static const float one[3] = {1, 1, 1};
+    fol = mem_alloc(MEM_OBJECTS, (u32)n * sizeof(Follower));
+    fol_of_row = mem_alloc(MEM_OBJECTS, s->nobjs);
+    memset(fol_of_row, 0, s->nobjs);
+    for (int k = 0; k < n; k++) {
+        int row = p[2 * k], t = p[2 * k + 1];
+        if (row < 0 || t < 0 || (u32)row >= s->nobjs || (u32)t >= s->nobjs || fol_of_row[row]) continue;
+        if (tj >= 0 && (int)s->objs[t].type == tj) continue; /* (tb_*) */
+        Follower *f = &fol[nfol];
+        float m0[16];
+        memset(f, 0, sizeof *f);
+        f->row = (short)row; f->target = (short)t; f->inst = -1; f->grav = -1;
+        mat_translate_rot_scale(m0, s->objs[t].pos, s->objs[t].rot, one); /* getJMapInfoMatrixFromRT, inverted */
+        fol_rigid_inv(f->inv, m0);
+        mat_identity(f->f);
+        for (int g = 0; g < ngrav; g++) if (grav[g].row == row) { f->grav = (short)g; f->g0 = grav[g]; break; } /* (its design records) */
+        fol_of_row[row] = (unsigned char)++nfol;
+    }
+    printf("followers: %d gravities / areas follow a placed actor\n", nfol);
+}
+static void update_followers(void) /* BaseMatrixFollowTargetHolder::movement */
+{
+    int moved = 0;
+    for (int k = 0; k < nfol; k++) {
+        Follower *f = &fol[k];
+        if (f->inst < 0 || f->inst >= ninsts || insts[f->inst].row != f->target) { /* (a rebind made the instances again) */
+            Inst *in = row_inst(f->target);
+            f->inst = in ? (short)(in - insts) : -1;
+        }
+        f->off = row_dead[f->target] != 0; /* MR::isDead(getFollowTargetActor()) */
+        if (f->inst < 0 || f->off) continue;
+        float tr[16], nf[16];
+        memcpy(tr, insts[f->inst].m, 64);
+        for (int a = 0; a < 3; a++) { /* (its scale out: the base matrix) */
+            float l = vlen(v3(tr[4 * a], tr[4 * a + 1], tr[4 * a + 2]));
+            if (l > 1e-6f) { tr[4 * a] /= l; tr[4 * a + 1] /= l; tr[4 * a + 2] /= l; }
+        }
+        mat_mul_c(nf, tr, f->inv); /* calcFollowMatrix: getHostBaseMtx() x _0 */
+        if (!memcmp(nf, f->f, 64)) continue;
+        memcpy(f->f, nf, 64);
+        if (f->grav < 0) continue;
+        Gravity *g = (Gravity *)&grav[f->grav]; /* GraviryFollower::update: updateMtx(followMtx) */
+        for (int j = 0; j < 3; j++) {
+            V3 w = fol_rotv(nf, v3(f->g0.m[j][0], f->g0.m[j][1], f->g0.m[j][2]));
+            g->m[j][0] = w.x; g->m[j][1] = w.y; g->m[j][2] = w.z;
+        }
+        V3 t = fol_mulp(nf, v3(f->g0.m[3][0], f->g0.m[3][1], f->g0.m[3][2]));
+        g->m[3][0] = t.x; g->m[3][1] = t.y; g->m[3][2] = t.z;
+        moved = 1;
+    }
+    if (moved) { gravity_reset(); grav_epoch++; } /* (its bounds made again, up_at's answers dropped) */
+}
+static const Follower *fol_row(const Row *r) /* the row's follower, NULL none */
+{
+    int i = fol_of_row ? (int)(r - sc->objs) : -1;
+    return i >= 0 && (u32)i < sc->nobjs && fol_of_row[i] ? &fol[fol_of_row[i] - 1] : NULL;
+}
+static int fol_grav_off(int g) /* GlobalGravityObj's gravity: mValidFollower off */
+{
+    const Follower *f = g >= 0 && g < ngrav ? fol_row(&sc->objs[grav[g].row]) : NULL;
+    return f && f->off;
+}
+static int fol_area_off(const Row *r) /* AreaObj::isValid: _15 off (AreaObjFollower) */
+{
+    const Follower *f = fol_row(r);
+    return f && f->off;
+}
+static V3 fol_unfollow(const Row *r, V3 p) /* AreaForm's isInVolume: p taken back to the area's design place */
+{
+    const Follower *f = fol_row(r);
+    if (!f) return p;
+    p = v3(p.x - f->f[12], p.y - f->f[13], p.z - f->f[14]);
+    return fol_rotv_t(f->f, p);
+}
+static V3 fol_pos(const Row *r) /* the area's placement where it follows (calcWorldPos) */
+{
+    const Follower *f = fol_row(r);
+    return f ? fol_mulp(f->f, row_pos(r)) : row_pos(r);
+}
+static void fol_axes(const Row *r, V3 *x, V3 *z) /* (and its axes: calcWorldRotate) */
+{
+    const Follower *f = fol_row(r);
+    row_axes(r, x, z);
+    if (f) { *x = fol_rotv(f->f, *x); *z = fol_rotv(f->f, *z); }
+}
+
 /* WaterArea.cpp (WaterCube / WaterSphere / WaterCylinder areas): p in water, *depth how far under its surface (the
  * box / cylinder top, the sphere's skin along up) */
 static int area_inside(const Row *r, V3 p);
@@ -17038,12 +17162,12 @@ static int in_water(V3 p, V3 up, float *depth)
             return 1;
         }
         if ((r->type != types[0] && r->type != types[1] && r->type != types[2]) || !row_shown(i) || !area_inside(r, p)) continue;
-        if (depth) {
-            if (r->type == types[1]) *depth = 500.0f * r->scale[0] - vdot(vsub(p, row_pos(r)), up) ; /* the sphere's top along up */
+        if (depth) { /* (fol_*: where a followed area is) */
+            if (r->type == types[1]) *depth = 500.0f * r->scale[0] - vdot(vsub(p, fol_pos(r)), up) ; /* the sphere's top along up */
             else {
                 V3 x, z;
-                row_axes(r, &x, &z);
-                *depth = (r->type == types[2] ? 500.0f : 1000.0f) * r->scale[1] - vdot(vsub(p, row_pos(r)), vcross(z, x));
+                fol_axes(r, &x, &z);
+                *depth = (r->type == types[2] ? 500.0f : 1000.0f) * r->scale[1] - vdot(vsub(p, fol_pos(r)), vcross(z, x));
             }
         }
         return 1;
@@ -23179,7 +23303,7 @@ static int water_info(WInfo *w, V3 p, V3 grav, int skip)
     if (w->row < 0) return 0;
     if (w->kind == 4) return or_info(w->row, w, p, grav);
     const Row *r = &sc->objs[w->row];
-    V3 ctr = row_pos(r);
+    V3 ctr = fol_pos(r); /* (an area following a part: where it is) */
     if (w->kind == 2) { /* OceanSphere::calcWaterInfo */
         float rad = 100.0f * r->scale[0];
         V3 off = vsub(p, ctr), ug = vmul(grav, -1.0f);
@@ -23214,7 +23338,7 @@ static int water_info(WInfo *w, V3 p, V3 grav, int skip)
     }
     int ctr_, shape = area_type((int)r->type, &ctr_);
     V3 x, z;
-    row_axes(r, &x, &z);
+    fol_axes(r, &x, &z);
     V3 y = vcross(z, x);
     if (shape == 0) { /* AreaFormCube (Cube1: its base at the placement) */
         V3 d = vsub(p, ctr);
@@ -46949,6 +47073,8 @@ static int area_type(int t, int *centered)
 static int area_inside(const Row *r, V3 p)
 {
     p = tb_unfollow(r, p); /* (BaseMatrixFollower: a TripodBoss joint's) */
+    if (fol_area_off(r)) return 0; /* (AreaObjFollower: its target dead, the area invalid) */
+    p = fol_unfollow(r, p);   /* (the other targets') */
     V3 d = vsub(p, row_pos(r)), x, z;
     int centered, shape = area_type((int)r->type, &centered);
     if (shape == 2) return vlen(d) < 500.0f * r->scale[0];
@@ -47015,7 +47141,8 @@ static void update_switches(void)
     for (int i = 0; i < ngrav && i < 2048; i++) { /* GlobalGravityObj::updateSwitch: SW_A on, SW_B off.
                                                    * ponytail: SW_SLEEP (useStageSwitchSleep) not honoured */
         const Row *r = &sc->objs[grav[i].row];
-        unsigned char off = (r->sw[SW_A] >= 0 && !sw_on(r, SW_A)) || (r->sw[SW_B] >= 0 && sw_on(r, SW_B));
+        unsigned char off = (r->sw[SW_A] >= 0 && !sw_on(r, SW_A)) || (r->sw[SW_B] >= 0 && sw_on(r, SW_B)) ||
+                            fol_grav_off(i); /* (PlanetGravityManager: mValidFollower) */
         if (grav_off[i] != off) { grav_off[i] = off; grav_epoch++; }
     }
     if (gravity_off != grav_off) { gravity_off = grav_off; grav_epoch++; }
@@ -62431,6 +62558,7 @@ void game_update(void)
     update_bsb();
     update_bk();
     update_tb();
+    update_followers();
     update_dd();
     update_kp();
     update_sf();
