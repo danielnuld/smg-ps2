@@ -18853,6 +18853,11 @@ static void m_cancel_tornado(Player *m) /* cancelTornadoJump */
     m->spin_lock = 1;
     ss_boost.t = 0; /* _426 */
 }
+/* Mario::startTornadoCentering (MarioAccess::tornadoJump / tornadoJumpMini, the sensor that bound him: _928):
+ * taskOnTornadoCentering (pushTask 0x400, run by callExtraTasks) for 30 frames (_A34) moves him across the gravity
+ * towards the sensor's host (the Sandstorm's place) by 10 / that distance of it (the distance 10 at least, the ratio
+ * 0.1 at least): 10 a frame, more from over 100 away */
+static struct { int n; const V3 *at; } m_tcent; /* _A34, _A38's host's mPosition */
 /* resetTornado: the tornado off (_F, _544), mYAngleOffset 0 (its 150 AtField: m_create_at_field) */
 static void m_reset_tornado(Player *m)
 {
@@ -25913,6 +25918,12 @@ static void update_mario_(void)
         else { m->slip_move = vmul(m->slip_move, MC.mInertiaSlipTurn); m->vel = vadd(m->vel, m->slip_move); }
     }
     if (m_slide.n) { m->vel = vadd(m->vel, m_slide.v); m_slide.n--; } /* callExtraTasks: taskOnSlide */
+    if (m_tcent.n) { /* callExtraTasks: taskOnTornadoCentering (addTrans) */
+        V3 d = vtangent(vsub(*m_tcent.at, m->pos), m->up);
+        float l = vlen(d), k = 10.0f / (l < 10.0f ? 10.0f : l);
+        m->pos = vadd(m->pos, vmul(d, k < 0.1f ? 0.1f : k));
+        m_tcent.n--;
+    }
     if (m->rot_task) { /* callExtraTasks: taskOnRotation (4) */
         if (!m_anim_on("ヘリコプタージャンプ")) { m_yangle = 0.0f; m->rot_task = 0; }
         else m_yangle += m_rising(m) ? MC.mTrampleBegomaRotRise : MC.mTrampleBegomaRotFall;
@@ -44554,8 +44565,9 @@ static void draw_gulls(void)
  * (StormWait, its SW_A off, the CHANCE level SE) until his spin (from step 15) throws him up: a tornado jump
  * (SunakazeKun's the mini one: setRocketBooster 0.0001 along his up x 1.6 a frame for 25 frames, else x 1.532 for
  * 28), StormEnd (StepEnd frames without its binder, SW_A on). arg0: two SunakazeKunTrap hammers (200 up, 220 out,
- * turning 4 degrees a frame about the world Y, bobbing 40 x sin(5 t)) hurt him strongly (40). ponytail: no actor
- * camera, no star piece sensor, no tornado centering / tilt */
+ * turning 4 degrees a frame about the world Y, bobbing 40 x sin(5 t)) hurt him strongly (40). Its actor camera
+ * (initActorCamera: its CameraSetId) runs from tryStartBind to endBind; the jump centres him on it
+ * (startTornadoCentering). ponytail: no star piece sensor */
 #define MAX_STORMS 16
 enum { SS_NONACTIVE, SS_WAIT, SS_STORM, SS_ADJUST, SS_FIX, SS_END };
 static const struct { const char *name; float h, rate, min; int storm, adjust, end; float bind, rot, rad; } ss_par[3] = {
@@ -44563,7 +44575,7 @@ static const struct { const char *name; float h, rate, min; int storm, adjust, e
     {"TwisterSan", 600.0f, 0.5f, 100.0f, 55, 30, 50, 800.0f, 7.0f, 330.0f},
     {"TwisterSanSlim", 850.0f, 0.3f, 100.0f, 55, 30, 50, 800.0f, 10.0f, 180.0f},
 };
-static struct { int row, init, nrv, step, c8, bound; float coord, b8, bc, c0, c4, cc, trot[2]; V3 front, pos, toff[2]; u32 lv[3]; } sss[MAX_STORMS];
+static struct { int row, init, nrv, step, c8, bound, cam; float coord, b8, bc, c0, c4, cc, trot[2]; V3 front, pos, toff[2]; u32 lv[3]; } sss[MAX_STORMS];
 static int ss_of(int row)
 {
     for (int i = 0; i < nsss; i++) if (sss[i].row == row) return i;
@@ -44611,8 +44623,10 @@ static int ss_try_jump(int k, int t) /* tryTornadoJumpPlayer: endBind */
     V3 up = up_at(o->pos, m->up);
     o->bound = 0; ss_ride = -1;
     pad_rumble(RUMBLE_STRONG); /* Sandstorm::endBind */
+    if (o->cam) { camera_event_end(); o->cam = 0; } /* endActorCamera(_8C, true, -1) */
     m->up = up_at(m->pos, m->up);
     m->tornado_t = MC.mTornadoTimeAir; /* MarioAccess::tornadoJump: _544 */
+    m_tcent.n = 30; m_tcent.at = &o->pos; /* startTornadoCentering(_928) */
     m->jump_kind = 8; m->spin_kind = 0; /* tryTornadoJump */
     m_set_jv(m, vadd(vmul(m->face, m->walk * MC.mJumpTornadoSpeed), vmul(m->up, MC.mJumpHeight[8])));
     m->digital = 0; m->tornado = 1; /* _E, _F */
@@ -44673,6 +44687,12 @@ static void update_storms(void)
                 if (vlen(vsub(mc, foot)) < rad + HIT_BODY_R) {
                     o->bound = 1; ss_ride = k;
                     pad_rumble(RUMBLE_STRONG); /* tryStartBind */
+                    if (row_camset[in->row] != -1) { /* startActorCameraTargetSelf(_8C): its CameraSetId's camera, its base matrix */
+                        float cm[16];
+                        ss_mtx(k, cm);
+                        o->cam = camera_actor_start(sc->types + 32 * r->type, "", (unsigned short)row_camset[in->row], v3(cm[4], cm[5], cm[6]),
+                                                    v3(cm[8], cm[9], cm[10]), o->pos);
+                    }
                     o->b8 = o->bc = o->c0 = o->c4 = 0; o->c8 = 0;
                     o->cc = pr->storm * vdot(vsub(mario->pos, o->pos), up) / pr->bind;
                     mario_play("stormin", 1.0f, 0); se_start(SE_PV_UPSET, &mario->pos.x);
