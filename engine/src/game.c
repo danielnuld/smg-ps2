@@ -17595,6 +17595,15 @@ static void m_input_stick(Player *m)
 
 static void m_retain(Player *m);
 
+/* m_dsA is mDrawStates._A (checkGround's WKFALL nudges at an edge, the shadow's danger pull; cleared every frame by
+ * updateAndClearStrideParameter) and _414 (15 frames after 崖ふんばり ran out off the ground: checkGround takes no
+ * sensor off his height, checkGroundOnSlope looks 20 down; updateTimers counts it down, checkHang clears it).
+ * m_wkA: this frame's WKFALL _A (the port's binder clears m_dsA before MarioAnimator::update reads it); m_ds18:
+ * mDrawStates._18 (+後ろ2WKFALL) and its count _3C6 (updateGroundInfo); m_ds19: mDrawStates._19 (a sensor of
+ * checkGround on a Fur face: updateBeeStickMode). All cleared each frame with mDrawStates_WORD. */
+static int m_414, m_wkA, m_ds18, m_3C6, m_ds19;
+static int mg_cannonfleet(void);
+static int m_is_dossun(int i);
 static int m_enable_turn(const Player *m) /* isEnableTurn */
 {
     return m->grounded && !m->turn_brake && !m->s23 && !m_dsA && !m->squat && !m->magic && !m->hip && !m->spin_timer && !m2.on &&
@@ -18544,7 +18553,7 @@ static int bee_entry_wall_walk(Player *m, V3 pos, V3 n)
  * (1000; in a BeeWallShortDistArea mBeeWallWalkCancelRadiusShort, 300) above it (mVerticalSpeed), a Normal wall met in a
  * jump or (not jumping) at once, 5 frames count it down; at 0 he jumps off (_408 mBeeGravityPowerTime, his air time
  * inhibit - 5, 100 pushed along _45C's normal, the field gravity's part of the jump cut) and 60 frames pass before it
- * sticks again. mDrawStates._15 is checkHeadPoint's Fur hit. ponytail: mDrawStates._19 (its setter is not in Petari) read as off */
+ * sticks again. mDrawStates._15 is checkHeadPoint's Fur hit, _19 checkGround's (a ground sensor on Fur) */
 static void bee_mode_gravity(Player *m, V3 up0)
 {
     V3 field = m->up, g = vmul(m->up, -1.0f), g0 = vmul(up0, -1.0f);
@@ -18574,7 +18583,7 @@ static void bee_mode_gravity(Player *m, V3 up0)
         }
     }
     if (!stuck && m->bee_wall) { /* updateBeeStickMode */
-        int detach = 0, fur = m_shadow_wall_code(WALL_FUR);
+        int detach = 0, fur = m_ds19 || m_shadow_wall_code(WALL_FUR); /* mDrawStates._19, else _45C's Fur */
         float cancel = area_obj("BeeWallShortDistAreaCube", m->pos) >= 0 ? MC.mBeeWallWalkCancelRadiusShort : MC.mBeeWallWalkCancelRadius;
         float vs = m_vspeed(m); /* mVerticalSpeed */
         if (fur && !m->s9F2) {
@@ -21504,8 +21513,8 @@ static int m_wall_update(Player *m)
  * wall walks him sideways at 6 (壁右歩き / 壁左歩き, 1 + 0.25 x its part into the wall less), let go he waits (壁ウエイト),
  * the stick off it lets go (turned off it beyond 0.707), A jumps off it, the spin punches off it, off his feet he drops.
  * A wall face under mForceWallAngle stops the walk at speed index 1; walking into a wall of the back jump codes
- * (checkWallJumpCode) throws him off it first; never while he carries a shell (MarioActor _468). ponytail:
- * mDrawStates._A (the edge nudges) is never set, no mTornadoRestartTime (_40A) in forceStopTornado, no startBas */
+ * (checkWallJumpCode) throws him off it first; never while he carries a shell (MarioActor _468), nor at an edge's
+ * nudge (mDrawStates._A). ponytail: no mTornadoRestartTime (_40A) in forceStopTornado, no startBas */
 enum { WALLC_NOTSIDESTEP = 5 };
 static void side_step_start(Player *m) /* MarioSideStep::start */
 {
@@ -22137,6 +22146,7 @@ static float m_dist_to_ceil_head(Player *m) /* calcDistToCeilHead: up 80 from hi
 }
 static int hang_update(Player *m) /* MarioHang::update; 0: closed */
 {
+    m_dsA = 0; /* mDrawStates._A */
     if (hg.def && mario_anim && !mario_anim->loop && mario_anim->done) { m_anim(hg.def); hg.def = NULL; }
     V3 n = tri_dir_out(&hg.wall, hg.v28);
     m_front(m, vmul(n, -1.0f));
@@ -22355,12 +22365,13 @@ static void m_check_hang(Player *m) /* checkHang */
         hg.s1E = 0;
     }
 ground:
-    if (hg.on) /* updateGroundInfo (checkGround) until he has ground, 1 ahead and up at a time, 10 times at most.
-                * ponytail: _414 is not kept */
+    if (hg.on) { /* _414 0, then updateGroundInfo (checkGround) until he has ground, 1 ahead and up at a time, 10 times at most */
+        m_414 = 0;
         for (int i = 0; i < 10; i++) {
             if ((m->grounded = m_check_ground(m))) return;
             m->pos = vadd(m->pos, vadd(m->face, m->up));
         }
+    }
 }
 /* after his move: recordLastGround, then checkAllWall and calcShadowPos from there */
 static int m_pg; /* this frame's ground came from m_check_ground (mGroundPos, the last ground recorded there) */
@@ -22406,8 +22417,17 @@ static int m_set_ground(Player *m, const Tri *t, V3 at) /* setGroundNorm, mGroun
  * Sensors: 3 lines down 100 from 30 up, 50 out along his front on the shadow's plane and turned 120 degrees twice
  * (a 4th under him standing), a hit within 30 of his height, under 80 degrees and not steeper than _3C (-0.515);
  * the simple check (sliding, Teresa, or on more than mFlatAngle - 5 with no flatter face under him): one line down
- * 60 (+ 2 x the slope over 30, up to 40). ponytail: no WKFALL nudges at an edge, _414, _10._22, _1C._13 / _14, Fur,
- * the sliding select by _16C, force Trans (_D) */
+ * 60 (+ 2 x the slope over 30, up to 40; 20 for _414). While 崖ふんばり runs the sensors turn about -gravity, not the
+ * shadow's normal; _414 drops any sensor off his height; a sensor on Fur sets mDrawStates._19. The WKFALL nudges
+ * (not on CannonFleetGalaxy's Dossun, fainting, damaged, talking or hanging): standing still (the 4th line) with
+ * nothing under him, or on a Slide floor: the front sensor off, 6 ahead (no front wall) and 3 to the side whose
+ * sensor is off (unless a wall that side; then the 6 taken back); front on but both sides off, his walk stopped:
+ * landed under 24 frames ago moving ahead, 3 ahead (no front wall met), else 6 back (no back wall; mDrawStates._18)
+ * and after 8 frames of that 5 to the side; on a Slide floor one side off, 5 to the other (both on, 5 ahead). Each
+ * sets mDrawStates._A. ponytail: _1C._13 / _14 (same sensor / same slope counts) and _8EC not kept, their readers
+ * (MarioAccess::isOnActor, MarioEnforce's _8C8, getGravityVec's _374, the Wait posture) are not in the port;
+ * mMovementStates._18 / _10._10 (a turning carrier, MarioEnforce) read as off; the sliding select by _16C, force
+ * Trans (_D) */
 static struct { int s14, s36, s22, s11; } mgc; /* mMovementStates._14 (no ground last check), _36 (the simple check), _10._22
                                                  * (MarioActor::movement held the last slide back: no pull), _1C._11 (every
                                                  * sensor of the check on ground) */
@@ -22425,11 +22445,12 @@ static int m_check_ground(Player *m)
         simple = 1;
         if (map_poly(vsub(m->pos, vmul(g, 30.0f)), vmul(g, 100.0f), NULL, &t) && angle_d(m, tri_n(&t)) < MC.mFlatAngle - 5.0f) simple = 0;
     }
+    V3 nrm = m_anim_on("崖ふんばり") ? m->up : sn; /* the sensors' plane: -getGravityVec, else _45C's normal */
     if (mgc.s14 ? mgc.s36 : simple) { /* checkGroundOnSlope */
         mgc.s36 = 1;
-        if (near0(sn) || near0(vtangent(m->face, sn))) return 0;
+        if (near0(nrm) || near0(vtangent(m->face, nrm))) return 0;
         mgc.s14 = 1;
-        float dist = rising ? 10.0f : 60.0f;
+        float dist = rising ? 10.0f : m_414 ? 20.0f : 60.0f;
         if (m->grounded) dist += 2.0f * fminf(fmaxf(angle_d(m, m->ground_n) - 30.0f, 0.0f), 40.0f);
         if (m->slider) dist = 100.0f;
         if (!map_poly(vsub(m->pos, vmul(g, 30.0f)), vmul(g, dist), &hp, &t)) return 0;
@@ -22451,27 +22472,76 @@ static int m_check_ground(Player *m)
         return 1;
     }
     mgc.s36 = 0;
-    if (near0(sn)) return 0;
-    V3 off = vtangent(m->face, sn);
+    V3 off = vtangent(m->face, nrm);
     if (near0(off)) return 0;
     off = vmul(vnorm(off), 50.0f);
+    if (near0(nrm)) return 0;
     mgc.s14 = 0;
     const float maxd = rising ? 10.0f : 30.0f;
     int count = !m->tsi && m->grounded && !m->jumping && !m->s23 ? 4 : 3, hit[4] = {0}, n_hit = 0;
+    if (m_anim_on("壁押し")) count = 4;
     for (int i = 0; i < count; i++) {
         V3 start = i == 3 ? vsub(m->pos, vmul(g, 30.0f)) : vsub(vadd(m->pos, off), vmul(g, 30.0f));
         hit[i] = map_poly(start, vmul(g, 100.0f), &p[i], &ts[i]);
         if (i == 3) break;
         if (hit[i]) {
             V3 n = tri_n(&ts[i]);
-            if (fabsf(vdot(vsub(m->pos, p[i]), g)) > maxd) hit[i] = 0;
+            float hd = fabsf(vdot(vsub(m->pos, p[i]), g));
+            if (m_414 && hd > 0.0f) hit[i] = 0; /* _414 */
+            if (hd > maxd) hit[i] = 0;
             if (angle_d(m, n) >= 80.0f) hit[i] = 0;
             if (vdot(g, n) > -0.515f) hit[i] = 0; /* _3C */
             if (hit[i] && n_hit++ == 0) m_set_ground(m, &ts[i], p[i]);
+            if (hit[i] && KCL_WALL(tri_attr(&ts[i])) == WALL_FUR) m_ds19 = 1; /* getWallCodeString Fur: mDrawStates._19 */
         }
-        off = rot_axis(off, sn, 2.0943952f);
+        off = rot_axis(off, nrm, 2.0943952f);
     }
     mgc.s11 = hit[0] && hit[1] && hit[2] && (count == 3 || hit[3]);
+    /* the WKFALL nudges (addTrans) */
+    if (!(mg_cannonfleet() && m_is_dossun(m_gtri.inst) && m_is_dossun(mw.shadow.inst)) && dmg.st != DMS_FAINT && /* isNoWalkFallOnDossun */
+        dmg.st != DMS_DAMAGE && !talk_active() && !hg.on) {
+        V3 sv = vcross(m->up, m->face); /* mSideVec */
+        int wall = mw.w1A || mw.w8 || mw.w19;
+        while ((count == 4 && !hit[3]) || m->floor == 19) { /* CollisionFloorCode_Slide */
+            if (!(hit[0] | hit[1] | hit[2])) return 0;
+            if (!hit[0]) {
+                int moved = 0;
+                if (!mw.w8) { m->pos = vadd(m->pos, vmul(m->face, 6.0f)); moved = 1; } /* 前方WKFALL */
+                if (hit[1] && hit[2]) {
+                    if (!moved) break;
+                } else if (!hit[1]) {
+                    if (wall && vdot(sv, m_wall_norm(m)) < 0.0f) {
+                        if (moved) m->pos = vadd(m->pos, vsub(vmul(sv, -3.0f), vmul(m->face, 6.0f))); /* +逆-左WKFALL */
+                        break;
+                    }
+                    m->pos = vadd(m->pos, vmul(sv, 3.0f)); moved = 1; /* +左WKFALL */
+                } else {
+                    if (wall && -vdot(sv, m_wall_norm(m)) < 0.0f) {
+                        if (moved) m->pos = vadd(m->pos, vsub(vmul(sv, 3.0f), vmul(m->face, 6.0f))); /* +逆-右WKFALL */
+                        break;
+                    }
+                    m->pos = vadd(m->pos, vmul(sv, -3.0f)); moved = 1; /* +右WKFALL */
+                }
+                if (moved) m_dsA = m_wkA = 1;
+                return 1;
+            } else if (!hit[1] && !hit[2]) {
+                m_stop_walk(m);
+                if (m->land_timer < 24 && vdot(m_jv(m), m->face) >= 0.0f && m->floor != 19) {
+                    if (!mw.w8 && !mw.w32) { m->pos = vadd(m->pos, vmul(m->face, 3.0f)); m_dsA = m_wkA = 1; } /* +後ろ1WKFALL */
+                } else {
+                    if (!mw.w19) { m_ds18 = 1; m->pos = vadd(m->pos, vmul(m->face, -6.0f)); m_dsA = m_wkA = 1; } /* +後ろ2WKFALL */
+                    if (m_3C6 > 8) m->pos = vadd(m->pos, vmul(sv, 5.0f)); /* +SIDEFALL */
+                    return 1;
+                }
+            } else if (m->floor == 19) {
+                if (!hit[2]) m->pos = vadd(m->pos, vmul(sv, -5.0f)); /* -L-SIDEFALL */
+                else if (!hit[1]) m->pos = vadd(m->pos, vmul(sv, 5.0f)); /* +R-SIDEFALL */
+                else m->pos = vadd(m->pos, vmul(m->face, 5.0f)); /* +F-SIDEFALL */
+                m_dsA = m_wkA = 1;
+            }
+            break;
+        }
+    }
     int no_ground = !n_hit;
     if (n_hit) { /* force Trs2 / Trs3: onto the shadow (or the ground) when within 30 */
         float d = 0.0f;
@@ -22926,8 +22996,7 @@ static int m_damage_polygon(Player *m, int code, V3 n)
  * than his ground's, one that acts on him (the damages, the jump floors, the sinks, Needle, RailMove, AreaMove;
  * DamageFire not as Ice Mario; none as Teresa); and Mario::update's pull (Mario.cpp:1758) after the floor check: his
  * shadow 5 or more under his ground's place and ahead of him, 5 towards it.
- * The pull sets mDrawStates._A (m_dsA). ponytail: _A's MarioAnimator (the landing clip stopped), shadow and isRefuseTalk
- * readers not kept */
+ * The pull sets mDrawStates._A (m_dsA). ponytail: _A's shadow and isRefuseTalk readers not kept */
 static int m_shadow_danger(const Player *m)
 {
     if (!mw.s2) return 0;
@@ -25735,7 +25804,7 @@ static void update_mario_(void)
         if (mario_anim) anim_update(mario_anim);
         return;
     }
-    m_ds15 = 0; /* updateAndClearStrideParameter: mDrawStates_WORD = 0 */
+    m_ds15 = 0; m_ds18 = 0; m_ds19 = 0; m_wkA = 0; /* updateAndClearStrideParameter: mDrawStates_WORD = 0 */
     if (!hg.on && !swimming) m_check_head_point(m); /* checkHeadPoint (not MarioStatus_Stick / Hang) */
     if (!m->grounded && !m->jumping && !m->walling && m->vup != 0) { /* thrown by an object: a free jump */
         m->jumping = 1; m->digital = 1; m->keep_jump = 1; m->jump_from = m->pos; m->hip = 0;
@@ -25746,6 +25815,7 @@ static void update_mario_(void)
     if (pgc) {
         int was = m->grounded;
         m->grounded = m_check_ground(m);
+        m_3C6 = m_ds18 ? m_3C6 + 1 : 0; /* updateGroundInfo: _3C6 counts the frames of mDrawStates._18 */
         /* Mario::updateGroundInfo (Mario.cpp:1948): off a MarioLauncher (_3E 1) going down head first (_1FC along
          * gravity) within 170 of the ground under him, into it: he is put on it (setTrans(mShadowPos)) */
         if (!m->grounded && m->land_type == 1 && m->height < 170.0f && vdot(m_jv(m), m->up) < 0.0f && vdot(m_land_head, m->up) < 0.0f) {
@@ -25987,6 +26057,7 @@ static void update_mario_(void)
     if (m_dist_to_ceil(m) < 160.0f && collide_ceil_attr >= 0) m_damage_polygon(m, collide_ceil_attr & 0x3F, ceil4c8_n); /* _1C._F && _4C8 */
     if (!pg) m->slip_poly = m->grounded && slip_polygon(m, ground_attr & 0x3F, m->ground_n); /* updateGroundInfo: mDrawStates._C */
     if (m->grounded && !m->jumping) m->land_timer++; /* updateTimers: _3CE */
+    if (m_414) m_414--; /* updateTimers: _414 */
     mario_ground = m->grounded ? ground_inst : -1; mario_ground_sub = ground_sub; mario_wall_inst = m->wall ? wall_inst : -1;
     mw.ceil = collide_ceil; mw.press1E = collide_ceil && press_at(collide_ceil_inst);
     m_map_info(m);
@@ -26038,7 +26109,25 @@ static void update_mario_(void)
     if (mario_anim) { /* MarioAnimator::update: one-shot clips play out, then the state's default */
         int busy = mario_anim->clip_id >= 0 && !mario_anim->loop && !mario_anim->done && !m_anim_on("飛び込み準備"); /* (a walk / wait motion) */
         busy |= m_anim_on("ブレーキ滑り床") || m_anim_on("ターンブレーキ滑り床"); /* run's loops, not isWalkOrWaitingMotion */
+        /* mDrawStates._A (an edge's nudge or pull): not as Hopper nor frozen, a landing clip stopped and, the default
+         * running (isAnimationStop), 崖ふんばり; no walk decided this frame. 崖ふんばり left without _A stops; off the
+         * ground to 落下, and _414 15. ponytail: the _B jump (mMovementStates._B) not cleared there */
+        int edge = m_dsA || m_wkA;
+        if (edge) {
+            if (player_mode != PM_HOPPER && dmg.st != DMS_FREEZE) {
+                if (player_mode != PM_TERESA && (m_anim_on("着地") || m_anim_on("着地B") || m_anim_on("着地C") || m_anim_on("着地ターン") ||
+                                                 m_anim_on("着地幅とび") || m_anim_on("すべり着地"))) { /* isLandingAnimationRun */
+                    m_clip_stop();
+                    busy = 0;
+                }
+                if (!busy && !m_anim_on("崖ふんばり")) m_anim("崖ふんばり");
+            }
+        } else if (m_anim_on("崖ふんばり")) {
+            if (!m->grounded) { m_stop_anim("崖ふんばり", "fall"); m_414 = 15; }
+            else m_stop_anim("崖ふんばり", NULL);
+        }
         if (m->hip || m->magic || m->walling || m->sleep || dmg.st || hg.on) ; /* their own clips */
+        else if (edge) ; /* (goto afterBrake) */
         else if (m->slider) { /* MarioAnimator::setHipSliderTilt: スライダー尻's four by the stick (setHipSlidingTilt) */
             if (m_group_on("スライダー尻")) {
                 static const float px[4] = {0, 0, -1, 1}, py[4] = {1, -1, 0, 0};
