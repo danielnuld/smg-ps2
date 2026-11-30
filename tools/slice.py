@@ -451,6 +451,7 @@ def rows(b):
     mid = int_or(b, "MessageId", n, -1)
     demo, cast = int_or(b, "DemoGroupId", n, -1), int_or(b, "CastId", n, -1)  # DemoDirector::registerDemoCast
     oid = int_or(b, "Obj_ID", n, -1)  # JMapLinkInfo::setLinkInfo: the objinfo l_id it follows (BaseMatrixFollower)
+    fids = [int_or(b, f, n, -1) for f in ("MapParts_ID", "Obj_ID", "ChildObjId")]  # setLinkInfo's sFollowInfoTagName
     vgroup = int_or(b, "ViewGroupId", n, -1)  # MR::getJMapInfoViewGroupID (ViewGroupCtrl; a SHORT: 0xFFFF none)
     out = []
     for i in range(n):
@@ -461,6 +462,7 @@ def rows(b):
                         priority=int_or(b, "Priority", n, 0)[i], inverse=int_or(b, "Inverse", n, 0)[i],
                         gtype=(B.bcsv_column(b, "Gravity_type") or ["Normal"] * n)[i],
                         sw=[sw[f][i] for f in SW_FIELDS], group=group[i], mid=mid[i], demo=demo[i], cast=cast[i], oid=oid[i],
+                        fid=next(((t, v[i]) for t, v in enumerate(fids) if 0 <= v[i] < 0x8000), None),
                         vgroup=vgroup[i] if 0 <= vgroup[i] < 0x4000 else -1,
                         cls=names[i]))
     return out
@@ -542,12 +544,12 @@ def scene(fs, galaxy, scenario):
         for layer in act[s]:
             for f in ("objinfo", "planetobjinfo", "areaobjinfo", "soundinfo"):  # soundinfo: the SoundEmitter rows (LOGIC)
                 for r in rows(files.get(f"{root}/jmp/placement/{layer}/{f}", b"")):
-                    objs.append(dict(r, zone=zid, planet=f == "planetobjinfo"))
+                    objs.append(dict(r, zone=zid, planet=f == "planetobjinfo", area=f == "areaobjinfo", info=1 if f == "objinfo" else -1))
             for r in rows(files.get(f"{root}/jmp/childobj/{layer}/childobjinfo", b"")):
-                objs.append(dict(r, zone=zid))
+                objs.append(dict(r, zone=zid, info=2))  # info: JMapLinkInfo's sInfoNameTable index (a follow target's)
             mp = files.get(f"{root}/jmp/mapparts/{layer}/mappartsinfo", b"")
             for r in map_parts(mp, rows(mp)):
-                objs.append(dict(r, zone=zid))
+                objs.append(dict(r, zone=zid, info=0))
             gp = files.get(f"{root}/jmp/generalpos/{layer}/generalposinfo", b"")
             for r, pn, oid in zip(rows(gp), B.bcsv_column(gp, "PosName"), int_or(gp, "Obj_ID", len(B.bcsv_column(gp, "name")), -1)):
                 if pn == HOME_POS and oid >= 0:
@@ -2329,6 +2331,15 @@ def placement(fs, galaxy, scenario):
     fol = [(i, o["oid"]) for i, o in enumerate(keep) if 0 <= o.get("oid", -1) < 0x8000 and ("Gravity" in o["name"] or o["name"] in ("SwitchCube", "SwitchArea"))]
     if fol:
         out.append(chunk(b"FOLW", struct.pack(f"<I{2 * len(fol)}h", len(fol), *[x for f in fol for x in f])))
+    # FOLT: (row, its target's row) for every gravity / area row that follows a placed actor (JMapLinkInfo::setLinkInfo:
+    # the first of MapParts_ID / Obj_ID / ChildObjId set is the l_id of a mappartsinfo / objinfo / childobjinfo row of
+    # its zone, BaseMatrixFollowTargetHolder::findFollowTarget; the last such row placed wins, setFollowTargetInfo's
+    # set). game.c fol_* (GraviryFollower, AreaObjFollower); TripodBoss's joints stay FOLW's
+    tgt = {(o["zone"], o["info"], o["l_id"]): i for i, o in enumerate(keep) if o.get("info", -1) >= 0}
+    folt = [(i, tgt[(o["zone"],) + o["fid"]]) for i, o in enumerate(keep) if o.get("fid") and (o["zone"],) + o["fid"] in tgt
+            and ((o.get("planet") and "Gravity" in o["name"]) or o.get("area"))]
+    if folt:
+        out.append(chunk(b"FOLT", struct.pack(f"<I{2 * len(folt)}h", len(folt), *[x for f in folt for x in f])))
     out.append(rgph_chunk(keep, paths))
     out.append(chunk(b"ZPAR", struct.pack(f"<I{len(zones)}i", len(zones),
                                           *[-1 if i == 0 else up_ids.get(i, 0) for i in range(len(zones))])))
