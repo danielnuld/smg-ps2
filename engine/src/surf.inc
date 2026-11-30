@@ -504,7 +504,7 @@ static void sr_init(void)
 static int sr_try(Player *m)
 {
     if (sr.scene != sc || sr.row < 0 || sr.dead || sr.rider || !row_shown(sr.row) || miss_running()) return 0;
-    V3 c = vadd(m->pos, vmul(m->up, HIT_BODY_H));
+    V3 c = msens.c;
     if (vlen(vsub(c, sr.pos)) >= 260.0f + HIT_BODY_R) return 0;
     if (m->vup > 0.0f && !m->grounded) return 0; /* getPlayerVelocity()->y > 0 */
     if (!mode_rush("SurfRay")) return 0;

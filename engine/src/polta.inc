@@ -124,7 +124,7 @@ static V3 pol_joint(const PolMd *p, int j, V3 off) /* a joint's point (its offse
     return v3(o[12] + o[0] * off.x + o[4] * off.y + o[8] * off.z, o[13] + o[1] * off.x + o[5] * off.y + o[9] * off.z,
               o[14] + o[2] * off.x + o[6] * off.y + o[10] * off.z);
 }
-static V3 pol_mc(void) { return vadd(mario->pos, vmul(mario->up, HIT_BODY_H)); } /* getPlayerCenterPos */
+static V3 pol_mc(void) { return mw.c; } /* getPlayerCenterPos: _2A0 */
 static int pol_bomb_slot(int k) { return pol.bombs + k; }
 static Kuribo *pol_bomb(int k) { return &kuribo[pol_bomb_slot(k)]; }
 

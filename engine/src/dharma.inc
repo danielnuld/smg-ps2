@@ -246,7 +246,7 @@ static void ds_update(Kuribo *k)
     /* the parts' sensors (80 x scale at 80 x scale up each): Mario's offence, then their attack */
     int hit_ok = k->nrv == DH_PURSUE || k->nrv == DH_ATTACK || k->nrv == DH_ESCAPERUN || k->nrv == DH_ESCAPELAND || (k->nrv == DH_SPINHITTED && k->step > 50);
     if (k->nrv == DH_KILLED || k->nrv == DH_TRAMPLEDEATH) return;
-    V3 mc = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
+    V3 mc = msens.c;
     DsPart *hit = NULL;
     float hd = 1e9f;
     for (int i = 0; i < 4; i++) {
@@ -286,7 +286,7 @@ static void ds_update(Kuribo *k)
                       k->nrv == DH_HIDE || k->nrv == DH_HIDEAPPEAR || above || hip;
         if (!push && !mario->hurt_timer && mario_attack(ATK_ENEMY, c)) continue;
         V3 out = vtangent(vsub(mc, c), mario->up);
-        float l = vlen(out), want = 80.0f * s + HIT_BODY_R * 0.6f;
+        float l = vlen(out), want = 80.0f * s + 35.0f;
         if (l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
     if (hit) { /* control: the nearest part hit */

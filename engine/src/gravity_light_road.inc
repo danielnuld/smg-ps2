@@ -55,7 +55,7 @@ static void glr_update(void)
         /* receiveOtherMsg AutoRushBegin from the player's sensor: tryStartBind */
         float t = -vdot(vsub(mw.c, g->pos), g->up) / g->len;
         V3 sp = vsub(g->pos, vmul(g->up, g->len * (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t))); /* updateHitSensor */
-        if (vlen(vsub(mw.c, sp)) >= 250.0f + HIT_BODY_R) continue;
+        if (!mario_rush_near(sp, 250.0f)) continue;
         V3 dir = vsub(mario->pos, g->pos); /* isPlayerInCylinder */
         if (vlen(vtangent(dir, g->up)) > 390.0f || fabsf(vdot(g->up, dir)) > g->len) continue;
         if (!mode_rush("GravityLightRoad")) continue;
