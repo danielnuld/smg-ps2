@@ -453,6 +453,7 @@ static int tmk_request_end_bind(void) /* requestEndBind */
     tmk_mbck("SwingRopeSpin", NULL);
     mario->up = up_at(mario->pos, mario->up);
     m_force_free_jump(mario, vadd(vmul(tmk.mario_front, -5.0f), vmul(tmk.grav, -35.0f))); /* endBindAndPlayerForceJump sEndBindFrontPower, sEndBindJumpPower */
+    mario->slip_front = 1; /* endRush mode 2: _9 */
     tmk.upper_y = 0.0f;
     tmk.hidden = 1; tmk.sensors = 0; tmk.vel = v3(0, 0, 0);
     tmk_set(TMK_BINDEND);

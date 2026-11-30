@@ -859,7 +859,7 @@ static void st_fl_test(void)
 /* TransparentWall.cpp after Petari (InvisibleWaterfallTwinFallLake, StatusFloor: InvisiblePolygonObj, never drawn):
  * its collision off from init, on while Mario is in a mode of arg4's bits 0..9 (isPlayerElementMode), skating (bit
  * 10) or, with bit 11, while not in Teresa Mario's disappearing (isPlayerTeresaDisappear); off again when none holds
- * (with bit 11: as soon as he disappears). ponytail: its body sensor's ATYPE_ICEJUMP_WALL (no wall jump off ice) */
+ * (with bit 11: as soon as he disappears). Its body sensor's ATYPE_ICEJUMP_WALL: m_wall_icejump (isEnableStickWall) */
 static void st_twall(Inst *in, StSt *g)
 {
     int bits = sc->objs[in->row].arg[4] == -1 ? 0 : sc->objs[in->row].arg[4];
