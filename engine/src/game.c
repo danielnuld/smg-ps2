@@ -18735,7 +18735,7 @@ static int bee_entry_wall_walk(Player *m, V3 pos, V3 n)
     m->bee_wall = 5;
     V3 front = m_headv; /* mHeadVec */
     m->pos = pos;
-    m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; /* stopJump */
+    m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump */
     m_stop_walk(m);
     m->up = m_headv = vnorm(n); /* setGravityVec(-n), setHeadVec(n) */
     m_front(m, front);
@@ -18764,7 +18764,7 @@ static void bee_mode_gravity(Player *m, V3 up0)
             m->bee_wall = 5;
             g = vmul(wn, -1.0f);
             m->pos = m_wall_pos(m); /* getWallPos */
-            m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; /* stopJump, stopAnimation, stopWalk */
+            m->jumping = 0; m->hip = 0; m->hvel = v3(0, 0, 0); m->vup = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump, stopAnimation, stopWalk */
             m_stop_walk(m);
             g0 = g; /* _240 = rVec */
             m->up = m_headv = wn; /* setGravityVec, setHeadVec(-rVec) */
@@ -19012,7 +19012,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
         else { m_anim("腹ばいジャンプ"); mario_sound("声小ジャンプ"); mario_sound("ジャンプ踏切"); }
     } else if (m->jump_kind == 2 && dash) m_anim("ダッシュジャンプ");
     else mario_play(clips[m->jump_kind], 1.0f, 0);
-    if (m->jump_kind == 0 && stick_anim) m_anim("尻滑りジャンプ"); /* (_428 30 not kept) */
+    if (m->jump_kind == 0 && stick_anim) { m_anim("尻滑りジャンプ"); m->air_lock = 0x1E; } /* _428 */
     if (m->jump_kind == 3) ;
     else if (m->jump_kind == 0) {
         mario_sound(m->bee_wall ? "ハチ壁ジャンプ" : "小ジャンプ");
@@ -19462,7 +19462,10 @@ static void m_air_walk(Player *m)
 {
     if (m->jump_kind == 3 || m->no_air_walk) return;
     if (m->neutral) { if (m->air_timer > MC.mWaitNeutralTimer) m->neutral = 0; return; }
-    if (m->air_lock) { m->air_lock--; return; }
+    if (m->air_lock) { /* _428: no stick for its frames; at 0 the slope slide's lying clips stop */
+        if (--m->air_lock == 0) { m_stop_anim("坂すべり上向きうつぶせ", NULL); m_stop_anim("坂すべり下向きあおむけ", NULL); }
+        return;
+    }
     V3 md = vtangent(m_move_dir(m_sx, m_sy), m->up), side;
     int inhibit = 0;
     float fd = vdot(md, m->face);
@@ -20348,7 +20351,7 @@ static int m_flip_rot(Player *m, V3 dir) /* Mario::doFlipRot */
     m->vel = vadd(m->vel, vmul(dmg.l18, 5.0f));
     dmg.l12 = 0; dmg.l14 = 0; dmg.l28 = -0.75f;
     if (vlen(dmg.l18) > 1e-6f) m_front(m, vmul(dmg.l18, -1.0f));
-    m->jumping = 0; m->spin_lock = 0; m->spun = 0; /* stopJump */
+    m->jumping = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump */
     m_stop_walk(m);
     dm_change(m, DMS_FLIP);
     return 1;
@@ -22686,6 +22689,7 @@ static void m_stop_jump(Player *m) /* stopJump */
 {
     m->hvel = v3(0, 0, 0); m->vup = 0;
     m->jumping = 0; m->hip = 0; m->spin_lock = 0; m->spun = 0; m->slip_up = 0;
+    m->air_lock = 0; /* _428 */
 }
 static int m_check_ground(Player *m);
 static void m_check_hang(Player *m) /* checkHang */
@@ -24314,7 +24318,7 @@ static void sw_start(Player *m) /* Mario::startSwim and MarioSwim::start */
     int was_jumping = m->jumping, sinkt = 0;
     float height = m->height;
     V3 jv = m_jv(m);
-    m->jumping = 0; m->spin_lock = 0; m->spun = 0; /* stopJump */
+    m->jumping = 0; m->spin_lock = 0; m->spun = 0; m->air_lock = 0; /* stopJump */
     if (m->wall) m->pos = vadd(m->pos, vmul(m->wall_n, 50.0f)); /* addVelocity(getWallNorm(), 50) */
     (void)sinkt;
     sw.on = 1; swimming = 1; fo.sw = 1;
