@@ -188,6 +188,17 @@ int blob_add(Scene *s, const u8 *blob)
             q += 36 + 4u * *(const u16 *)(q + 32) * q[35];
         }
     }
+    const u8 *rv = blob_chunk(blob, "BRKV", NULL);
+    if (rv) { /* {u32 n}, n x {char[32] model, u16 frames, u8 samples, u8 groups, u8 k[groups][samples][3], pad 4} */
+        const u8 *q = rv + 4;
+        for (u32 i = 0, n = *(const u32 *)rv; i < n; i++) {
+            for (u32 j = first; j < s->nmodels; j++)
+                if (strcmp(s->models[j].name, (const char *)q) == 0 && q[35] == s->models[j].vu_ngroups)
+                    s->models[j].brkv = q + 32;
+            u32 len = 36 + 3u * q[34] * q[35];
+            q += len + (-len & 3);
+        }
+    }
     const u8 *sk = blob_chunk(blob, "SKIN", NULL);
     if (sk) { /* {u32 n}, n x {char[32] model, u16 njoints, ndrw, ngroups, nmix, joints, drw, mix, groups, pad 4} */
         u32 n = *(const u32 *)sk;

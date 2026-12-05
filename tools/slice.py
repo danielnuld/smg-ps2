@@ -635,6 +635,59 @@ BRK_POSE = {"Tico": ("colorchange", 0), "TicoFat": ("normal", 0), "Rosetta": ("n
             "HanachanHead": ("normal", 0), "HanachanBody": ("normal", 0), "HanachanBodyS": ("normal", 0),
             "PrizeRing": ("loop", 0),  # PrizeRing::exeStart: startBrk Loop, setBrkFrameAndStop(0) (ponytail: Loop / Timeout / End not played)  # HanachanParts::init: startBrk Normal  # TicoFat: startBrk Normal, frame 0 (ponytail: FatRed as it grows)
             "EarthenPipe": ("earthenpipe", 0)}  # EarthenPipe::init: startBrk EarthenPipe, setBrkFrameAndStop(arg7) (NoInit: 0, the green pipe)
+# AstroMapObj (NameObjFactory: AstroDomeEntrance / AstroStarPlate by dome, AstroBase*, ...): setStateDead plays Revival
+# stopped at frame 0, setStateAlive at its end, exeRevival from 0. The models stay baked at their bind registers (Revival's
+# end); their Revival BRK goes in BRKV as a colour scale per group and frame (brkv_table, game.c astro_tint)
+ASTRO_REVIVAL = ("AstroBaseA", "AstroBaseB", "AstroBaseC", "AstroBaseKitchen", "AstroBaseCenterA", "AstroBaseCenterB",
+                 "AstroBaseCenterTop", "AstroRotateStepA", "AstroRotateStepB", "AstroDecoratePartsA", "AstroChildRoom",
+                 "AstroParking", "AstroLibrary") + tuple(f"Astro{k}{d}" for k in ("DomeEntrance", "StarPlate") for d in (
+                     "Observatory", "Well", "Kitchen", "BedRoom", "Machine", "Tower"))
+BRKV_STEP = 15  # BRKV: frames between samples (game.c lerps between them)
+
+
+def brkv_table(b, bl, texs, gmat, brk):
+    """BRKV for a model baked at its bind registers (model_groups) and a BRK on it (AstroMapObj's Revival): per group
+    per sample frame (S samples over the BRK's 0..L) its colour scale, the TEV at that frame over the TEV at its end,
+    each at the textures' mean texel and summed over the group's CLR0 (vertex-coloured materials; else the material
+    colour): rgb x 0x80 (1.0), at most 255. The engine multiplies the group's vertex colours by it. -> (L, S, bytes).
+    ponytail: one scale a group, not per texel / vertex: exact for a TEV that is TEX x f(RAS) with the registers
+    scaling f, near otherwise (a clamp makes the darker vertices go first)"""
+    t = brk.find(b"TRK1")
+    L = tex.u16(brk, t + 0x0A)
+    S = -(-L // BRKV_STEP) + 1
+    frames = [s * L / (S - 1) for s in range(S)]
+    regs = [tex.brk(brk, f) for f in frames]
+    mat3, tex1 = bl[b"MAT3"], bl.get(b"TEX1")
+    tm = [dict(x, rgba=x["rgba"].reshape(-1, 4).mean(0).round().astype(np.uint8).reshape(1, 1, 4)) for x in texs]
+    out, cache = bytearray(), {}
+    for mat, vc in gmat:
+        name = tex.material_name(b, mat3, mat) if mat is not None else None
+        if name is None or name not in regs[0]:
+            out += bytes([0x80] * 3 * S)
+            continue
+        ras = {}
+        for c in vc or [None]:
+            q = None if c is None else tuple(x // 8 * 8 for x in c[:3])
+            ras[q] = ras.get(q, 0) + 1
+        key = (mat, tuple(sorted(ras.items(), key=str)))
+        if key not in cache:
+            mt = tex.material_tex(b, mat3, mat, tex1)
+            base = mt["tex"] if mt and mt["tex"] < len(tm) else None
+
+            def ev(fr):
+                tot = np.zeros(3)
+                for q, n in ras.items():
+                    o = dict(fr)
+                    if q is not None:
+                        o[name] = dict(o.get(name, {}), mat=[x / 255 for x in q] + [1.0])
+                    tot += n * tex.tev(b, mat3, mat, tex1, tm, base, o).reshape(-1, 4)[0, :3]
+                return tot
+            den = ev(regs[-1])  # (its end: the bind registers baked are near it; over the bind, a TEV that adds
+                                # C0 - 0.5 to TEX x RAS made a scale of ~2 at the end out of 126 / 255 against 127)
+            cache[key] = bytes(min(255, max(0, round(128 * num / d))) if d > 1e-3 else 0x80
+                               for fr in regs for num, d in zip(ev(fr), den))
+        out += cache[key]
+    return L, S, bytes(out)
 
 
 def bvas_entries(arc, model, shapes):
@@ -1019,7 +1072,10 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             pv, _, pf = (pose or "").partition(":")  # "<BVA>:<frame>": at that frame, not its last
             bva, vframe = (pv, int(pf) if pf else None) if pv and pv.lower() + ".bva" in lfiles else VIS.get(arc.stem, (None, None))
             vis_hide = bva_hidden(lfiles.get(bva.lower() + ".bva", b""), 1 << 30 if vframe is None else vframe) if bva else set()
+            gmat, gcur = [], (None, None)  # per group its (material, CLR0 per vertex or None) for brkv_table
             for pos, tri, info in got:
+                gmat += [gcur] * (len(groups) - len(gmat))
+                gcur = (None, None)
                 if not tri or info["shape"] in vis_hide:
                     continue
                 ents = [drw[d] for d in gtab_all.get((info["shape"], info["group"]), []) if d < len(drw)]
@@ -1075,6 +1131,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     vc = [clr(info["keys"][v][o11] if w11 == 1 else info["keys"][v][o11] << 8 | info["keys"][v][o11 + 1])
                           for v in used]
                     ras_mean = tuple(max(1, round(sum(c[k] for c in vc) / len(vc) / 8) * 8) for k in range(3))
+                gcur = (mat, vc if ras_mean else None)
                 # an environment-mapped texture (texgen from normals, tex.env_mtx): baked as any, its UVs made on VU1
                 # from the view-space normal (VU1Env)
                 env = mt["env"] if mt and mt.get("env") and nget and 10 in info["at"] and not get else None
@@ -1468,6 +1525,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     if skinned:
                         gtab.append(tables[(info["shape"], info["group"])])
                     stats["layers"] = stats.get("layers", 0) + 1
+            gmat += [gcur] * (len(groups) - len(gmat))
+            if arc.stem in ASTRO_REVIVAL and "revival.brk" in lfiles and not skinned:
+                stats["_brkv"] = brkv_table(b, bl, texs, gmat, lfiles["revival.brk"])
             if skinned:
                 sk = skin_entry(b, bl, gtab, COLL_JOINT.get(arc.stem, "Move"))
         elif n.endswith(".kcl"):
@@ -2430,7 +2490,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
     KCL for planets when `collision`. Converted models are cached per process (one archive, many scenarios). fx: also
     the particle effects (PTCL, tools/jpa.py pack), their textures first in TEXT."""
     stats = stats if stats is not None else {}
-    models_, kcls, vumd, skins, btks, swaps, bvas = [], [], [], [], [], [], []
+    models_, kcls, vumd, skins, btks, swaps, bvas, brkvs = [], [], [], [], [], [], [], []
     vu_seen = {}  # an entry's groups + BTK + BVAS -> its index: identical models stored once (alias)
     texts, tex_id, ptcl = [], {}, []
     if fx:
@@ -2467,6 +2527,10 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
         btk_e = st.get("_btk", [])
         btks += [name32(t) + e for e in btk_e]
         nsw, bva_e = len(swaps), bvas_entries(arc, t, st.get("_shape", [])) if sk else []
+        if st.get("_brkv"):  # BRKV: {char model[32], u16 frames, u8 samples, u8 groups, u8 k[groups][samples][3], pad 4}
+            L_, S_, kb = st["_brkv"]
+            e_ = name32(t) + struct.pack("<HBB", L_, S_, len(groups)) + kb
+            brkvs.append(e_ + bytes(-len(e_) % 4))
         bvas += bva_e
         if sk:
             skins.append(name32(t) + sk)
@@ -2592,7 +2656,8 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             chunk(b"KCL ", struct.pack("<I", len(kcls)) + b"".join(kcls)),
             chunk(b"BTK ", struct.pack("<I", len(btks)) + b"".join(btks)),
             chunk(b"SWAP", struct.pack("<I", len(swaps)) + b"".join(swaps)),
-            chunk(b"BVAS", struct.pack("<I", len(bvas)) + b"".join(bvas))] + ptcl
+            chunk(b"BVAS", struct.pack("<I", len(bvas)) + b"".join(bvas)),
+            chunk(b"BRKV", struct.pack("<I", len(brkvs)) + b"".join(brkvs))] + ptcl
 
 
 # the player's archive per player (GameSystemStationedArchiveLoader::createAndAddPlayerArchives: Mario.arc / Luigi.arc,

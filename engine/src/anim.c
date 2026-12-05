@@ -595,3 +595,66 @@ static void anim_skin_(Anim *a)
 #endif
     }
 }
+
+/* a VUMD group's batches (blob.c's layouts) with each one's vertex colours: the last array of the batch, u8 rgb + a
+ * byte left alone (the strips' alpha, the indexed layout's unique index); NULL for a layer pass (its base's colours) */
+static const u8 *brkv_batch(const VuGroup *vg, u32 b, const u8 *d, const u8 **col, u32 *ne)
+{
+    u32 e = vg->batch[2 * b], u = vg->batch[2 * b + 1];
+#define A16(x) (((x) + 15) & ~15u)
+    u32 head = vg->share ? 0 : vg->strip ? A16(8 * e) + (vg->tex != NO_TEX && vg->strip != 3 ? A16(4 * e) : 0) +
+                                           (vg->strip >= 2 ? A16(4 * e) : 0)
+                                         : A16(8 * u) + (vg->tex != NO_TEX ? A16(4 * u) : 0) + (vg->lit ? A16(4 * u) : 0);
+    *col = vg->share ? NULL : d + head;
+    *ne = e;
+    return d + head + A16(4 * e);
+#undef A16
+}
+
+u32 anim_brkv_save(const Model *md, u8 *dst)
+{
+    u32 n = 0;
+    for (u32 g = 0; g < md->vu_ngroups; g++) {
+        const VuGroup *vg = &md->vu[g];
+        const u8 *d = vg->data, *col;
+        for (u32 b = 0, ne; b < vg->nbatch; b++) {
+            d = brkv_batch(vg, b, d, &col, &ne);
+            if (!col) continue;
+            if (dst) memcpy(dst + n, col, 4 * ne);
+            n += 4 * ne;
+        }
+    }
+    return n;
+}
+
+u32 anim_brkv(const Model *md, float frame, const u8 *src)
+{
+    const u8 *e = md->brkv;
+    if (!e) return 0;
+    u32 frames = *(const u16 *)e, ns = e[2], n = 0;
+    float x = frame < 0 ? 0 : frames && ns > 1 ? frame * (ns - 1) / frames : 0;
+    if (x > ns - 1) x = (float)(ns - 1);
+    u32 i = (u32)x;
+    if (i >= ns - 1) i = ns > 1 ? ns - 2 : 0;
+    float t = ns > 1 ? x - i : 0;
+    for (u32 g = 0; g < md->vu_ngroups; g++) {
+        const VuGroup *vg = &md->vu[g];
+        const u8 *k = e + 4 + 3 * ns * g, *d = vg->data, *col;
+        u32 kk[3];
+        for (int c = 0; c < 3; c++) /* 0x80 = 1.0; frame < 0: 1 */
+            kk[c] = frame < 0 ? 128 : (u32)(k[3 * i + c] + t * ((ns > 1 ? k[3 * (i + 1) + c] : k[c]) - k[3 * i + c]) + 0.5f);
+        for (u32 b = 0, ne; b < vg->nbatch; b++) {
+            d = brkv_batch(vg, b, d, &col, &ne);
+            if (!col) continue;
+            u8 *o = (u8 *)col;
+            const u8 *s = src ? src + n : col;
+            for (u32 v = 0; v < ne; v++)
+                for (int c = 0; c < 3; c++) {
+                    u32 y = (s[4 * v + c] * kk[c] + 64) >> 7;
+                    o[4 * v + c] = y > 255 ? 255 : (u8)y;
+                }
+            n += 4 * ne;
+        }
+    }
+    return n;
+}

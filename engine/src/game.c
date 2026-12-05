@@ -26,6 +26,7 @@
 #include "render.h"
 #include "vmath.h"
 #include "mario_const.h"
+#include <kernel.h>
 
 /* strcmp with its first characters compared inline: the class names are told apart by strcmp chains (a rebind runs
  * ~150 a placed object), most of them settled by the first character. The same answer as newlib's (the difference
@@ -544,6 +545,7 @@ static int tmk_offence;
 static void ml_init(const Scene *s), ml_update(void), ml_landing(int damage), ml_draw_sight(void);
 static int ml_bind(Player *m), ml_bound(void), ml_flying(void);
 static void basis_matrix(float m[16], V3 pos, V3 up, V3 fwd, float angle);
+static void astro_tint_init(void); /* AstroMapObj's Revival colours */
 static void dome_init(void);
 /* slice.py BRK_ARG: a class whose colour is its BRK stopped at the frame one of its args gives (setBrkFrameAndStop) draws
  * the model baked at that frame, "<class>~<frame>" (NoInit: -1 is frame 0) */
@@ -2948,6 +2950,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     lyt_init(s);
     gd_attach(s);
     menu_init(s);
+    astro_tint_init();
     { /* CometEventKeeper::init: the comet's screen filter; MarioActor::init: a life of 1 under the Dark comet
        * (isGalaxyDarkCometAppearInCurrentStage), MarioMeter::initLifeCount: the SuddenDeathMeter */
         const char *c = cur_comet();
@@ -53313,6 +53316,81 @@ static int astro_rotator_dead(const char *cls)
     if (strcmp(cls, "AstroRotateStepA") && strcmp(cls, "AstroRotateStepB") && strcmp(cls, "AstroDecoratePartsA")) return 0;
     return astro_opened_domes() < astro_revival_num(cls, -1);
 }
+/* AstroMapObj's Revival colours: setStateDead plays its Revival BRK stopped at frame 0, setStateAlive at its end,
+ * exeRevival from 0 (isEndRevival). The models are baked at their bind registers (the end); a Dead one's vertex colours
+ * are scaled by its BRKV at frame 0 (anim_brkv, tools/slice.py brkv_table), a reviving one's along the BRK, every 4th
+ * frame, then given back. Kept by the colours' place: a zone swap keeps the stage pack but makes its VuGroups again.
+ * Only a grand star's return (the scene's opened domes one short: AstroDemoFunction's revival demo) keeps a copy of the
+ * colours to give back (the arena, at most ATINT_SAVE; past it a model starts alive, as baked) */
+#define ATINT_MAX 40
+#define ATINT_SAVE (288u << 10) /* the colours of the grand star 1 models: 263 KB */
+static struct { const u8 *key; const Model *md; short frame, step; u8 *save; u8 done; u32 tick; } atint[ATINT_MAX];
+static int natint;
+static u32 atint_tick;
+static u8 *atint_buf;
+static u32 atint_left;
+static int atint_num(int row) /* the grand stars it revives at (getNumGrandStarForRevival) */
+{
+    const Row *r = &sc->objs[row];
+    const char *c = sc->types + 32 * r->type;
+    return !strcmp(c, "AstroChildRoom") ? 6 : astro_revival_num(c, r->arg[0]); /* isOnGameEventFlagChildsRoom: 6 domes */
+}
+static int atint_dead(int row) { return astro_opened_domes() < atint_num(row); } /* !isAlreadyRevival */
+static int atint_return(void) /* the scene a grand star returns to (calcOpenedAstroDomeNum: the result's not counted yet) */
+{
+    int no;
+    return menu_result_showing() && gd_is_grand_star(seq_before_stage(&no), no);
+}
+static void astro_tint_init(void) /* game_init, after menu_init (the held result) */
+{
+    natint = 0; atint_buf = NULL; atint_left = 0;
+    if (scene_type(sc, "AstroBaseA") >= 0 && atint_return()) { atint_buf = mem_alloc(MEM_SCENE, ATINT_SAVE); atint_left = ATINT_SAVE; }
+}
+static int atint_of(const Model *md)
+{
+    for (int k = 0; k < natint; k++)
+        if (atint[k].key == md->vu[0].data) { atint[k].md = md; return k; }
+    if (natint >= ATINT_MAX) return -1;
+    atint[natint].key = md->vu[0].data; atint[natint].md = md;
+    atint[natint].frame = atint[natint].step = -1; atint[natint].save = NULL; atint[natint].done = 0;
+    return natint++;
+}
+static void atint_revive(int row) /* AstroMapObj::startDemo: Dead and isEnableRevival -> Revival */
+{
+    const Inst *in = row_inst(row);
+    int k = in && in->md && in->md->brkv && in->md->vu_ngroups ? atint_of(in->md) : -1;
+    if (k >= 0 && atint[k].step < 0 && !atint[k].done && atint_num(row) == astro_opened_domes() + 1) /* isEnableRevival */
+        atint[k].step = 0;
+}
+static void astro_tint_update(void)
+{
+    int wrote = 0;
+    atint_tick++;
+    for (int i = 0; i < ninsts; i++) {
+        const Model *md = insts[i].md;
+        if (!md || !md->brkv || !md->vu_ngroups) continue;
+        int k = atint_of(md);
+        if (k < 0 || atint[k].tick == atint_tick) continue; /* (a model several rows share: once a frame) */
+        atint[k].tick = atint_tick;
+        int want = atint[k].step >= 0 ? atint[k].step : !atint[k].done && atint_dead(insts[i].row) ? 0 : -1;
+        if (atint[k].step >= 0 && ++atint[k].step > *(const u16 *)md->brkv) { atint[k].step = -1; atint[k].done = 1; want = -1; }
+        if (want == atint[k].frame || (want > 0 && (want & 3))) continue;
+        if (atint[k].frame < 0 && !atint[k].save) {
+            if (atint_return() && atint_num(insts[i].row) == astro_opened_domes() + 1) {
+                u32 n = anim_brkv_save(md, NULL); /* it revives in this scene: a copy before the first change */
+                if (n > atint_left) continue; /* no room: left alive, as baked */
+                atint[k].save = atint_buf + ATINT_SAVE - atint_left;
+                atint_left -= (n + 15) & ~15u;
+                anim_brkv_save(md, atint[k].save);
+            }
+        }
+        if (atint[k].frame >= 0 && !atint[k].save) continue; /* scaled in place for the scene (it does not revive here) */
+        anim_brkv(md, (float)want, atint[k].save);
+        atint[k].frame = (short)want;
+        wrote = 1;
+    }
+    if (wrote) FlushCache(0); /* the colours reach RAM before the chains' DMA reads them */
+}
 /* The sounds of AstroMapObj::exeRevival (startDemo: Dead and isEnableRevival; AstroStarPlate by its dome, AstroRotateStepA
  * / B) and of AstroCountDownPlate (startDemoStartCountDown: Revival's light, startDemoLastBattle: CountToZero), run by
  * update_astro_objs. ponytail: the sounds alone (its note below); isEndRevival is the Revival BCK's frame count read
@@ -53321,6 +53399,7 @@ static struct { int row, step, len; } arev[8];
 static int narev, cdn_lit;
 static int astro_cast_hook(int row)
 {
+    atint_revive(row); /* AstroMapObj::startDemo (its Revival colours: astro_tint) */
     static const short plate_len[6] = {209, 419, 269, 269, 389, 599};
     const Row *r = &sc->objs[row];
     const char *c = sc->types + 32 * r->type;
@@ -53346,8 +53425,8 @@ static int astro_cast_hook(int row)
 }
 /* AstroMapObj::exeWait's machine SE (isPlayMachineSE: not in 状況説明[絵本表示], グランドスター帰還[２回目以降], パワースター帰還)
  * and AstroOverlookObj::control (the default game layout off while Mario is in an AstroOverlookArea).
- * ponytail: the Dead / Alive / Revival colours and poses (Revival BRK / BCK / BTK frame 0 or end: the Observatory's
- * pack has no room for a second model of each), the GalaxyNamePlates, AstroCountDownPlate (its digits are texture
+ * ponytail: the Dead / Alive / Revival poses (Revival BCK / BTK frame 0 or end; its BRK's colours: astro_tint), the
+ * Open BRK (StarLightMat's glow on an open door), the GalaxyNamePlates, AstroCountDownPlate (its digits are texture
  * matrix offsets the VU1 groups do not take per draw) */
 int game_test_put_at(const char *cls, float up) /* tests: Mario `up` over the first row of class cls; its row, -1 none */
 {
@@ -53566,6 +53645,7 @@ int game_test_overlook(int put) /* tests: put Mario at the first AstroOverlookAr
 }
 static void update_astro_objs(void)
 {
+    astro_tint_update();
     static const Scene *seen;
     static int t_over, t_cdn;
     static u32 path_lv, cdn_lv;
