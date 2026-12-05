@@ -858,6 +858,24 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = rotate_between(vf, vnorm(nf), vup);
         break;
     }
+    case CAM_CHARMED_VECREG_TOWER: { /* CameraCharmedVecRegTower.cpp (CamTranslatorCharmedVecRegTower: the register, wpoint
+                                      * and axis (unit, zero: Y) the tower, angleA the pitch, angleB the most yaw towards
+                                      * the register, dist, num1: arrangeDistanceByFovy keeps the register 200 in view) */
+        V3 axis = vnorm(vec(p->axis)), reg = reg_vec(p), wd = vsub(t->pos, vec(p->wpoint));
+        if (near_zero(axis)) axis = Y;
+        V3 f = vtangent(vnorm(wd), axis);
+        if (near_zero(wd) || near_zero(f)) { *eye = type_eye; *up = type_up; break; }
+        f = vnorm(f);
+        V3 s = vcross(axis, f), nf = vmul(f, -1.0f);
+        V3 rd = vnorm(vtangent(vsub(reg, vadd(t->pos, vmul(f, p->dist))), axis));
+        float a = vangle(rd, nf);
+        if (a > p->angle_b) a = p->angle_b;
+        if (vdot(vcross(axis, nf), rd) < 0.0f) a = -a; /* orientation */
+        *eye = vadd(t->pos, basis(s, axis, f, polar(p->dist, p->angle_a, a))); /* mtx x rotY x rotX(-angleA) x trans */
+        *up = axis;
+        if (p->num1) arrange_fovy(eye, *watch, reg, 200.0f);
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
