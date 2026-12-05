@@ -10006,6 +10006,7 @@ static void m_end_bind_jump(Player *m, int mode, V3 v, u32 flags);
 static void m_force_power_jump(Player *m, V3 v, int a2);
 static void mario_away_jump(void);
 static void m_force_free_jump(Player *m, V3 v);
+static V3 m_jv(const Player *m);
 
 /* Test builds: Mario put `d` from the first shown SpinDriver (small) / SuperSpinDriver (its Capture within 240), no spin */
 int game_test_capture(int small, float d)
@@ -10223,7 +10224,11 @@ static int update_launch(Player *m)
      * after this): his velocity is left as the carried step, read as the landing frame's _16C (updateAndClearStride
      * Parameter), whose checkHeadPoint ball (_3E: at his cap + 2 x _16C) pushes his velocity off the slope ahead, the
      * gravity part cut by checkForceGrounding: the original's (1.42, 0, 0.53) at g 0 */
-    if (L->starter) m->vel = step;
+    if (L->starter) { /* (the free frame: from the step before the end, its move tryForcePowerJump's procJump left as
+                       * mVelocity: _9C less a frame of gravity, 0.9 under the path's end) */
+        m->vel = m_jv(m);
+        m->pos = vadd(m->pos, vsub(m->vel, step));
+    }
     if (L->starter) m->land_type = 2; /* MarioActor::endRush: ATYPE_SCENARIO_STARTER_BIND */
     else if (L->start >= 45) { m->land_type = 1; m_land_head = vlen(m_headv) > 0.5f ? m_headv : m->up; } /* SuperSpinDriver's
                               * ATYPE_SPIN_CANNON_BIND, a land-effect rush sensor, flags 0xC0000000: _3E 1 */
@@ -19309,6 +19314,14 @@ static void m_force_power_jump(Player *m, V3 v, int a2)
     m->spin_lock = 0;
     m->drop_free = vdot(v, m->up) < 0; /* _20: no drop speed cap */
     m_reset_tornado(m); /* (tryForceJump) */
+    { /* tryForceJump's procJump(false), _2F on through it: the jump's first frame at once (mVelocity the vector, then
+       * its gravity); tryForcePowerJump then zeroes _3BC again */
+        int nw = m->no_air_walk;
+        m->no_air_walk = 1;
+        m_proc_jump(m, 0);
+        m->no_air_walk = nw;
+        m->air_timer = 0;
+    }
     if (m->rabbit) { m->rb26 = 1; if (m->jump_kind != 12) m->rb68 = 1; } /* mRabbit->forceJump */
 }
 /* MarioActor::endRush's jumps (MarioActorRush.cpp), by RushEndInfo's mode and _20 flags (PlayerUtil.cpp's
@@ -19352,6 +19365,8 @@ static void m_force_free_jump(Player *m, V3 v)
     m->jump_from = m->pos;
     m->s42C = 0; m->s76C = 0;
     m_reset_tornado(m); /* (tryForceJump) */
+    m_proc_jump(m, 0); /* tryForceJump's procJump(false); tryForceFreeJump then zeroes _3BC again */
+    m->air_timer = 0;
     m->air_spin = MC.mAirWalkTime;
     if (player_mode == PM_BEE) mario_sound("ハチ体力完全回復");
     if (m->rabbit) m->rb26 = 1; /* mRabbit->forceJump (kind 12: _68 kept) */
