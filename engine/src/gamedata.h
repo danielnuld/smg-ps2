@@ -87,6 +87,7 @@ int gd_luigi_hiding_any(void);                               /* isLuigiHidingAny
 int gd_luigi_active(void);                                   /* isActiveLuigiHideAndSeekEvent */
 int gd_luigi_end(void);                                      /* isEndLuigiHideAndSeekEvent */
 int gd_luigi_hiding(const char *stage, int scenario);        /* MR::isOnLuigiHiding (scenario -1: none selected) */
+int gd_astro_result(int i);        /* TalkDirector::initBranchResult's result i (0..27; 12, 13, 18 asked live) */
 int gd_luigi_hiding_current(const char *stage, int scenario); /* isOnLuigiHidingCurrentStage */
 int gd_luigi_gone_or_hiding(const char *stage, int scenario); /* isLuigiDisappearFromAstroGalaxyOrHiding */
 int gd_luigi_letter_at_messenger(const char *stage, int scenario); /* isLuigiLetterArrivalAtMessenger */

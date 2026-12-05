@@ -1931,6 +1931,7 @@ static int qcoin_bind(Player *m);
 static int test_walk_to(V3 to, float stop);
 static int amb_stale = 1; /* ambient_effects' per-type table to be rebuilt (a new scene) */
 static void talk_init(const Scene *s);
+static u8 tk_astro[28]; /* TalkDirector's branch results (initBranchResult at the scene start) */
 static int talk_demo(void);
 static void dx_init(const unsigned char *blob);
 static int dx_row_moves(int row);
@@ -2949,6 +2950,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     talk_init(s);
     lyt_init(s);
     gd_attach(s);
+    for (int i = 0; i < 28; i++) tk_astro[i] = (u8)gd_astro_result(i); /* TalkDirector::init: initBranchResult */
     menu_init(s);
     astro_tint_init();
     { /* CometEventKeeper::init: the comet's screen filter; MarioActor::init: a life of 1 under the Dark comet
@@ -14161,11 +14163,12 @@ static void tk_root_pre(Talker *t, int arg) /* rootNodePre: branches taken by th
         case 10: cond = gd_player_luigi(); break; /* MR::isPlayerLuigi */
         case 11: { /* TalkFunction::getBranchAstroGalaxyResult: TalkDirector::getBranchResult(mNextIdx); 12 / 13 Luigi,
                     * 18 the player left supplies. The US message data's (RMGE01) condition 11 is it: its arguments
-                    * are getBranchResult's 0..27 (Petari's enum, TypeE 14, is the RMGK01 one) */
+                    * are getBranchResult's 0..27 (Petari's enum, TypeE 14, is the RMGK01 one); the rest as
+                    * initBranchResult took them at the scene start (tk_astro) */
             char st[32];
             int scen = luigi_scenario(st, sizeof st);
             cond = n->next == 12 ? gd_luigi_disappear() : n->next == 13 ? gd_luigi_hiding(st, scen) :
-                   n->next == 18 ? gd_any_left_supply() : 0; /* ponytail: the other results 0 */
+                   n->next == 18 ? gd_any_left_supply() : n->next < 28 && tk_astro[n->next];
             break;
         }
         default: cond = 0; /* Boo, star appeared, time-keep demo, already read, LED */
