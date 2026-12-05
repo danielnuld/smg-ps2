@@ -85,7 +85,11 @@ extern u32 VU1AirProj_Start __attribute__((section(".vudata")));
 #define AIRPROJ_PROGRAM ((u32)((u8 *)&VU1AirProj_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* the same, projected texture */
 extern u32 VU1RimStrip_Start __attribute__((section(".vudata")));
 #define RIMSTRIP_PROGRAM ((u32)((u8 *)&VU1RimStrip_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* static strips, camera rim */
-#define PROGRAM(vg) ((vg)->strip == 4 ? RIMSTRIP_PROGRAM : (vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? SKINLIT_PROGRAM : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? LIT_PROGRAM : 0)
+extern u32 VU1LitRim_Start __attribute__((section(".vudata")));
+#define LITRIM_PROGRAM ((u32)((u8 *)&VU1LitRim_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* lit batches, camera rim */
+extern u32 VU1SkinLitRim_Start __attribute__((section(".vudata")));
+#define SKINLITRIM_PROGRAM ((u32)((u8 *)&VU1SkinLitRim_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* skinned lit, camera rim */
+#define PROGRAM(vg) ((vg)->strip == 4 ? RIMSTRIP_PROGRAM : (vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? ((vg)->rim ? SKINLITRIM_PROGRAM : SKINLIT_PROGRAM) : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? ((vg)->rim ? LITRIM_PROGRAM : LIT_PROGRAM) : 0)
 
 #define SCREEN_W 640
 /* 640 x 224 buffers shown in FRAME mode (each field reads every line): the picture is the same on both fields, so it
@@ -1073,9 +1077,10 @@ static void send_amb(const VuGroup *vg)
 
 /* the light matrix of a matrix `w` (local -> world) at m[16..27]: per light the direction from the instance to the
  * light (world), into w's local space (w^T d, normalised: w is a rotation times a scale), x 1 / 127 (the normals'
- * scale); columns x, y, z of (light 0, light 1). `off`: bit k, GX_LIGHTk out of the channel's light mask (Model.lit
- * bits 2, 3: its column left 0, so VU1's max(0, n . l) adds nothing). ponytail: one direction per instance, not per
- * vertex */
+ * scale); columns x, y, z of (light 0, light 1, the camera). `off`: bit k, GX_LIGHTk out of the channel's light mask
+ * (Model.lit bits 2, 3: its column left 0, so VU1's max(0, n . l) adds nothing); bit 2 (Model.lit bit 4: a camera rim
+ * group, VU1LitRim) the camera's direction x Alpha2 in z (GX_LIGHT2 at the view origin, the alpha channel's light).
+ * ponytail: one direction per instance, not per vertex */
 /* the light matrix cleared by stores (memset's call costs more for 12 floats) */
 static inline void zero12(float *m)
 {
@@ -1086,41 +1091,43 @@ static void light_matrix(float *m, const float w[16], const float at[3], int off
     zero12(m + 16);
     if (!light)
         return;
-    for (int k = 0; k < 2; k++) {
-        if (off >> k & 1)
+    for (int k = 0; k < 3; k++) {
+        if ((off >> k & 1) == (k < 2))
             continue;
-        float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]}, v[3];
+        const float *lp = k < 2 ? light->pos[k] : eye_w;
+        float d[3] = {lp[0] - at[0], lp[1] - at[1], lp[2] - at[2]}, v[3];
         for (int i = 0; i < 3; i++)
             v[i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
         float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         if (l < 1e-6f)
             continue;
-        float inv = 1.0f / (l * 127.0f);
+        float inv = (k < 2 ? 1.0f : light->alpha2) / (l * 127.0f);
         for (int i = 0; i < 3; i++)
             m[16 + 4 * i + k] = v[i] * inv;
     }
 }
 /* light_matrix of world x drw for the draw matrices of one skinned draw: (world drw)^T d = drw^T (world^T d), so the
  * lights' directions go into world's frame once (dl) and each draw matrix (affine) takes them on from there */
-static void light_dirs(float dl[2][3], const float w[16], const float at[3], int off)
+static void light_dirs(float dl[3][3], const float w[16], const float at[3], int off)
 {
-    for (int k = 0; k < 2; k++) {
-        float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]};
+    for (int k = 0; k < 3; k++) {
+        const float *lp = k < 2 ? light->pos[k] : eye_w;
+        float d[3] = {lp[0] - at[0], lp[1] - at[1], lp[2] - at[2]};
         for (int i = 0; i < 3; i++)
-            dl[k][i] = off >> k & 1 ? 0.0f : w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
+            dl[k][i] = (off >> k & 1) == (k < 2) ? 0.0f : w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
     }
 }
-static void light_matrix_drw(float *m, const float drw[16], const float dl[2][3])
+static void light_matrix_drw(float *m, const float drw[16], const float dl[3][3])
 {
     zero12(m + 16);
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 3; k++) {
         float v[3];
         for (int i = 0; i < 3; i++)
             v[i] = drw[4 * i] * dl[k][0] + drw[4 * i + 1] * dl[k][1] + drw[4 * i + 2] * dl[k][2];
         float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         if (l < 1e-6f)
             continue;
-        float inv = 1.0f / (l * 127.0f);
+        float inv = (k < 2 ? 1.0f : light->alpha2) / (l * 127.0f);
         for (int i = 0; i < 3; i++)
             m[16 + 4 * i + k] = v[i] * inv;
     }
@@ -1505,7 +1512,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
     u32 need = drw ? 0 : 1, batches = 0, btks = 0;
     for (u32 g = 0; g < md->vu_ngroups; g++) {
         batches += md->vu[g].nbatch;
-        btks += (md->vu[g].uvm != NULL) + md->vu[g].cull + (md->vu[g].lit == 1);
+        btks += (md->vu[g].uvm != NULL) + md->vu[g].cull + (md->vu[g].lit == 1) + (md->vu[g].rim != NULL);
         if (drw)
             need += md->skin->groups[g].nmat;
     }
@@ -1516,7 +1523,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
     float (*gm)[MAT_FL] = mats + nmats; /* this group's matrices */
     dseq++; /* a new draw: the cached draw matrices are stale */
     u32 m = 1;
-    float dl[2][3];
+    float dl[3][3];
     int have_dl = 0;
     if (!drw) {
         memcpy(gm, pvw, 64);
@@ -1568,6 +1575,8 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
             add_cull(vif[cur], 1);
         if (vg->lit == 1)
             send_amb(vg);
+        if (vg->rim) /* VU1SkinLitRim's (Q, P', S0', S1') */
+            add_qw(vif[cur], 15, vg->rim);
         for (u32 b = 0; b < vg->nbatch; b++) {
             u32 ne = vg->batch[2 * b], nu = vg->batch[2 * b + 1];
             /* strip 2 (VU1SkinLit): {n} + strip GIF tag, the matrices, the arrays at fixed places; else indexed */

@@ -35,7 +35,7 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           tints, 6 multiplied by the texture alpha, 7 subtracted: render.c init_blend_states), u8 z_write, u8 alpha, u8 lit
           (1 lit, 2 environment-mapped: f32 env[12] after the header, 3 camera-lit alpha: f32 air[64] after it, air_table),
           u8 strip (strip_batches' formats; 4 VU1RimStrip: f32 rim[4] after the header, rim_fit), u8 share (a layer pass on the strips of the group that many back: per
-          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
+          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient, bit 3 then f32 rim[4]: lit_rim_fit), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
           nbatch × {u16 emitted, u16 unique} padded to 16, then per batch (index_batches): s16 pos[unique][4]
           (x, y, z in steps of qscale, w = 7 * matrix slot), s16 uv[unique][2] if textured, s8 normal[unique][4] if
           lit (x 127), u8 rgbi[emitted][4] (colour + unique index), each array padded to 16}}
@@ -865,6 +865,71 @@ def rim_fit(b, bl, mat, texs, over):
     return (s, amb_a, -127.0 if dfn == 1 else 0.0, cap, src)
 
 
+# the lit actors' camera rims (lit_rim_fit, VU1LitRim / VU1SkinLitRim): off unless SMG_RIM_LIT=1 (VU1 ~+12 cycles a
+# vertex on their groups (VU1Lit 79 -> ~91, VU1SkinLit 88 -> ~123 a pair), +16 B a group)
+RIM_LIT = os.environ.get("SMG_RIM_LIT") == "1"
+LIT_RIM_RS = np.linspace(0, 1, 11)
+
+
+def lit_rim_fit(b, bl, mat, texs, base, over, gain):
+    """The camera rim of a lit material whose alpha channel GX_LIGHT2 lights (the camera: LightFunction::
+    loadActorLightInfo, (0, 0, 0, Alpha2) at the view origin; Takobo, Kuribo, QuestionCoin, PackunPetit, Tico's eyes):
+    stage 0's alpha APREV = clamp(2 (A0 + TEXA (1 - R) + k R)) feeds a later stage's W x APREV, W = 2 RASC (or RASC, or
+    a register: PackunFlower's C2), which the bake (R = 1: RASA the material alpha) leaves out. From tex.tev: APREV(R) =
+    clamp(P + Q R) (the texels' mean, R = the channel's clamp(ambA + Alpha2 n.v)), W = S1 RASC + S0 (where nothing
+    saturates, grey RASC). Kept when APREV(1) = 0 (the bake holds none of it), Q < 0 and the port's clamp(F(RASC, 1) +
+    APREV W) is within 24 / 255 of GX's F(RASC, R) on every texel (no cut-out alpha changing APREV). -> VU mem 15 for
+    VU1LitRim: (Q, P + Q ambA, S0 x 255, S1 x 255 / (3 x 0x80 x gain): the lit colour's channels summed, stored as
+    0x80 x gain x RASC), or None. ponytail: one grey (the lit colour's mean, the tint lost), n.v from the instance's
+    direction to the camera (render.c light_matrix) and not floored for GX_DF_CLAMP (back faces only)"""
+    m3, t1 = bl[b"MAT3"], bl.get(b"TEX1")
+    off = lambda k: m3 + tex.u32(b, m3 + k)
+    e = off(0x0C) + tex.u16(b, off(0x10) + 2 * mat) * 0x14C
+    ci = tex.u16(b, e + 0x0E)
+    if ci == 0xFFFF or base is None or base >= len(texs):
+        return None
+    on, src, mask = b[off(0x28) + 8 * ci: off(0x28) + 8 * ci + 3]
+    if not on or src or not mask & 4:
+        return None
+    mn = tex.material_name(b, m3, mat)
+    mc, ac = tex.u16(b, e + 8), tex.u16(b, e + 0x14)
+    ma = b[off(0x20) + 4 * mc + 3] / 255 if mc != 0xFFFF else 1.0
+    amb_a = b[off(0x2C) + 4 * ac + 3] / 255 if ac != 0xFFFF else 0.0
+    o = dict(over or {})
+    ev = lambda c, r, n=16: tex.tev(b, m3, mat, t1, texs, base, dict(o, **{mn: dict(o.get(mn, {}), mat=[c, c, c, ma],
+                                                                                    ras_a=float(r))}), n)
+    rs = LIT_RIM_RS
+    a = np.array([ev(0.5, r, 1)[..., 3] for r in rs])  # stage 0's alpha by R, per texel
+    if a[-1].max() > 0.02:
+        return None
+    am = a.reshape(len(rs), -1).mean(1)
+    ok = (am > 0.02) & (am < 0.98)
+    if ok.sum() < 2:
+        return None
+    q, p = np.polyfit(rs[ok], am[ok], 1)
+    if q >= 0:
+        return None
+    ws = []
+    for c in (0.05, 0.1, 0.2):  # W = rim / APREV where nothing saturates
+        f = np.array([ev(c, r) for r in rs])
+        rim = f[..., :3] - f[-1:, ..., :3]
+        sel = (a[..., None] > 0.05) & (f[..., :3] < 0.98)
+        ws.append((rim[sel] / np.broadcast_to(a[..., None], rim.shape)[sel]).mean() if sel.any() else np.nan)
+    if np.isnan(ws).any():
+        return None
+    s1, s0 = np.polyfit((0.05, 0.1, 0.2), ws, 1)
+    s1, s0 = max(float(s1), 0.0), max(float(s0), 0.0)
+    if s1 + s0 < 0.05:
+        return None
+    for c in (0.25, 0.5, 0.75):
+        f = np.array([ev(c, r) for r in rs])[..., :3]
+        af = np.clip(p + q * rs, 0, 1) * (s1 * c + s0)
+        port = np.clip(f[-1:] + af.reshape((-1,) + (1,) * (f.ndim - 1)), 0, 1)
+        if np.abs(port - f).max() > 24 / 255:
+            return None
+    return (float(q), float(p + q * amb_a), s0 * 255, s1 * 255 / (3 * 0x80 * gain))
+
+
 def air_merge(over, fr):
     """BRK / BPK overrides (tex.brk) laid over others: per material its registers and material colour replaced."""
     o = dict(over or {})
@@ -1128,6 +1193,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             stats.pop("_loff", None)
             stats.pop("_rim", None)
             stats.pop("_amb", None)
+            stats.pop("_lrim", None)
             sky = arc.stem in SKY_ARCS or arc.stem.endswith("Sky")  # 8-bit textures (tex.to_ps2 hi)
             lfiles = {k.lower().rsplit("/", 1)[-1]: v for k, v in files.items()}
             bp = brk or BRK_POSE.get(arc.stem)  # a BRK_ARG variant's (name, frame) first
@@ -1609,6 +1675,11 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     am = tuple(2 * c / 255 for c in am) + (0.0,)
                 if am:  # the material's ambient (its MDL3 loads it over the area's): header byte 14 bit 2, assets
                     stats.setdefault("_amb", {})[len(groups)] = am
+                lrim = (lit_rim_fit(b, bl, mat, texs, mt["tex"] if mt else None, over, gain) if RIM_LIT and am and
+                        t is not None and not t.get("env") and not air_rows and not rim else None)
+                if lrim:  # VU1LitRim / VU1SkinLitRim (assets: header byte 14 bit 3), the GS adds its alpha (HIGHLIGHT2)
+                    stats.setdefault("_lrim", {})[len(groups)] = lrim
+                    t = dict(t, tfx=3)
                 if lm & 3 != 3:  # GX_LIGHT0 / 1 out of its light mask (RockBreak, SignBoard: light 0 only): header byte 14
                     stats.setdefault("_loff", {})[len(groups)] = ~lm & 3
                 cm = tex.cull_mode(b, bl[b"MAT3"], mat) if mat is not None else 0
@@ -2764,11 +2835,12 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             # bit 2: the material's ambient, VU mem 13 for VU1Lit / VU1SkinLit (render.c send_amb, add_qw): (r, g, b) x 2 /
             # 255 of its register, w the vertex colours' factor (ambSrc GX_SRC_VTX: GX's ambient is CLR0)
             amb = st.get("_amb", {}).get(gi) if nb and not env and not air and not rim else None
-            b14 |= 4 if amb else 0
+            lrim = st.get("_lrim", {}).get(gi) if amb else None  # bit 3: its camera rim (lit_rim_fit) after the ambient
+            b14 |= (4 if amb else 0) | (8 if lrim else 0)
             vg += struct.pack("<IHHBBBBBBBB", len(tris), ti, nbt, *bl, 0 if rim else 2 if env else 3 if air else 1 if nb else 0,
                               4 if rim else 1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), b14,
                               1 if cull else 0) + \
-                (struct.pack("<4f", *amb) if amb else b"") + \
+                (struct.pack("<4f", *amb) if amb else b"") + (struct.pack("<4f", *lrim) if lrim else b"") + \
                 (struct.pack("<12f", *env) if env else b"") + (struct.pack("<4f", rim[1], rim[3], rim[2], rim[0]) if rim else b"") + \
                 struct.pack(f"<{len(pjc)}f", *pjc) + \
                 (struct.pack(f"<{len(air)}f", *air) if air else b"") + body

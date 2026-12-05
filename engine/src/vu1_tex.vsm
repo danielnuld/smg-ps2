@@ -1169,5 +1169,252 @@ rimLoop:
         NOP                                 xgkick        VI05
         NOP[E]                              NOP
         NOP                                 NOP
+; Lit groups with a camera rim (VU1LitRim / VU1SkinLitRim, render.c LITRIM_PROGRAM / SKINLITRIM_PROGRAM): as VU1Lit /
+; VU1SkinLit, the light matrix's z column the camera's direction x Alpha2 (render.c light_matrix: GX_LIGHT2 at the view
+; origin, LightFunction::loadActorLightInfo), so n.v x Alpha2; VU mem 15 the group's (Q, P', S0', S1') (tools/slice.py
+; lit_rim_fit): APREV = clamp(P' + Q Alpha2 n.v, 0, 1), the vertex alpha Af = APREV x (S0' + S1' (r + g + b)) of the
+; lit colour, which the GS adds (TEXT TFX HIGHLIGHT2: Cv = Ct Cf + Af, Av = At). The TEV's W x APREV: W = 2 RASC
+; (Takobo, Kuribo, QuestionCoin...) or a register; one grey (the lit colour's mean) for its tint.
+        .global VU1LitRim_Start
+        .global VU1SkinLitRim_Start
+VU1LitRim_Start:
+        NOP                                 lq.xyz        VF05,0(VI00)
+        NOP                                 lq            VF10,8(VI00)
+        NOP                                 lq            VF11,9(VI00)
+        NOP                                 lq            VF12,10(VI00)
+        NOP                                 lq            VF19,11(VI00)
+        NOP                                 lq            VF20,12(VI00)
+        NOP                                 lq            VF18,13(VI00)
+        NOP                                 lq            VF23,14(VI00)
+        NOP                                 lq            VF24,15(VI00)
+        NOP                                 xtop          VI02
+        NOP                                 fcset         0
+        NOP                                 ilw.x         VI07,0(VI02)
+        NOP                                 ilw.y         VI10,0(VI02)
+        NOP                                 ilw.z         VI12,0(VI02)
+        NOP                                 ilw.w         VI13,0(VI02)
+        NOP                                 lq            VF06,1(VI02)
+        NOP                                 iaddiu        VI11,VI02,2
+        NOP                                 iadd          VI03,VI11,VI10
+        NOP                                 ibeq          VI12,VI00,lrMatInBatch
+        NOP                                 NOP
+        NOP                                 iadd          VI11,VI12,VI00
+lrMatInBatch:
+        NOP                                 iadd          VI08,VI03,VI13
+        NOP                                 iadd          VI14,VI08,VI13
+        NOP                                 iadd          VI04,VI14,VI13
+        NOP                                 iadd          VI05,VI04,VI07
+        NOP                                 iadd          VI06,VI05,VI00
+        NOP                                 sqi           VF06,(VI06++)
+        NOP                                 iadd          VI07,VI02,VI07
+        NOP                                 iaddiu        VI10,VI00,0x80
+lrLoop:
+        NOP                                 lq            VF08,0(VI04)
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 mtir          VI12,VF08w
+        NOP                                 iadd          VI13,VI03,VI12
+        NOP                                 iadd          VI15,VI14,VI12
+        NOP                                 iadd          VI12,VI08,VI12
+        NOP                                 lq            VF07,0(VI13)
+        NOP                                 lq            VF09,0(VI12)
+        NOP                                 lq            VF13,0(VI15)
+        NOP                                 NOP
+        itof0.xyz     VF07,VF07             mtir          VI09,VF07w
+        itof0.xyz     VF13,VF13             iadd          VI09,VI09,VI11
+        itof0.xyz     VF22,VF08             lq            VF01,0(VI09)
+        NOP                                 lq            VF02,1(VI09)
+        NOP                                 lq            VF03,2(VI09)
+        NOP                                 lq            VF04,3(VI09)
+        NOP                                 lq            VF14,4(VI09)
+        NOP                                 lq            VF15,5(VI09)
+        NOP                                 lq            VF16,6(VI09)
+        mulax         ACC,VF01,VF07x        NOP
+        madday        ACC,VF02,VF07y        NOP
+        maddaz        ACC,VF03,VF07z        NOP
+        maddw         VF07,VF04,VF00w       NOP
+        mulax.xyz     ACC,VF14,VF13x        NOP
+        madday.xyz    ACC,VF15,VF13y        NOP
+        maddz.xyz     VF17,VF16,VF13z       NOP
+        itof12        VF09,VF09             NOP
+        NOP                                 NOP
+        mulx.z        VF25,VF17,VF24x       NOP
+        max.xy        VF17,VF17,VF00        NOP
+        mulax         ACC,VF10,VF09x        NOP
+        madday        ACC,VF11,VF09y        NOP
+        maddw         VF09,VF12,VF00w       NOP
+        addy.z        VF25,VF25,VF24y       NOP
+        mulaw.xyz     ACC,VF22,VF18w        NOP
+        maddaw.xyz    ACC,VF18,VF00w        NOP
+        maddax.xyz    ACC,VF19,VF17x        NOP
+        maddy.xyz     VF21,VF20,VF17y       NOP
+        clipw.xyz     VF07xyz,VF07w         div           Q,VF00w,VF07w
+        addw.z        VF09,VF00,VF00w       waitq
+        mulq.xyz      VF07,VF07,Q           NOP
+        mulq.xyz      VF09,VF09,Q           NOP
+        minix.xyz     VF21,VF21,VF23x       NOP
+        max.z         VF25,VF25,VF00        NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        mul.xyz       VF22,VF22,VF21        NOP
+        mulaw.xyz     ACC,VF05,VF00w        NOP
+        madd.xyz      VF07,VF07,VF05        NOP
+        miniw.z       VF25,VF25,VF00w       NOP
+        mulaz.w       ACC,VF00,VF24z        NOP
+        maddax.w      ACC,VF24,VF22x        NOP
+        madday.w      ACC,VF24,VF22y        NOP
+        maddz.w       VF25,VF24,VF22z       NOP
+        mulz.w        VF22,VF25,VF25z       NOP
+        miniw.xyzw    VF22,VF22,VF23w       NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        ftoi4.xyz     VF07,VF07             fcand         VI01,262143
+        ftoi0.xyzw    VF22,VF22             iaddiu        VI01,VI01,0x00007fff
+        NOP                                 sq            VF09,0(VI06)
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP          
+        NOP                                 sq.xyz        VF07,2(VI06)
+        NOP                                 isw.w         VI01,2(VI06)
+        NOP                                 sq            VF22,1(VI06)
+        NOP                                 iaddiu        VI04,VI04,1
+        NOP                                 iaddiu        VI06,VI06,3
+        NOP                                 isubiu        VI07,VI07,1
+        NOP                                 ibne          VI07,VI02,lrLoop
+        NOP                                 NOP
+        NOP                                 xgkick        VI05
+        NOP[E]                              NOP
+        NOP                                 NOP
+VU1SkinLitRim_Start:
+        NOP                                 lq.xyz        VF05,0(VI00)
+        NOP                                 lq            VF10,8(VI00)
+        NOP                                 lq            VF11,9(VI00)
+        NOP                                 lq            VF12,10(VI00)
+        NOP                                 lq            VF19,11(VI00)
+        NOP                                 lq            VF20,12(VI00)
+        NOP                                 lq            VF18,13(VI00)
+        NOP                                 lq            VF23,14(VI00)
+        NOP                                 lq            VF31,15(VI00)
+        NOP                                 xtop          VI02
+        NOP                                 iaddiu        VI12,VI00,0x7fff
+        NOP                                 iaddiu        VI13,VI12,1
+        NOP                                 ilw.x         VI07,0(VI02)
+        NOP                                 lq            VF06,1(VI02)
+        NOP                                 iaddiu        VI03,VI02,2
+        NOP                                 iaddiu        VI04,VI02,72
+        NOP                                 iaddiu        VI05,VI02,312
+        NOP                                 iaddiu        VI06,VI02,313
+        NOP                                 sq            VF06,0(VI05)
+        NOP                                 iadd          VI07,VI07,VI04
+skrLoop:
+        NOP                                 lq            VF01,0(VI04)
+        NOP                                 lq            VF16,1(VI04)
+        NOP                                 lq            VF02,60(VI04)
+        NOP                                 lq            VF17,61(VI04)
+        NOP                                 mtir          VI08,VF01w
+        itof0.xyz     VF01,VF01             mtir          VI11,VF16w
+        itof12        VF02,VF02             iand          VI09,VI08,VI12
+        itof0.xyz     VF16,VF16             iand          VI14,VI11,VI12
+        itof12        VF17,VF17             iadd          VI09,VI09,VI03
+        NOP                                 iadd          VI14,VI14,VI03
+        NOP                                 lq            VF06,0(VI09)
+        NOP                                 lq            VF07,1(VI09)
+        NOP                                 lq            VF08,2(VI09)
+        NOP                                 lq            VF09,3(VI09)
+        mulax         ACC,VF06,VF01x        lq            VF13,4(VI09)
+        madday        ACC,VF07,VF01y        lq            VF14,5(VI09)
+        maddaz        ACC,VF08,VF01z        lq            VF15,6(VI09)
+        maddw         VF01,VF09,VF00w       lq            VF03,120(VI04)
+        mulax         ACC,VF10,VF02x        lq            VF04,180(VI04)
+        madday        ACC,VF11,VF02y        lq            VF24,0(VI14)
+        maddw         VF02,VF12,VF00w       lq            VF25,1(VI14)
+        NOP                                 lq            VF26,2(VI14)
+        NOP                                 div           Q,VF00w,VF01w
+        itof0.xyz     VF03,VF03             lq            VF27,3(VI14)
+        itof0.xyz     VF04,VF04             lq            VF28,4(VI14)
+        clipw.xyz     VF01xyz,VF01w         lq            VF29,5(VI14)
+        addw.z        VF02,VF00,VF00w       lq            VF30,6(VI14)
+        mulax         ACC,VF24,VF16x        lq            VF21,121(VI04)
+        madday        ACC,VF25,VF16y        lq            VF22,181(VI04)
+        maddaz        ACC,VF26,VF16z        iand          VI10,VI08,VI13
+        maddw         VF16,VF27,VF00w       iand          VI15,VI11,VI13
+        mulax.xyz     ACC,VF13,VF03x        waitq
+        madday.xyz    ACC,VF14,VF03y        NOP
+        maddz.xyz     VF03,VF15,VF03z       NOP
+        mulq.xyz      VF01,VF01,Q           NOP
+        mulq.xyz      VF02,VF02,Q           div           Q,VF00w,VF16w
+        clipw.xyz     VF16xyz,VF16w         NOP
+        max.xy        VF03,VF03,VF00        NOP
+        mulx.z        VF13,VF03,VF31x       NOP
+        mulaw.xyz     ACC,VF05,VF00w        NOP
+        madd.xyz      VF01,VF01,VF05        NOP
+        mulax         ACC,VF10,VF17x        NOP
+        madday        ACC,VF11,VF17y        fcand         VI01,16777152
+        maddw         VF17,VF12,VF00w       iadd          VI01,VI01,VI12
+        addy.z        VF13,VF13,VF31y       NOP
+        mulaw.xyz     ACC,VF04,VF18w        ior           VI10,VI10,VI01
+        maddaw.xyz    ACC,VF18,VF00w        NOP
+        maddax.xyz    ACC,VF19,VF03x        fcand         VI01,262143
+        maddy.xyz     VF03,VF20,VF03y       iadd          VI01,VI01,VI12
+        ftoi4.xyz     VF01,VF01             ior           VI15,VI15,VI01
+        max.z         VF13,VF13,VF00        NOP
+        itof0.xyz     VF21,VF21             sq            VF02,0(VI06)
+        itof0.xyz     VF22,VF22             NOP
+        minix.xyz     VF03,VF03,VF23x       isw.w         VI10,2(VI06)
+        addw.z        VF17,VF00,VF00w       sq.xyz        VF01,2(VI06)
+        miniw.z       VF13,VF13,VF00w       NOP
+        mulax.xyz     ACC,VF28,VF21x        waitq
+        madday.xyz    ACC,VF29,VF21y        NOP
+        maddz.xyz     VF21,VF30,VF21z       NOP
+        mul.xyz       VF04,VF04,VF03        NOP
+        mulq.xyz      VF16,VF16,Q           NOP
+        mulq.xyz      VF17,VF17,Q           NOP
+        max.xy        VF21,VF21,VF00        NOP
+        mulx.z        VF28,VF21,VF31x       NOP
+        mulaz.w       ACC,VF00,VF31z        NOP
+        maddax.w      ACC,VF31,VF04x        NOP
+        madday.w      ACC,VF31,VF04y        NOP
+        maddz.w       VF13,VF31,VF04z       NOP
+        mulz.w        VF04,VF13,VF13z       NOP
+        miniw.xyzw    VF04,VF04,VF23w       NOP
+        mulaw.xyz     ACC,VF05,VF00w        NOP
+        madd.xyz      VF16,VF16,VF05        NOP
+        addy.z        VF28,VF28,VF31y       NOP
+        mulaw.xyz     ACC,VF22,VF18w        NOP
+        maddaw.xyz    ACC,VF18,VF00w        NOP
+        maddax.xyz    ACC,VF19,VF21x        NOP
+        maddy.xyz     VF21,VF20,VF21y       NOP
+        ftoi0.xyzw    VF04,VF04             sq            VF17,3(VI06)
+        ftoi4.xyz     VF16,VF16             isw.w         VI15,5(VI06)
+        max.z         VF28,VF28,VF00        NOP
+        minix.xyz     VF21,VF21,VF23x       NOP
+        miniw.z       VF28,VF28,VF00w       sq            VF04,1(VI06)
+        NOP                                 sq.xyz        VF16,5(VI06)
+        NOP                                 NOP
+        mul.xyz       VF22,VF22,VF21        NOP
+        mulaz.w       ACC,VF00,VF31z        NOP
+        maddax.w      ACC,VF31,VF22x        NOP
+        madday.w      ACC,VF31,VF22y        NOP
+        maddz.w       VF28,VF31,VF22z       NOP
+        mulz.w        VF22,VF28,VF28z       NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        miniw.xyzw    VF22,VF22,VF23w       iaddiu        VI04,VI04,2
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        ftoi0.xyzw    VF22,VF22             NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 sq            VF22,4(VI06)
+        NOP                                 ibne          VI04,VI07,skrLoop
+        NOP                                 iaddiu        VI06,VI06,6
+        NOP                                 xgkick        VI05
+        NOP[E]                              NOP
+        NOP                                 NOP
         .align 4
 VU1Tex_CodeEnd:

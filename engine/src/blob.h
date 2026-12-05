@@ -47,7 +47,8 @@ typedef struct {
     float *projm;        /* with proj: those through the BTK's UV matrix (render_proj), VU mem 8..10 and 15 */
     const float *amb;    /* lit 1 with header byte 14 bit 2: its material's ambient (tools/slice.py: x 2 / 255, w the vertex
                           * colour's factor for ambSrc GX_SRC_VTX), VU mem 13 (render.c send_amb) */
-    const float *rim;    /* strip 4 (VU1RimStrip, a camera rim: tools/slice.py rim_fit): (ambient alpha, cap, ., s), VU mem 15 */
+    const float *rim;    /* strip 4 (VU1RimStrip, a camera rim: tools/slice.py rim_fit): (ambient alpha, cap, ., s); lit 1
+                          * (VU1LitRim / VU1SkinLitRim: lit_rim_fit): (Q, P', S0', S1'); VU mem 15 */
     u16 swap[8];         /* its swappable textures (SWAP chunk; [0] its own), scene indices */
     u8 nswap, swap_kind; /* how many; 0 Mario's eyelids (the blink), 1 his ColorChange body / cap (calcAnim) */
     u8 hide;             /* skinned: left out of the draw (its shape hidden by a BVA at its frame: game.c bva_apply) */
