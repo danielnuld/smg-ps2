@@ -1,4 +1,5 @@
 /* Host test (gcc): build with engine/test/run.sh. Values worked out by hand from Petari's rules. */
+// SRCS: ../src/mem.c -Ifake
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -86,6 +87,7 @@ int main(void)
         static struct { Gravity g; float pts[3 * 301]; } hx;
         hx.g = mk(GRAV_WIRE, 0, 0, -1, 1, 1, 1, 0, 0, 0);
         hx.g.p[0] = 0; hx.g.p[1] = 301;
+        gravity_alloc(&hx.g, 1); /* (its wire runs: the arena tables a scene gets from game_init) */
         for (int i = 0; i <= 300; i++) {
             hx.pts[3 * i] = 2000.0f * cosf(i * 0.1f); hx.pts[3 * i + 1] = 40.0f * i; hx.pts[3 * i + 2] = 2000.0f * sinf(i * 0.1f);
         }
@@ -137,6 +139,7 @@ int main(void)
             const Gravity *q = &many[k % 300];
             for (int a = 0; a < 3; a++) pts[k][a] = q->m[3][a] + RND(-6000, 6000);
         }
+        gravity_alloc(many, 2049); /* (tables for 2048: the 2049 walk over all, the 300 in the grid) */
         for (int k = 0; k < 3000; k++) want[k][3] = (float)gravity_at(many, 2049, pts[k], want[k]);
         int hits = 0;
         for (int k = 0; k < 3000; k++) {

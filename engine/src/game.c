@@ -2949,6 +2949,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     gravity_reset();
     amb_stale = 1;
     grav = (const Gravity *)(g + 4);
+    gravity_alloc(grav, ngrav);
     m_mario_skin = scene_model(s, "Mario");
     if (m_mario_skin && m_mario_skin->skin) {
         anim_init(s);
