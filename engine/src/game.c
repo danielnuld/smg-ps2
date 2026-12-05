@@ -5739,6 +5739,27 @@ static void coco_bound(const Inst *in, int lv, int wet)
     se_volpitch(se_start(wet ? SE_OJ_COCONUT_BOUND_WATER : SE_OJ_COCONUT_BOUND, &in->head.x), v > 1.0f ? 1.0f : v, 1.0f);
 }
 
+static int mario_touch(V3 c, float r);
+/* CocoNut::reviseFrontVec (after a spin): the first live CocoSambo's spine sensor (ATYPE_SAMBO_BODY, 80) its eye (2000 x
+ * scale) overlaps: _94 lerped 0.8 to the way to that CocoSambo across the gravity when within 15 degrees of it.
+ * ponytail: WaterBazookaCapsule (ATYPE_WATER_BAZOOKA_CAPSULE) is not looked for */
+static void coco_revise(Inst *in, V3 up)
+{
+    for (int k = 0; k < nsambos; k++) {
+        if (sambos[k].nrv == CS_DEAD) continue;
+        const Inst *bi = NULL;
+        for (int q = 0; q < ninsts; q++) if (insts[q].row == sambos[k].row) bi = &insts[q];
+        int seen = 0;
+        for (int j = 0; j < 3 && !seen; j++)
+            seen = vlen(vsub(in->head, sambo_joint(k, bi, j, v3(40.0f * sambos[k].s, 0, 0)))) < 2000.0f * in->s + 80.0f * sambos[k].s;
+        if (!seen) continue;
+        V3 d = vtangent(vsub(sambos[k].pos, in->head), up);
+        if (vlen(d) < 1e-3f) return; /* isSameDirection */
+        d = vnorm(d);
+        if (vdot(d, in->cfront) > 0.96592583f) in->cfront = vadd(vmul(in->cfront, 0.2f), vmul(d, 0.8f)); /* cosDegree(15), lerp */
+        return;
+    }
+}
 static void update_coconuts(void)
 {
     static const Scene *seen;
@@ -5768,6 +5789,7 @@ static void update_coconuts(void)
             if (mario->spin_timer > 0 && d < rad + 100.0f && (*ph == 0 || *t > SPIN_TIME)) { /* once a spin */ /* isMsgPlayerSpinAttack */
                 m_punch(in, in->head, 1); /* CocoNut takes HITMARK_EMIT */
                 coco_hit(in, to, 35.0f, -20.0f, up);
+                coco_revise(in, up);
                 in->cstrong = 1;
                 fx_at(FX_COCONUT_SPINHITMARK, in->head, up);
                 se_start(SE_PM_SPIN_HIT, &in->head.x); se_start(SE_OJ_COCONUT_LAUNCH, &in->head.x); /* receiveMsgPlayerAttack */
@@ -5777,6 +5799,16 @@ static void update_coconuts(void)
                 se_start(SE_OJ_COCONUT_FLIP_M, &in->head.x);
                 mario->hip = 0; mario->vup = 20.0f; mario->hvel = vmul(vnorm(vtangent(vmul(to, -1.0f), up)), 5.0f);
                 printf("coconut %d hip dropped" "\n", row);
+            } else if (player_mode == PM_INVINCIBLE && mario_touch(in->head, 65.0f * in->s)) { /* isMsgInvincibleAttack: 25, -15, FLIP_M */
+                m_invincible_hit(in->head);
+                coco_hit(in, to, 25.0f, -15.0f, up);
+                se_start(SE_OJ_COCONUT_FLIP_M, &in->head.x);
+                printf("coconut %d hit by the invincible Mario" "\n", row);
+            } else if (mario_offence(in, in->head, 65.0f * in->s, vmul(up, -1.0f)) == 1 /* MSG_TRAMPLE */) { /* the rest: 10, -5, FLIP_S */
+                coco_hit(in, to, 10.0f, -5.0f, up);
+                se_start(SE_OJ_COCONUT_FLIP_S, &in->head.x);
+                mario_trample(); /* (its message taken: doTrampleJump) */
+                printf("coconut %d trampled" "\n", row);
             } else if (d < rad + 35.0f) {
                 V3 mv = mario->hvel;
                 float ms = vlen(mv), along = ms > 1e-3f ? vdot(vnorm(to), vmul(mv, 1.0f / ms)) : 0;
@@ -5893,7 +5925,7 @@ static void update_coconuts(void)
         }
         if (in->cstrong) needle_attacked(in->head, rad); /* sendMsgToEnemyAttackBlow */
         float depth;
-        if (!broken && in_water(in->head, up, &depth)) { /* tryDisappear: exeInWater */
+        if (!broken && in_water(vadd(in->head, vmul(up, 100.0f)), up, &depth)) { /* tryDisappear: isInWater 100 up (-100 x gravity): exeInWater */
             se_start(SE_OJ_FALL_IN_WATER_M, &in->head.x);
             float wm[16];
             basis_matrix(wm, in->head, up, in->cfront, 0); /* makeMtxUpNoSupportPos(-gravity) */
