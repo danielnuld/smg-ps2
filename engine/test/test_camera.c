@@ -27,6 +27,12 @@ static int sp_ball(V3 c, float r, V3 *n, float *depth, int max)
 
 static V3 fake_ground_at;
 static V3 fake_ground(void) { return fake_ground_at; }
+static int fake_reg(unsigned h, V3 *v) /* one register vector, "reg-0" at (0, 0, 2000) */
+{
+    if (h != camera_class_hash("reg-0")) return 0;
+    *v = v3(0, 0, 2000);
+    return 1;
+}
 static const float *line_rail(int zone, int id, int *n, int *closed) /* a rail from the origin 10000 along X */
 {
     static const float r[6] = {0, 0, 0, 10000, 0, 0};
@@ -229,6 +235,34 @@ int main(void)
             }
         }
         camera_rail = NULL;
+    }
+    { /* CAM_MEDIAN_TOWER (DandelionHillZone's c:0005: angleA -0.899, axis Y, up 2800 / 0 / 0.5, "ドドリュウ-0"): the
+       * register vector at (0, 0, 2000), Mario walks round the axis at 1500; the eye stays at least dist from the
+       * watch point, half way between them */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_MEDIAN_TOWER; c.angle_a = -0.899f; c.axis[1] = 1; c.up[0] = 2800; c.up[2] = 0.5f;
+        c.evclass = camera_class_hash("reg-0"); c.camint = 0; c.fovy = 45;
+        camera_vecreg = fake_reg;
+        CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+        CamTarget t = {v3(1500, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        camera_reset();
+        camera_init(&c, 1, &all, 1, NULL, &t);
+        for (int f = 0; f < 300; f++) {
+            float a = f * 0.004f;
+            t.pos = v3(1500 * cosf(a), 0, 1500 * sinf(a));
+            camera_update(&t);
+            V3 e, w, u;
+            float fov;
+            camera_pose(&e, &w, &u, &fov);
+            V3 mid = vmul(vadd(t.pos, v3(0, 0, 2000)), 0.5f);
+            if (!(isfinite(e.x) && isfinite(e.y) && isfinite(e.z)) ||
+                (f > 60 && !(vlen(vsub(e, w)) > 2700 && vlen(vsub(w, mid)) < 200 && fabsf(vlen(u) - 1) < 0.01f))) {
+                printf("median tower frame %d: eye %g %g %g watch %g %g %g\n", f, e.x, e.y, e.z, w.x, w.y, w.z);
+                return 1;
+            }
+        }
+        camera_vecreg = NULL;
     }
     printf("test_camera ok\n");
     return 0;

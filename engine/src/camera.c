@@ -419,6 +419,8 @@ static V3 gr_last;               /* CameraGround::mLastWatchPoint (zone frame) *
 static V3 ic_last;               /* CameraInnerCylinder::mLastWatchPoint (world) */
 static float tp_coord;           /* CameraTwistedPassage: its RailRider's mCoord */
 static int tp_rev;               /* CameraTwistedPassage::mIsReversed */
+static V3 mt_front = {0, 0, 1};  /* CameraMedianTower::mBaseFront (zone frame) */
+static int mt_resetting = 1, mt_interp = 120; /* mIsResetting, mInterpolateTime (sInterpolate) */
 
 /* CameraLocalUtil::getVecReg(mString) in the zone frame (its string's hash in evclass): none, the dummy vector (zero).
  * (mt/cam-misc gives CamParam a reg field and the same helper over it: keep that one) */
@@ -887,6 +889,71 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         V3 e = rl_at(r, n, cl, c);
         *eye = pose_m ? to_local(pose_m, e, 1) : e;
         *up = vadd(vmul(u0, 0.97f), vmul(t->up, 0.03f));
+        break;
+    }
+    case CAM_MEDIAN_TOWER: { /* CameraMedianTower.cpp (CamTranslatorMedianTower: the string a register vector (its hash in
+                              * evclass), wpoint, axis, angleA, up.x the dist, up.y the most focus dist, up.z the
+                              * partial rate). The watch point partial rate of the way from the target to the
+                              * register vector, + the watch offset; the eye dist from it along the tower frame's
+                              * front (the watch point out from the axis: makeTowerCameraMtx) turned by -angleA
+                              * about its side; limitAngularVelocity: its turn round the axis at most sAngularVel
+                              * 0.5 degrees a frame (the first frame after a reset takes it as is); calcDistance:
+                              * pushed back to keep the target or the register vector (the nearer, as decompiled)
+                              * on screen 200 inside the fovy, up to the most focus dist; updateReset: once the eye
+                              * is over 140 degrees round the axis from the target and sInterpolate 120 frames have
+                              * passed, startCameraInterpolation(120) and reset (the camera man's pose this frame) */
+        float rate = p->up[2], d = p->up[0], fmax = p->up[1];
+        V3 reg = reg_vec(p), axis = vec(p->axis), wp = vec(p->wpoint);
+        if (fresh) mt_resetting = 1; /* reset */
+        V3 pos = vadd(vadd(vmul(t->pos, 1.0f - rate), vmul(reg, rate)), vsub(w, t->pos)); /* + makeWatchOffset */
+        *watch = pos;
+        V3 front = vtangent(vsub(pos, wp), axis);
+        if (near_zero(front)) { *eye = type_eye; *up = type_up; break; } /* makeTowerCameraMtx fails: nullptr */
+        front = vnorm(front);
+        /* towerMtx (axis x front, axis, front, pos) x rotX(-angleA) x trans(0, 0, dist): its trans and Y */
+        V3 u = vsub(vmul(axis, cosf(p->angle_a)), vmul(front, sinf(p->angle_a)));
+        V3 np = vadd(pos, vadd(vmul(axis, d * sinf(p->angle_a)), vmul(front, d * cosf(p->angle_a))));
+        { /* limitAngularVelocity */
+            V3 out = vtangent(vsub(np, wp), axis);
+            out = near_zero(out) ? mt_front : vnorm(out);
+            if (mt_resetting) { mt_front = out; mt_resetting = 0; }
+            else {
+                float ang = fabsf(atan2f(vlen(vcross(out, mt_front)), vdot(out, mt_front))), amax = 0.5f * PI / 180.0f;
+                float r = ang > amax ? 1.0f - amax / ang : 0.0f;
+                np = vadd(pos, rotate_part(out, mt_front, vsub(np, pos), r));
+                u = rotate_part(out, mt_front, u, r);
+                mt_front = rotate_part(out, mt_front, out, r);
+            }
+        }
+        { /* calcDistance (calcFovyPos with MR::getFovy) */
+            V3 dir = vnorm(vsub(pos, np)), rd = vsub(reg, np), pd = vsub(t->pos, np);
+            V3 v = vdot(rd, rd) > vdot(pd, pd) ? pd : rd, pz = vmul(dir, vdot(v, dir));
+            float half = f_fovy * 0.5f * PI / 180.0f;
+            V3 fp = vadd(np, vsub(pz, vmul(dir, vlen(vsub(v, pz)) / tanf(half))));
+            fp = vadd(fp, vmul(dir, -200.0f / sinf(half)));
+            V3 fd = vsub(fp, pos);
+            float fl = vlen(fd);
+            if (fl > d) {
+                if (d <= fmax && fl > fmax) fd = vmul(fd, fmax / fl); /* setLength */
+                np = vadd(pos, fd);
+            }
+        }
+        *eye = np;
+        *up = u;
+        { /* updateReset */
+            if (--mt_interp < 0) mt_interp = 0;
+            V3 o = vtangent(vsub(np, wp), axis), td = vtangent(vsub(t->pos, wp), axis);
+            if (vlen(o) > 0.0f) o = vnorm(o);
+            if (vlen(td) > 0.0f) td = vnorm(td);
+            if (vdot(o, td) < cosf(140.0f * PI / 180.0f) && mt_interp == 0) {
+                mt_interp = 120;
+                timer = 0; camint = 120; /* MR::startCameraInterpolation */
+                mt_resetting = 1;        /* reset: the camera man's pose */
+                *eye = pose_m ? to_local(pose_m, f_eye, 1) : f_eye;
+                *watch = pose_m ? to_local(pose_m, f_watch, 1) : f_watch;
+                *up = pose_m ? to_local(pose_m, pose_up, 0) : pose_up;
+            }
+        }
         break;
     }
     case CAM_INWARD_SPHERE: { /* CameraInwardSphere.cpp (CamTranslatorInwardSphere: angleA the least distance, dist
