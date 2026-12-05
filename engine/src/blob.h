@@ -31,6 +31,8 @@ typedef struct {
                           * one): per batch only its s16 uv[n][2] (strip 1) or s8 normal[n][4] (strip 3), positions and
                           * colours read from that group's batch */
     u8 cull;             /* 1: GX_CULL_BACK (VU1Tex only: clockwise on screen kept; tools/slice.py, render.c add_cull) */
+    u8 vproj;            /* lit 3, header byte 14 = 2: proj is on the view (GX ViewProjmap: the texture on the screen),
+                          * columns X, Y, Z of render.c vproj_matrix; projm made per draw */
     const u16 *batch;    /* nbatch x {emitted, unique} ({n, 0} for strips) */
     const u8 *data;      /* per batch: s16 pos[unique][4] (x, y, z in steps of Model.qscale, w = 7 * matrix slot),
                           * s16 uv[unique][2] (12 fraction bits) if textured, s8 normal[unique][4] (x 127) if lit,
@@ -97,6 +99,7 @@ typedef struct {
     u32 nbvas;
     const u8 *brkv; /* its BRKV entry after the name (tools/slice.py brkv_table: u16 frames, u8 samples, u8 groups, u8
                      * k[groups][samples][3]): a BRK as colour scales on its groups (anim_brkv), or NULL */
+    u8 vproj;       /* some group is view-projected (VuGroup.vproj: render.c vproj_matrix per draw) */
 } Model;
 
 #define SCENE_MAX_MODELS 512

@@ -1002,24 +1002,60 @@ void render_env(const Scene *s)
 /* VU1AirProj's matrix per projected group, after the BTKs (anim_btk): GX Projmap's s, t, q of the local position
  * (VuGroup.proj) through the BTK's UV matrix (its columns s, t, 1 act on s, t, q: the SRT after the divide, as J3D's),
  * columns to VU mem 8..10, the constant to 15 with 1 / 127 in w (the normals' scale of the vertex alpha) */
+/* column c of a projected group's texgen (VuGroup.proj) through its BTK's UV matrix: o = s, t, q, 0 */
+static inline void proj_col(const VuGroup *vg, int c, float *o)
+{
+    static const float id[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    const float *u = vg->uvm ? vg->uvm : id, *p = vg->proj + 3 * c;
+    o[0] = u[0] * p[0] + u[4] * p[1] + u[8] * p[2];
+    o[1] = u[1] * p[0] + u[5] * p[1] + u[9] * p[2];
+    o[2] = p[2];
+    o[3] = 0.0f;
+}
+
 void render_proj(const Scene *s)
 {
     for (u32 i = 0; i < s->nmodels; i++) {
         const Model *md = &s->models[i];
         for (u32 g = 0; g < md->vu_ngroups; g++) {
             const VuGroup *vg = &md->vu[g];
-            if (!vg->proj) continue;
-            static const float id[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-            const float *u = vg->uvm ? vg->uvm : id;
-            for (int c = 0; c < 4; c++) {
-                const float *p = vg->proj + 3 * c;
-                vg->projm[4 * c] = u[0] * p[0] + u[4] * p[1] + u[8] * p[2];
-                vg->projm[4 * c + 1] = u[1] * p[0] + u[5] * p[1] + u[9] * p[2];
-                vg->projm[4 * c + 2] = p[2];
-                vg->projm[4 * c + 3] = 0.0f;
-            }
+            if (!vg->proj || vg->vproj) continue; /* (vproj_matrix: per draw) */
+            for (int c = 0; c < 4; c++)
+                proj_col(vg, c, vg->projm + 4 * c);
             vg->projm[15] = 1.0f / 127.0f;
         }
+    }
+}
+
+/* VU1AirProj's matrix per view-projected group (VuGroup.vproj: tools/slice.py sky_passes, ProjectionMapAir's clouds),
+ * per draw: GX ViewProjmap (J3DTexMtx mode 8; ViewProjmapEffectMtxSetter sets its effect matrix to the camera's
+ * projection, rows 2 and 3 (0 0 -1 0), (0 0 0 1)) reads the view-space position, so the texture sits on the screen:
+ * s / q = x_ndc / 2 + 1 / 2, t / q = 1 / 2 - y_ndc / 2, then its SRT. VuGroup.proj holds SRT x qMtx on (X, Y, Z) =
+ * (P00 x, P11 y, z) (view z forward, x_ndc = P00 x / z across this screen; its columns x the quantisation step, as
+ * assets stores them); here through the BTK's UV matrix and diag(P00, P11, 1) x view x world, the translation / qscale.
+ * ponytail: the shake's shift left out; one matrix per model (its last draw's) */
+static void vproj_matrix(const Model *md, const float w[16])
+{
+    const float k[3] = {proj[0] * 2048.0f / (SCREEN_W / 2), -proj[5] * 2048.0f / (SCREEN_H / 2), 1.0f};
+    float vw[12]; /* row r of diag(k) x view x world on local axis c, then (c = 3) its translation / qscale */
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++)
+            vw[4 * r + c] = k[r] * (view[r] * w[4 * c] + view[4 + r] * w[4 * c + 1] + view[8 + r] * w[4 * c + 2]);
+        vw[4 * r + 3] = k[r] * (view[r] * w[12] + view[4 + r] * w[13] + view[8 + r] * w[14] + view[12 + r]) / md->qscale;
+    }
+    for (u32 g = 0; g < md->vu_ngroups; g++) {
+        const VuGroup *vg = &md->vu[g];
+        if (!vg->vproj) continue;
+        float b[3][4]; /* columns X, Y, Z of the texgen: s, t, q */
+        for (int r = 0; r < 3; r++)
+            proj_col(vg, r, b[r]);
+        float *m = vg->projm;
+        for (int c = 0; c < 4; c++) {
+            for (int i = 0; i < 3; i++)
+                m[4 * c + i] = b[0][i] * vw[c] + b[1][i] * vw[4 + c] + b[2][i] * vw[8 + c];
+            m[4 * c + 3] = 0.0f;
+        }
+        m[15] = 1.0f / 127.0f;
     }
 }
 
@@ -1446,6 +1482,8 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         return;
     if (!pv_ok) { mat_mul(pv, proj, view); pv_ok = 1; }
     mat_mul(pvw, pv, world);
+    if (md->vproj)
+        vproj_matrix(md, world);
     if (md->lit && packet2_get_qw_count(vif[cur]) + 16 > PACKET_QW)
         flush_vif();
     if (md->lit)

@@ -47,6 +47,7 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           axes and translation, world), f32 p[4], s32 OBJS row}  (88 B): grav_record, Petari GravityCreator.cpp per kind; then
           the wires' points, f32 xyz each
 """
+import itertools
 import json
 import math
 import os
@@ -64,6 +65,7 @@ import jpa
 import light
 import msg
 import numpy as np
+from PIL import Image
 import skin
 import tex
 
@@ -159,8 +161,10 @@ ANIM_ARC.update({c: a for c, a in WAIT_ARC.items() if c not in ANIM_ARC})
 AIR = {"HomeAir": "HomeAir~appear:99", "SphereAir": "SphereAir~appear:59", "DarknessRoomAir": "DarknessRoomAir~appear:59",
        "SunsetAir": "SunsetAir~sunsetair:59", "FineAir": "FineAir", "DimensionAir": "DimensionAir~dimensionair:0",
        "TwilightAir": "TwilightAir"}
-# ProjectionMapAir (NameObjFactory: SunsetAir, FineAir; Air.cpp:160 initModel): ProjmapEffectMtxSetter with
-# updateMtxUseBaseMtx, so the Projmap texture matrices project the model's own positions (model_groups: VU1AirProj)
+# ProjectionMapAir (NameObjFactory: SunsetAir, FineAir; Air.cpp:160 initModel): its clouds' texture matrices are
+# ViewProjmap (J3DTexMtx mode 8: DisplayListMaker::checkViewProjmapEffectMtx's ViewProjmapEffectMtxSetter makes their
+# effect matrix the camera's projection; its ProjmapEffectMtxSetter moves only mode 7 ones, none here): the clouds sit
+# on the screen (model_groups: VU1AirProj, render.c vproj_matrix)
 PROJ_AIR = ("SunsetAir", "FineAir")
 # ponytail: materials left out of a model, the renderer cannot reproduce them: DemoPeachCastleGate's Dark_v_x, a
 # black vignette on a plane before the arrival camera, blended by its vertex alpha (VU1 batches keep no vertex alpha:
@@ -198,27 +202,6 @@ ROW = struct.Struct("<HHii9f8i5hh")
 SKY_ARCS = ("VROrbit", "VRDarkSpace", "VRSandwichSun", "GalaxySky", "MilkyWaySky", "HalfGalaxySky", "PhantomSky",
             "KoopaVS1Sky", "KoopaVS2Sky", "StarrySky", "RockPlanetOrbitSky", "GreenPlanetOrbitSky", "CometNearOrbitSky")
 SKY_TILES = 8
-# the orbit skies' sea materials (VROrbit, CometNearOrbitSky: EarthNightMat_v K0 + lerp(C0 0, TEX, RAS) + RAS x TEX;
-# EarthFar_v RAS x TEX + lerp(C1, K1, EarthFarK) + RAS x TEX), read by sky_sea
-SKY_SEA = ("EarthNightMat_v", "EarthFar_v")
-
-
-def sky_sea(b, mat3, m):
-    """A SKY_SEA material -> (flat K of stage 0, None) for EarthNightMat_v, else (None, stage 1's TEX1 index, its texture
-    matrix slot, C1, stage 1's K): the wall's lerp(C1, K, TEX). MAT3 offsets as tex.tev."""
-    off = lambda k: mat3 + tex.u32(b, mat3 + k)
-    e = off(0x0C) + tex.u16(b, off(0x10) + 2 * m) * 0x14C
-    k = lambda s: tuple(b[off(0x54) + 4 * tex.u16(b, e + 0x94 + 2 * ((b[e + 0x9C + s] - 0x0C) & 3)):][:3])
-    if tex.material_name(b, mat3, m) == "EarthNightMat_v":
-        return k(0), None
-    oi = tex.u16(b, e + 0xBC + 2)
-    coord, tmap = b[off(0x4C) + 4 * oi], b[off(0x4C) + 4 * oi + 1]
-    bt = tex.u16(b, off(0x48) + 2 * tex.u16(b, e + 0x84 + 2 * tmap))
-    slot = (b[off(0x38) + 4 * tex.u16(b, e + 0x28 + 2 * coord) + 2] - 30) // 3
-    c1 = tuple(max(0, min(255, v)) for v in struct.unpack_from(">3h", b, off(0x50) + 8 * tex.u16(b, e + 0xDC + 2)))
-    return None, bt, slot, c1, k(1)
-
-
 def sky_const(b, bl, mat, texs, base, over, name, coords=()):
     """A sky material coloured per vertex whose TEV is K + RAS x f(textures) (VROrbit's Space_Mat_v: K0 + CLR0 x (Galaxy
     + stars + GalaxyRiverK)) -> (K, RGB 0..255; f baked on texture `base`, RGBA uint8), else None. The GS cannot add a
@@ -248,6 +231,137 @@ def sky_const(b, bl, mat, texs, base, over, name, coords=()):
 # VU1Air's table for a projected sky layer (VU1AirProj taken for its per-pixel s, t, q divide only): colour and alpha
 # x 1 at every R (air_table's layout: 14 rows, the CLAMP floor, cull off)
 AIR_FLAT = [1.0, 1.0, 1.0, 128.0] * 14 + [0.0, 13.0, 12.999, 255.0, 0.0, 1.0, 0.0, 0.0]
+# GX's qMtx (J3DTexMtx::calcTexMtx, modes 8 / 9 / 11) on (X, Y, Z) of the effect matrix: s = (X + Z) / 2, t = (Z - Y) / 2
+QMTX = np.array([[0.5, 0, 0.5], [0, -0.5, 0.5], [0, 0, 1]], np.float64)
+SKY_FLAT = 24 / 255  # a sky texture whose texels span at most this (BlueSky, MeshNoise, DotNoise: 238..255) reads its mean
+SKY_LIN = 4 / 255    # the most sky_passes' sum may miss the TEV by at its test levels
+
+
+def sky_passes(b, bl, mat, texs, over, name, vcs):
+    """A sky dome material whose TEV is linear in its textures, out = h(RAS) + sum_i g_i(RAS) x T_i (each texture on a
+    coordinate of its own, read once, its factor any function of the rasterized colour: HalfGalaxySky's UniverseMat_v
+    lerp(K0 x BlueSky, stars, RAS) + (1 - RAS) x HalfUniGalaxy, DesertSky's lerp(PREV, K1, SandStorm)) -> dict(h: per
+    vertex RGB 0..255 or None (all 0), passes: [(coordinate, TEX1 index, RGBA uint8 texture as the TEV reads it, per
+    vertex add factor x 255 or None, per vertex subtract factor or None)], hneg: h's negative part or None), else None.
+    vcs: per vertex CLR0 (RGBA 0..255) or None. The GS draws h flat, then each texture times its factor added (Cs + Cd),
+    then those subtracted (Cd - Cs) and -h where h < 0,
+    each on its own coordinates (UVs, environment, the screen: ViewProjmap), which one bake on one texture's UVs cannot
+    do (the old way: a projected texture on spherical UVs, the others at their means). A texture whose texels span at
+    most SKY_FLAT reads its mean. Exact per vertex while only the last stage's clamp cuts (checked at every texture at 0 /
+    1: SKY_LIN)."""
+    m3 = bl[b"MAT3"]
+    if tex.lit(b, m3, mat) or tex.material_blend(b, m3, mat)[0] != 0:
+        return None
+    coords = {}
+    for c, x in tex.stage_coords(b, m3, mat):
+        if x >= len(texs) or coords.get(c, x) != x or any(k != c and v == x for k, v in coords.items()):
+            return None  # two textures on one coordinate or one on two (tev bakes one coordinate per texture)
+        coords[c] = x
+    if not coords:
+        return None
+    const, var = {}, []
+    for c, x in coords.items():
+        y = tex.texa(texs[x])[..., :3].reshape(-1, 3).astype(np.float64) / 255
+        if np.ptp(y, 0).max() <= SKY_FLAT:
+            const[c] = float(y.mean())
+        else:
+            var.append(c)
+    key = lambda v: tuple(min(255, (x + 2) // 4 * 4) for x in v[:4]) if v is not None else None  # (255 kept)
+    q = sorted({key(v) for v in vcs}) if vcs else [None]
+    ras = {r: None if r is None else [x / 255 for x in r] for r in q}
+
+    def ev(lv, r, base=None):
+        o = dict(over or {})
+        o[name] = dict(o.get(name, {}), coord_val={**const, **lv})
+        if ras[r] is not None:
+            o[name]["mat"] = ras[r]
+        return tex.tev(b, m3, mat, bl.get(b"TEX1"), texs, base, o)
+
+    # per RAS h and g by least squares over the textures at 0 / 1 (and all at 0.5), from the channels the TEV's clamps
+    # leave alone (RockPlanetOrbitSky's GreenPlanetMat_v: C0 - 0.5 + lerp(K0, TEX, RAS), unclamped, then halved with
+    # lerp(K1, RAS, TEX2) and clamped: h < 0 where RAS is white); the sum, clamped, must give every level's TEV
+    lvs = [dict(zip(var, bits)) for bits in itertools.product((0.0, 1.0), repeat=len(var))] + [{c: 0.5 for c in var}]
+    xm = np.array([[1.0] + [lv[c] for c in var] for lv in lvs])
+    h, g = {}, {c: {} for c in var}
+    for r in q:
+        ys = np.array([ev(lv, r)[:3] for lv in lvs], np.float64)
+        co = np.zeros((len(var) + 1, 3))
+        for k in range(3):
+            y = ys[:, k]
+            free = y < 254.5 / 255
+            for _ in range(6):  # the samples the clamps cut left out: 0 where the sum is below, 1 where it is above
+                if np.linalg.matrix_rank(xm[free]) <= len(var):
+                    break
+                co[:, k] = np.linalg.lstsq(xm[free], y[free], rcond=None)[0]
+                pr = xm @ co[:, k]
+                f2 = ~((y < 0.5 / 255) & (pr < -0.5 / 255) | (y > 254.5 / 255) & (pr > 254.5 / 255))
+                if (f2 == free).all():
+                    break
+                free = f2
+            if np.linalg.matrix_rank(xm[free]) <= len(var):  # mostly clamped: its slope at a low level
+                co[0, k] = ys[0, k]
+                for i, c in enumerate(var):
+                    co[i + 1, k] = (ev({**lvs[0], c: 0.125}, r)[k] - ys[0, k]) * 8
+        if np.abs(ys - np.clip(xm @ co, 0, 1)).max() > SKY_LIN:
+            return None
+        h[r] = co[0]
+        for i, c in enumerate(var):
+            g[c][r] = co[i + 1]
+    clip = lambda x: tuple(int(min(2.0, max(0.0, v)) * 255 + 0.5) for v in x)
+    used = lambda f: f if max(map(max, f)) > 2 else None
+    passes = []
+    for c in var:
+        gs = np.array([g[c][r] for r in q])
+        if np.abs(gs).max() < 2 / 255:
+            continue
+        # the texture as the TEV reads it (its colour, its alpha or one channel: the swap tables), told from the TEV
+        # over its texels where the most of it shows below the clamps (per channel the RAS with the widest room)
+        r0 = None
+        if q[0] is not None:
+            hs = np.array([h[r] for r in q])
+            room = np.clip(np.maximum(hs, hs + gs), 0, 1) - np.clip(np.minimum(hs, hs + gs), 0, 1)
+            best = [q[int(np.argmax(room[:, k]))] for k in range(3)]
+            ras["ref"] = [ras[best[k]][k] for k in range(3)] + [ras[best[0]][3]]
+            h["ref"] = np.array([h[best[k]][k] for k in range(3)])
+            g[c]["ref"] = np.array([g[c][best[k]][k] for k in range(3)])
+            r0 = "ref"
+        out = ev({k: 0.0 for k in var if k != c}, r0, coords[c])[..., :3].astype(np.float64)
+        ok = (out > 0.5 / 255) & (out < 254.5 / 255) & (np.abs(g[c][r0]) > 1 / 255)
+        seen = (out - h[r0]) / np.where(np.abs(g[c][r0]) > 1 / 255, g[c][r0], 1)
+        x = tex.texa(texs[coords[c]]).astype(np.float64) / 255
+        cand = [x[..., :3]] + [np.repeat(x[..., k:k + 1], 3, -1) for k in (3, 0, 1, 2)]
+        err = [np.abs(seen - y)[ok].mean() if ok.any() else 0.0 for y in cand]
+        rgba = np.full(x.shape[:2] + (4,), 255, np.uint8)
+        rgba[..., :3] = (cand[int(np.argmin(err))] * 255 + 0.5).astype(np.uint8)
+        fac = [g[c][key(v)] for v in vcs] if vcs else [g[c][None]]
+        passes.append((c, coords[c], rgba, used([clip(f) for f in fac]), used([clip(-f) for f in fac])))
+    hs = [h[key(v)] for v in vcs] if vcs else [h[None]]
+    return dict(h=used([clip(x) for x in hs]), hneg=used([clip(-x) for x in hs]), passes=passes)
+
+
+SKY_TEXELS = 2 * 256 * 256  # an I4 sky texture's texels at most (PSMT4): the bytes of a 256 x 256 PSMT8
+
+
+def sky_tex(rgba, src):
+    """A sky_passes texture -> tex.to_ps2 dict. An I4 one (src fmt 0: 16 greys, the star fields) as PSMT4 with those 16
+    levels (exact, no mips: the dome magnifies), halved on both sides to at most SKY_TEXELS (OrbitUniverseL's 1024 x
+    512 at 512 x 256, its star points twice as fine as PSMT8's 256 x 256 in the same 64 KB); others tex.to_ps2's PSMT8."""
+    if src["fmt"] != 0 or 2 in (src["wrap_s"], src["wrap_t"]):
+        return tex.to_ps2(rgba, src["wrap_s"], src["wrap_t"], True)
+    h, w = rgba.shape[:2]
+    p2 = lambda n: 1 << max(0, round(math.log2(n)))  # (the GS's powers of two; UVs are normalised)
+    tw, th = p2(w), p2(h)
+    while tw * th > SKY_TEXELS:
+        tw, th = max(1, tw // 2), max(1, th // 2)
+    if (tw, th) != (w, h):
+        rgba = np.asarray(Image.fromarray(np.ascontiguousarray(rgba)).resize((tw, th), Image.Resampling.LANCZOS))
+    lv = np.clip(np.rint(rgba[..., 0] / 17.0), 0, 15).astype(np.uint8)
+    pal = np.arange(16, dtype=np.uint32) * 17
+    return dict(w=tw, h=th, psm=tex.PSMT4, clamp_s=0 if src["wrap_s"] else 1, clamp_t=0 if src["wrap_t"] else 1,
+                alpha=0, pix=(lv[:, 0::2] | lv[:, 1::2] << 4).astype(np.uint8).tobytes() if tw > 1 else lv.tobytes(),
+                clut=(pal | pal << 8 | pal << 16 | np.uint32(128) << 24).astype("<u4").tobytes(), u_scale=1.0,
+                v_scale=1.0, mips=[])
+
 
 # second models a class draws besides its own (FireBar.cpp: FireBarBall around the FireBarCore)
 # extra models a class draws: a name of its own, or "#<BCK>": the class's archive with that animation's visibility
@@ -1207,8 +1321,6 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                 get = geom.vtx1_attr(b, bl[b"VTX1"], mt["attr"]) if mt and mt["attr"] in info["at"] else None
                 uvs = t = vfac = None
                 gain, split = 1, True
-                sea_add = False
-                get0 = geom.vtx1_attr(b, bl[b"VTX1"], 13) if 13 in info["at"] else None  # TEX0, for SKY_SEA's base
                 # a material whose rasterized colour is CLR0 (its TEV may use RAS other than as a factor: PeanutPlanet's
                 # TEX x clamp(4 lerp(K, C0, RAS)), TicoFat's lerp(C1, TEX, RAS) + C0): per vertex the TEV with the
                 # texture read as 1 at its own CLR0 (ras_colour), the texture the TEV at the group's mean CLR0 divided
@@ -1220,6 +1332,71 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                           for v in used]
                     ras_mean = tuple(max(1, round(sum(c[k] for c in vc) / len(vc) / 8) * 8) for k in range(3))
                 gcur = (mat, vc if ras_mean else None)
+                # a sky dome's material as sky_passes' passes, each a group over the same triangles: h flat (opaque),
+                # then each texture times its factor per vertex, added or subtracted, on its own coordinates: UVs
+                # through the texture matrix (BTK: anim_btk), the view normal (VU1Env) or the screen (ViewProjmap:
+                # VU1AirProj, render.c vproj_matrix)
+                sp = sky and mat is not None and not skinned and sky_passes(
+                    b, bl, mat, texs, over, tex.material_name(b, bl[b"MAT3"], mat), vc if ras_mean else None)
+                gens = {c: tex.coord_gen(b, bl[b"MAT3"], mat, c) for c, *_ in sp["passes"]} if sp else {}
+                if sp and all(g_ and (g_["proj"] is not None or g_["env"] and nget and 10 in info["at"] or
+                                      g_["attr"] in info["at"] and (g_["mtx"] or g_["slot"] is None)) for g_ in gens.values()):
+                    tri_, n_ = [remap[v] for v in tri], len(used)
+                    rep = lambda L: L * n_ if len(L) == 1 else L
+                    mn_ = tex.material_name(b, bl[b"MAT3"], mat)
+                    first, todo = not sp["h"], []
+                    if sp["h"]:
+                        groups.append((verts, tri_, None, None, None, rep(sp["h"]), (0, 1, 255), False, 1))
+                        stats.setdefault("_shape", []).append(info["shape"])
+                    for c, x, rgba, add, sub in sp["passes"]:
+                        g_ = gens[c]
+                        if ("skypass", mat, c) not in ps2:
+                            ps2[("skypass", mat, c)] = sky_tex(rgba, texs[x])
+                        t_, uv_, nrm_, gain_, air_, bt = ps2[("skypass", mat, c)], [(0.0, 0.0)] * n_, False, 1, None, None
+                        if g_["proj"] is not None:  # the screen: its SRT x qMtx on (X, Y, Z), the view's per draw
+                            srt = np.eye(3)
+                            srt[:2] = tex.projmap(b, bl[b"MAT3"], mat, g_["slot"], True)
+                            pm = np.c_[np.diag([t_["u_scale"], t_["v_scale"], 1.0]) @ srt @ QMTX, np.zeros(3)]
+                            t_ = dict(t_, proj=[float(v) for v in pm.reshape(-1)], vproj=1)
+                            nrm_, gain_, air_ = [(0.0, 1.0, 0.0, 1.0)] * n_, 2, AIR_FLAT
+                            bt = dict(slot=g_["slot"], maya=g_["maya"], mtx=tuple(srt[:2].tolist()))
+                        elif g_["env"]:
+                            t_ = dict(t_, env=[e * (t_["u_scale"], t_["v_scale"], 1.0)[i % 3] for i, e in enumerate(g_["env"])])
+                            o, w = info["at"][10]
+                            nrm_ = [nget(info["keys"][v][o] if w == 1 else info["keys"][v][o] << 8 | info["keys"][v][o + 1])
+                                    for v in used]
+                        else:
+                            lget = geom.vtx1_attr(b, bl[b"VTX1"], g_["attr"])
+                            o, w = info["at"][g_["attr"]]
+                            uv_ = []
+                            for v in used:
+                                k = info["keys"][v]
+                                su, sv = lget(k[o] if w == 1 else k[o] << 8 | k[o + 1])
+                                if g_["mtx"]:
+                                    (a0, a1, a2), (b0, b1, b2) = g_["mtx"]
+                                    su, sv = a0 * su + a1 * sv + a2, b0 * su + b1 * sv + b2
+                                uv_.append((su * t_["u_scale"], sv * t_["v_scale"]))
+                            bt = g_ if g_["mtx"] else None
+                        todo += [(kind, fac, uv_, t_, nrm_, gain_, air_, bt) for fac, kind in ((add, 2), (sub, 7)) if fac]
+                    if sp["hneg"]:  # h < 0: subtracted last
+                        todo.append((7, sp["hneg"], None, None, False, 1, None, None))
+                    if first and not any(k == 2 for k, *_ in todo):  # nothing added: black underneath
+                        groups.append((verts, tri_, None, None, None, (0, 0, 0), (0, 1, 255), False, 1))
+                        stats.setdefault("_shape", []).append(info["shape"])
+                        first = False
+                    for kind, fac, uv_, t_, nrm_, gain_, air_, bt in sorted(todo, key=lambda x: x[0]):  # adds first
+                        if anim_tex and bt:
+                            e_ = btk_entry(anim_tex, mn_, bt, t_, len(groups))
+                            if e_:
+                                stats.setdefault("_btk", []).append(e_)
+                        if air_:
+                            stats.setdefault("_air", {})[len(groups)] = air_
+                        groups.append((verts, tri_, uv_, t_, None, rep(fac), (0, 1, 255) if first else (kind, 0, 255),
+                                       nrm_, gain_))
+                        stats.setdefault("_shape", []).append(info["shape"])
+                        first = False
+                    stats["sky_passes"] = stats.get("sky_passes", 0) + 1
+                    continue
                 # an environment-mapped texture (texgen from normals, tex.env_mtx): baked as any, its UVs made on VU1
                 # from the view-space normal (VU1Env)
                 env = mt["env"] if mt and mt.get("env") and nget and 10 in info["at"] and not get else None
@@ -1356,61 +1533,6 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                         e = btk_entry(anim_tex, tex.material_name(b, bl[b"MAT3"], mat), mt, t, len(groups))
                         if e:
                             stats.setdefault("_btk", []).append(e)
-                elif (mt and mt["projected"] and arc.stem in SKY_ARCS and mt["tex"] < len(texs) and
-                      tex.material_name(b, bl[b"MAT3"], mat) in SKY_SEA and get0 is not None and ras_mean):
-                    # the orbit skies' sea (EarthNightMat_v floor, EarthFar_v wall): its base a group of its own, then
-                    # per Projmap stage (EarthKsMM's glow, Cloud01k's clouds: camera at the sky's origin) CLR0 x TEX
-                    # added (blend 2), each through VU1AirProj: s, t, q from the position per vertex and STQ = (s, t, q)
-                    # / w, so the GS divides per pixel as GX does (st / q per vertex smeared the wall's clouds into
-                    # streaks: its q changes 14 times from top to bottom), its table flat (AIR_FLAT). The last such
-                    # stage is this group, the others appended here
-                    mn_ = tex.material_name(b, bl[b"MAT3"], mat)
-                    sea = sky_sea(b, bl[b"MAT3"], mat)
-                    if sea[1] is None:  # the floor: K0 flat
-                        groups.append((verts, [remap[v] for v in tri], None, None, None, sea[0], (0, 1, 255), False, 1))
-                        stats.setdefault("_shape", []).append(info["shape"])
-                    else:  # the wall: lerp(C1, K1, EarthFarK) on its own UVs (TEX0 through texture matrix 1)
-                        bt, bslot, c1, k1 = sea[1:]
-                        bkey = ("seabase", bt)
-                        if bkey not in ps2:
-                            y = texs[bt]["rgba"].astype(np.float32) / 255
-                            img = np.array(c1 + (255,), np.float32) / 255 + (np.array(k1 + (255,), np.float32) / 255 -
-                                                                         np.array(c1 + (255,), np.float32) / 255) * y
-                            img[..., 3] = 1.0
-                            ps2[bkey] = tex.to_ps2((img * 255 + 0.5).astype(np.uint8), texs[bt]["wrap_s"], texs[bt]["wrap_t"], sky)
-                        bt2 = ps2[bkey]
-                        bm = tex.mtx_slot(b, bl[b"MAT3"], mat, bslot)
-                        o0, w0 = info["at"][13]
-                        buv = []
-                        for v in used:
-                            k = info["keys"][v]
-                            su, sv = get0(k[o0] if w0 == 1 else k[o0] << 8 | k[o0 + 1])
-                            if bm:
-                                su, sv = (bm[0][0] * su + bm[0][1] * sv + bm[0][2], bm[1][0] * su + bm[1][1] * sv + bm[1][2])
-                            buv.append((su * bt2["u_scale"], sv * bt2["v_scale"]))
-                        groups.append((verts, [remap[v] for v in tri], buv, bt2, None, None, (0, 1, 255), False, 1))
-                        stats.setdefault("_shape", []).append(info["shape"])
-                    sc_ = [(c, x, tex.coord_gen(b, bl[b"MAT3"], mat, c)) for c, x in tex.stage_coords(b, bl[b"MAT3"], mat)]
-                    sc_ = [(c, x, g) for c, x, g in sc_ if g and g["proj"] is not None and x < len(texs)]
-                    n_ = len(used)
-                    for i, (c, x, g) in enumerate(sc_):
-                        key = ("sea", x)
-                        if key not in ps2:  # the clouds 8-bit as before; the glow (an I4 ramp) 4-bit, 8 KB of VRAM
-                            ps2[key] = tex.to_ps2(texs[x]["rgba"], texs[x]["wrap_s"], texs[x]["wrap_t"], x == mt["tex"])
-                        t = ps2[key]
-                        t = dict(t, proj=[float(v) for v in (np.diag([t["u_scale"], t["v_scale"], 1.0]) @ g["proj"]).reshape(-1)])
-                        if anim_tex:  # VROrbit.btk: the clouds' SRT; its translation scrolls them (anim_btk, render_proj)
-                            e = btk_entry(anim_tex, mn_, dict(slot=g["slot"], maya=g["maya"],
-                                                              mtx=tex.projmap(b, bl[b"MAT3"], mat, g["slot"], True)), t, len(groups))
-                            if e:
-                                stats.setdefault("_btk", []).append(e)
-                        if i < len(sc_) - 1:
-                            stats.setdefault("_air", {})[len(groups)] = AIR_FLAT
-                            groups.append((verts, [remap[v] for v in tri], [(0.0, 0.0)] * n_, t, None,
-                                           [tuple(c_[:3]) for c_ in vc], (2, 0, 255), [(0.0, 1.0, 0.0, 1.0)] * n_, 2))
-                            stats.setdefault("_shape", []).append(info["shape"])
-                    uvs, air_rows, vfac = [(0.0, 0.0)] * n_, AIR_FLAT, [1.0] * n_
-                    ras_mean, sea_add = None, True
                 elif mt and mt["projected"] and arc.stem in SKY_ARCS and mt["tex"] < len(texs):
                     # ponytail: a sky's texture projected from vertex positions (texgen POS + texture matrix) gets
                     # spherical UVs from each vertex's direction instead (the stars tile SKY_TILES times around)
@@ -1427,11 +1549,12 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                         sv = (math.asin(max(-1.0, min(1.0, vy / l))) / math.pi + 0.5) * SKY_TILES / 2
                         uvs.append((su * t["u_scale"], sv * t["v_scale"]))
                 elif cam and arc.stem in PROJ_AIR and mat is not None:
-                    # ProjectionMapAir: CloudsMat_v's cloud layers projected from the model's own positions (J3D Projmap,
-                    # ProjmapEffectMtxSetter::updateMtxUseBaseMtx: effect = init x base^-1). The layer that changes the
-                    # TEV's colour most is baked through it (tex.tev on its texels, the other projected layer at its mean,
-                    # R = 1: VU1Air's table does the rest); its s, t, q come from VU1AirProj (header proj: the 3x4 in
-                    # texels, the BTK's scroll composed at run time, render_proj). A texture on vertex UVs (TEX0: the
+                    # ProjectionMapAir: CloudsMat_v's cloud layers on the screen (ViewProjmap, PROJ_AIR). The layer that
+                    # changes the TEV's colour most is baked through it (tex.tev on its texels, the other projected layer
+                    # at its mean, R = 1: VU1Air's table does the rest); its s, t, q come from VU1AirProj (header proj:
+                    # SRT x qMtx in texels, through the BTK's scroll and the view per draw, render.c vproj_matrix; the
+                    # mean the shape reads of the other: proj_texels, still through the file's effect matrix). A
+                    # texture on vertex UVs (TEX0: the
                     # alpha gradient) is read per vertex: its alpha in the normal's w (VU1AirProj multiplies the table's).
                     # ponytail: the other cloud layer at its mean colour (one texture per GS pass)
                     mn_ = tex.material_name(b, bl[b"MAT3"], mat)
@@ -1454,8 +1577,10 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                             ps2[key] = tex.to_ps2((bk * 255 + 0.5).astype(np.uint8), texs[x]["wrap_s"], texs[x]["wrap_t"], sky)
                             airt[key] = air_table(b, bl, mat, texs, o2, mn_, cam, lfiles)
                         t = ps2[key]
-                        pm = np.diag([t["u_scale"], t["v_scale"], 1.0]) @ gens[c]["proj"]
-                        t = dict(t, proj=[float(v) for v in pm.reshape(-1)])
+                        srt = np.eye(3)  # ViewProjmap: on the screen (render.c vproj_matrix), as sky_passes'
+                        srt[:2] = tex.projmap(b, bl[b"MAT3"], mat, gens[c]["slot"], True)
+                        pm = np.c_[np.diag([t["u_scale"], t["v_scale"], 1.0]) @ srt @ QMTX, np.zeros(3)]
+                        t = dict(t, proj=[float(v) for v in pm.reshape(-1)], vproj=1)
                         air_rows = airt[key]
                         uvs = [(0.0, 0.0)] * len(used)
                         vfac = [1.0] * len(used)
@@ -1514,8 +1639,6 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                         cols = [flat] * len(used)
                     gtab.append(tables[(info["shape"], info["group"])])
                 blend = tex.material_blend(b, bl[b"MAT3"], mat) if mat is not None else (0, 1, 255)
-                if sea_add:
-                    blend = (2, 0, 255)
                 ind_layer = False
                 if mat is not None and tex.samples_named(b, bl[b"MAT3"], mat, bl.get(b"TEX1"), "IndDummy", over):
                     # the screen behind, through its TEV's tint (CrystalCage's IndTex refracts a screen copy): kind 3,
@@ -2745,8 +2868,9 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             # byte 14: VU1AirProj (PROJ_AIR), the texgen's columns x, y, z (in steps of qs) and its constant, 12 floats
             pj = tx.get("proj") if tx and air else None
             pjc = [pj[r * 4 + j] * (qs if j < 3 else 1.0) for j in range(4) for r in range(3)] if pj else []
+            # (2: on the view, sky_passes' ViewProjmap: columns X, Y, Z of render.c vproj_matrix, constant 0);
             # byte 14 of a lit 1 group: the lights (bit k: GX_LIGHTk) out of its channel's light mask (_loff)
-            b14 = (1 if pj else 0) if air else st.get("_loff", {}).get(gi, 0) if nb and not env else 0
+            b14 = (2 if pj and tx.get("vproj") else 1 if pj else 0) if air else st.get("_loff", {}).get(gi, 0) if nb and not env else 0
             vg += struct.pack("<IHHBBBBBBBB", len(tris), ti, nbt, *bl, 0 if rim else 2 if env else 3 if air else 1 if nb else 0,
                               4 if rim else 1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), b14,
                               1 if cull else 0) + \
@@ -3365,16 +3489,12 @@ def selftest():
         assert len(faces(None)) == len(faces("PanelA")) == len(faces("PanelEnd")) == 2
         assert len({faces(None)[1], faces("PanelA")[1], faces("PanelEnd")[1]}) == 3
     vr = fp.with_name("VROrbit.arc")
-    if vr.exists():  # sky_sea reads VROrbit's sea constants from its MAT3
-        b = next(v for k, v in B.rarc_files(vr.read_bytes()) if k.lower().endswith(".bdl"))
-        m3 = tex.blocks(b)[b"MAT3"]
-        nm = tex.names(b, m3 + tex.u32(b, m3 + 0x14))
-        assert sky_sea(b, m3, nm.index("EarthNightMat_v")) == ((0, 25, 52), None)
-        assert sky_sea(b, m3, nm.index("EarthFar_v")) == (None, 7, 1, (0, 25, 52), (0, 151, 230))
-        st = {}  # the sea's two Projmap layers each (EarthKsMM, Cloud01k) through VU1AirProj; Space_Mat_v's K0 flat
+    if vr.exists():  # sky_passes: the sea's two ViewProjmap textures (EarthKsMM, Cloud01k) each on the screen through
+        # VU1AirProj (header byte 14 = 2), on the floor and the wall; Space_Mat_v's K0 flat underneath its textures
+        st = {}
         g = model_groups(vr, 1.0, st)[0]
-        assert sum(1 for i, x in enumerate(g) if x[3] and x[3].get("proj") and st["_air"].get(i) is AIR_FLAT) == 4
-        assert any(x[3] is None and x[5] == (20, 28, 67) for x in g)
+        assert sum(1 for i, x in enumerate(g) if x[3] and x[3].get("vproj") and st["_air"].get(i) is AIR_FLAT) == 4
+        assert any(x[3] is None and set(x[5]) == {(20, 28, 67)} for x in g)
     pg = fp.with_name("PeachCastleGardenPlanet.arc")
     if pg.exists():  # its pond's ripples: white K, alpha TEXA x RAS x TEXA of an I8 (tex.texa, tex.bake)
         b = next(v for k, v in B.rarc_files(pg.read_bytes()) if k.lower().endswith((".bdl", ".bmd")))
