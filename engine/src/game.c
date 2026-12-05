@@ -3989,7 +3989,7 @@ static int sky_class(const char *name)
  * Modes (npc_mode): Penguin arg0 0 Sit (SitDown / SitDownTalk, no turn), 1 Swim, 2 SwimSurface, 3 Dive, 4
  * SwimTurtle; HoneyBee arg0 3 Sleep / 4 Stick (no turn), 5 Gatekeeper, 7 Flustered, 1 2 6 8 9 their own nerves
  * (update_bees); Rabbit (TurnSmall) arg1 5 LongJump no turn. ponytail: no ActorAnimCtrl interpolation (the clip switches at
- * once); Kinopio's MoveTalk rail not ported (Penguin's: npc_rail_move) */
+ * once). Rails: npc_rail_move (Penguin's, Kinopio's: kino_jump) */
 typedef struct { const char *cls; u8 near, talk; float dist, speed, tilt_speed, tilt_max; const char *act[4]; } NpcTurn;
 static const NpcTurn npc_turns[] = {
     {"Tico", 1, 1, 2000.0f, 4.0f, 0.5f, 12.0f, {"wait", "wait", "talk", "talk"}},
@@ -15151,7 +15151,7 @@ static void update_talkers(void)
         /* Penguin / PenguinStudent: initTalkCtrl (0, 150, 0); PenguinCoach: caps.mMessageOffset (0, 430, 0) */
         float pg_offy = in->talkcls == 13 ? 430.0f : in->talkcls != 12 ? 0.0f : !strcmp(sc->types + 32 * sc->objs[in->row].type, "PenguinCoach") ? 430.0f : 150.0f; /* PenguinMaster: caps.mMessageOffset (0, 430, 0), setDistanceToTalk 350 */
         int k = talk_new(lab, in->talkcls == 11 ? -1 : in->row, in->row, pg_offy > 0 ? pg_offy : sign || in->talkcls == 5 || in->talkcls == 14 || (in->talkcls == 10 && !bee_lec) ? 150.0f : bee_lec ? 0.0f : tico ? 120.0f : 122.0f * 1.2f,
-                         tico || pg_offy == 430.0f ? 350.0f : 240.0f); /* PenguinCoach: setDistanceToTalk 350 */
+                         tico || pg_offy == 430.0f ? 350.0f : in->talkcls == 3 ? (sc->objs[in->row].arg[2] == 3 ? 400.0f : 200.0f) : 240.0f); /* PenguinCoach: setDistanceToTalk 350; Kinopio: sDistancePlayerIsNear 200, mBehavior 3 400 */
         if (k < 0) continue;
         Talker *t = &talkers[k];
         if (!t->root_auto) { /* onRootNodeAutomatic (NPCActor::initTalkCtrl); Butler::initForAstroDome: registerBranchFunc */
@@ -54186,14 +54186,34 @@ static int rabbit_lecture(Inst *in, int talking)
  * row_rdir its RailRider (row_rdir 0 not set up). NPCSupportRail (NPCSupportRail.cpp) is a dead actor holding a rail
  * for PenguinSkater: its rails run in race.inc (sk_*).
  * ponytail: a short talk's moving action _120 at _118 (isTalkTalking but not a long talk) not told apart: our
- * balloons do not report it; Kinopio's / Caretaker's / HoneyBee's / Tico's rails (their own nerves: Kinopio's
- * tryStartArgs at each rail point, Kinopio.cpp:372-390) not ported */
+ * balloons do not report it; Caretaker's / HoneyBee's / Tico's rails not ported (Kinopio's: kino_jump) */
 typedef struct { float speed, accel, blend; int ground; const char *move; } NpcRail;
 static int penguin_flow(const Inst *in) /* Penguin's Flow nerve: its JetTurtle out (penguin_turtle) */
 {
     FOR_KIND(k, jet) if (insts[k].jet == 3 && insts[k].row == in->row) return jet.inst == k;
     return 0;
 }
+/* Kinopio's nerves on its rail (Kinopio.cpp exeJump (Far / Near), exeWait, exeStop, exeAction, setDefaultNerve,
+ * tryStartArgs): its own per row, kino_jump */
+enum { KN_WAIT, KN_FAR, KN_NEAR, KN_STOP0, KN_STOP1, KN_ACTION };
+typedef struct { int row, nrv, st, pt, talked; float spd; const char *act; } KinoRs;
+static KinoRs kino_rs[32];
+static int nkino_rs;
+static const Scene *kino_rs_sc;
+static KinoRs *kino_state(int row)
+{
+    if (kino_rs_sc != sc) { kino_rs_sc = sc; nkino_rs = 0; }
+    for (int k = 0; k < nkino_rs; k++) if (kino_rs[k].row == row) return &kino_rs[k];
+    if (nkino_rs == 32) return NULL; /* ponytail: 32 Toads on rails a scene */
+    KinoRs *s = &kino_rs[nkino_rs++];
+    const Row *r = &sc->objs[row];
+    memset(s, 0, sizeof *s);
+    s->row = row; s->pt = -2;
+    s->spd = r->arg[2] == 13 ? 3.32f : 0.83f;                          /* sRunSpeed / sWalkSpeed */
+    s->nrv = r->arg[2] == -1 && r->arg[7] != 2 ? KN_FAR : KN_WAIT;     /* init: mBehavior -1 Far (not with the pickaxe) */
+    return s;
+}
+static float kino_speed(int row) { KinoRs *s = kino_state(row); return s ? s->spd : 0.83f; }
 static const float *npc_rail_of(const Inst *in, NpcRail *p, u32 *n, int *cl)
 {
     const Row *r = &sc->objs[in->row];
@@ -54204,10 +54224,9 @@ static const float *npc_rail_of(const Inst *in, NpcRail *p, u32 *n, int *cl)
     const float *pts = find_rail(scene_blob_g, r->zone, r->path, n, cl);
     if (!pts || *n < 2) return NULL;
     p->speed = 2.0f; p->accel = 0.1f; p->blend = 0.08f; p->ground = 0; p->move = NULL; /* setDefaults */
-    if (kino) { /* Kinopio::init: setTalkAction Walk (WalkPickel with the pickaxe, arg7 sPickelIndex 2), _124, _10C
-                 * sWalkSpeed 0.83. ponytail: its rail points' args (tryStartArgs: Stop0 60 / Stop1 120 frames, Notice,
-                 * Tumble) and the Far / Near Notice of mBehavior -1 not ported */
-        p->move = r->arg[7] == 2 ? "walkpickel" : "walk"; p->speed = 0.83f; p->ground = 1;
+    if (kino) { /* Kinopio::init: setTalkAction Walk (WalkPickel with the pickaxe, arg7 sPickelIndex 2; Getaway for
+                 * mBehavior 13), _124, _10C (kino_speed: sWalkSpeed 0.83, sRunSpeed 3.32, 0 in Stop / Action) */
+        p->move = r->arg[2] == 13 ? "getaway" : r->arg[7] == 2 ? "walkpickel" : "walk"; p->speed = kino_speed(in->row); p->ground = 1;
         return pts;
     }
     if (student) { /* PenguinStudent: _110 0.3; exeSlow Swim at 5, exeLead SwimTurtle at 7 */
@@ -54278,7 +54297,8 @@ static int npc_rail_start(Inst *in) /* 1: it has a rail (set up on the first cal
     if (!pts) return 0;
     if (!row_rdir[in->row]) { /* init: moveCoordToNearestPos, mPosition the rail's */
         V3 dir;
-        row_coord[in->row] = nrail_nearest(pts, n, cl, v3(in->m[12], in->m[13], in->m[14]));
+        const char *c_ = sc->types + 32 * sc->objs[in->row].type; /* Kinopio::init: moveCoordAndTransToRailStartPoint */
+        row_coord[in->row] = !strncmp(c_, "Kinopio", 7) ? 0.0f : nrail_nearest(pts, n, cl, v3(in->m[12], in->m[13], in->m[14]));
         row_speed[in->row] = 0; row_rdir[in->row] = 1;
         V3 at = nrail_at(pts, n, cl, row_coord[in->row], &dir);
         in->m[12] = at.x; in->m[13] = at.y; in->m[14] = at.z;
@@ -54312,6 +54332,76 @@ static void npc_rail_move(Inst *in) /* startMoveAction */
         npc_pose(in, up, dir, at, p.blend, 1.0f);
     } else npc_pose(in, up, dir, at, p.blend, p.blend); /* followRailPose(_114, _114) */
     if (!cl && (row_rdir[row] > 0 ? c >= len : c <= 0)) row_rdir[row] = (signed char)-row_rdir[row]; /* isRailReachedGoal: reverseRailDirection */
+}
+/* the rail's raw point it passed last along its way (getNextRailPointNo's change; the path's point records: their
+ * distance along, point_arg0), -1 none */
+static int npc_rail_point(const Inst *in, int *arg0)
+{
+    const Row *r = &sc->objs[in->row];
+    const unsigned char *p = r->path >= 0 && scene_blob_g ? find_path(scene_blob_g, r->zone, r->path) : NULL;
+    if (!p) return -1;
+    u32 np = *(const u32 *)(p + 8), nr = *(const u32 *)(p + 12);
+    const unsigned char *rec = p + 24 + 12 * np + 12 * nr;
+    float c = row_coord[in->row];
+    int k = -1;
+    for (int i = 0; i < (int)nr; i++) {
+        float a = *(const float *)(rec + 12 * i);
+        if (row_rdir[in->row] >= 0 ? a <= c + 0.01f : a >= c - 0.01f) { if (row_rdir[in->row] >= 0 || k < 0) k = i; }
+    }
+    if (k >= 0 && arg0) *arg0 = *(const int *)(rec + 12 * k + 4);
+    return k;
+}
+/* Kinopio's own nerves before the NPC wait logic (update_npc_turn): 1 when it holds this frame (an action playing),
+ * *still 1 when it stands (Near: tryStartTalkAction, no move) */
+static void kino_default(KinoRs *s, const Row *r, float d) /* setDefaultNerve */
+{
+    s->spd = r->arg[2] == 13 ? 3.32f : 0.83f;
+    s->nrv = r->arg[2] == -1 ? (d < 200.0f ? KN_NEAR : KN_FAR) : KN_WAIT; /* sDistancePlayerIsNear */
+    s->st = 0; s->act = NULL;
+}
+static int kino_jump(Inst *in, int talking, float d, int *still)
+{
+    const Row *r = &sc->objs[in->row];
+    KinoRs *s = kino_state(in->row);
+    *still = 0;
+    if (!s || r->arg[2] == 4) return 0;
+    int a0 = -1, cur = npc_rail_start(in) ? npc_rail_point(in, &a0) : -1, passed = s->pt != -2 && cur != s->pt;
+    s->pt = cur;
+    int st = s->st++;
+    int ended = s->talked && !talking; /* tryTalkNearPlayerAtEnd */
+    s->talked = talking;
+    if (s->act) { /* isActionContinuous: its Notice / Tumble / Getup playing */
+        if (in->anim && !in->anim->done) { if (row_speed[in->row] != 0.0f) npc_rail_move(in); return 1; }
+        if (!strcmp(s->act, "tumble")) { s->act = "getup"; obj_play(in, "getup", 0, 0); return 1; } /* exeAction: Tumble -> Getup */
+        const char *was = s->act;
+        s->act = NULL;
+        if (s->nrv == KN_ACTION || strcmp(was, "notice")) kino_default(s, r, d);
+    }
+    switch (s->nrv) {
+    case KN_STOP0: case KN_STOP1: /* exeStop: _10C 0, back to the default nerve at 60 / 120 */
+        s->spd = 0.0f;
+        if (st >= (s->nrv == KN_STOP0 ? 60 : 120)) kino_default(s, r, d);
+        return 0;
+    case KN_ACTION: return 0;
+    case KN_FAR: case KN_NEAR:
+        if (ended) { s->act = "notice"; obj_play(in, "notice", 0, 0); return 1; }
+        if (s->nrv == KN_FAR) {
+            if (d < 200.0f) { s->nrv = KN_NEAR; s->st = 0; s->act = "notice"; obj_play(in, "notice", 0, 0); return 1; }
+        } else {
+            if (d >= 300.0f) { s->nrv = KN_FAR; s->st = 0; } /* isPlayerNotNearKinopio: sDistancePlayerIsFar */
+            else *still = 1; /* tryStartTalkAction */
+        }
+        break;
+    default: break;
+    }
+    if (passed && cur >= 0 && a0 >= 0 && a0 <= 3) { /* tryStartArgs: the point's arg0 */
+        s->st = 0;
+        if (a0 <= 1) { s->nrv = a0 ? KN_STOP1 : KN_STOP0; s->spd = 0.0f; return 0; }
+        s->nrv = KN_ACTION; s->spd = 0.0f; s->act = a0 == 2 ? "notice" : "tumble";
+        obj_play(in, s->act, 0, 0);
+        return 1;
+    }
+    return 0;
 }
 /* PenguinStudent.cpp after Petari (Beach Bowl's swimming school, a GroupId of them on rails): arg0 -1 the leader
  * (RemovableTurtle(this, true): the golden shell, ペンギン用ゴールデンコウラ KouraShine on its back, its GoldenTurtle
@@ -54778,11 +54868,13 @@ static void update_npc_turn(void) /* the NPCs' wait nerves: tryStartTalkAction /
         to = d > 1e-6f ? vmul(to, 1.0f / d) : in->nf;
         int talking = td.st >= 0 && talkers[td.st].row == in->row && (td.nrv == TD_TALK || td.nrv == TD_SLCT || td.nrv == TD_NEXT);
         if (in->talkcls == 3 && !strcmp(sc->types + 32 * sc->objs[in->row].type, "Kinopio") && kinopio_nerve(in, talking)) continue; /* Escape, TakeOutStar */
+        int still = 0;
+        if (in->talkcls == 3 && kino_jump(in, talking, d, &still)) continue; /* Far / Near, Stop, Action */
         NpcTurn mt;
         npc_mode(t, &sc->objs[in->row], &mt);
         t = &mt;
         const char *act;
-        int moving = !talking && npc_rail_moving(in);
+        int moving = !talking && !still && npc_rail_moving(in);
         if (talking) act = t->talk && !npc_turn_to_player(in, t, to) ? t->act[3] : t->act[2]; /* tryStartTalkAction */
         else if (moving) { NpcRail nr; u32 n; int cl; npc_rail_of(in, &nr, &n, &cl); act = nr.move; } /* tryStartMoveTalkAction: _11C */
         else if (d < t->dist) act = t->near && !npc_turn_to_player(in, t, to) ? t->act[1] : t->act[0]; /* tryStartTurnAction */
