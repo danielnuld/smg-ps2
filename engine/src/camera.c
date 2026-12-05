@@ -13,6 +13,9 @@ int (*camera_gravity)(V3 p, V3 *g);
 int (*camera_map_poly)(V3 a, V3 d, V3 *hp);
 int (*camera_map_ball)(V3 c, float r, V3 *n, float *depth, int max);
 int (*camera_repulsion)(V3 pos, V3 *rep);
+int (*camera_vecreg)(unsigned reg, V3 *v);
+int (*camera_mtxreg)(unsigned reg, float m[16]);
+int (*camera_braking)(void);
 static int inside(const CamArea *a, V3 p)
 {
     if (a->shape == 3 && !camera_big_bubble) return 0; /* BigBubbleCameraArea::isInVolume: a box while he is in a bubble */
@@ -410,6 +413,49 @@ static float rl_nearest(const float *r, int n, int cl, V3 q) /* calcNearestPos *
 }
 static float rf_coord, rf_speed; /* CameraRailFollow::mRailCoord, mRailSpeed */
 static V3 is_pos, is_vel;        /* CameraInwardSphere::mPos, mVelocity (world) */
+static float rl_norm(const float *r, int n, int cl, float d) /* BezierRail::normalizePos */
+{
+    float len = rl_len(r, n, cl);
+    if (!cl) return clampf(d, 0, len);
+    d = fmodf(d, len);
+    return d < 0 ? d + len : d;
+}
+static V3 rl_dir(const float *r, int n, int cl, float d) /* RailRider::mCurDirection at d: its segment's */
+{
+    int segs = cl ? n : n - 1;
+    for (int i = 0; i < segs; i++) {
+        V3 ab = vsub(vec(r + 3 * ((i + 1) % n)), vec(r + 3 * i));
+        if (d <= vlen(ab) || i == segs - 1) return vnorm(ab);
+        d -= vlen(ab);
+    }
+    return v3(0, 0, 1);
+}
+static V3 w2l(V3 v, int point) { return pose_m ? to_local(pose_m, v, point) : v; } /* the world into the zone frame */
+static V3 l2w(V3 v, int point) { return pose_m ? to_world(pose_m, v, point) : v; }
+static float vangle(V3 a, V3 b) { return fabsf(atan2f(vlen(vcross(a, b)), vdot(a, b))); } /* TVec3::angle */
+static V3 set_len(V3 v, float l) { float s = vdot(v, v); return s <= 1e-7f ? v : vmul(v, l / sqrtf(s)); } /* setLength */
+static V3 basis(V3 x, V3 y, V3 z, V3 l) { return vadd(vadd(vmul(x, l.x), vmul(y, l.y)), vmul(z, l.z)); }
+static V3 reg_vec(const CamParam *p) /* CameraLocalUtil::getVecReg(mString) */
+{
+    V3 v = v3(0, 0, 0);
+    if (camera_vecreg) camera_vecreg(p->reg, &v);
+    return w2l(v, 1);
+}
+static void arrange_fovy(V3 *eye, V3 watch, V3 pos, float off) /* CameraLocalUtil::arrangeDistanceByFovy */
+{
+    V3 vd = vsub(*eye, watch);
+    if (near_zero(vd)) return;
+    float vl = vlen(vd);
+    vd = vnorm(vd);
+    V3 pd = vsub(pos, watch);
+    float pj = vdot(pd, vd), d = pj + (off + vlen(vsub(pd, vmul(vd, pj)))) / tanf(f_fovy * 0.5f * PI / 180.0f);
+    if (d > vl) *eye = vadd(vmul(vd, d), watch);
+}
+static void frame_slerp(V3 *x, V3 *y, V3 *z, V3 tx, V3 ty, V3 tz, float rate);
+static int rw_dir = 1;        /* CameraRailWatch::mDirection */
+static V3 ow_watch;           /* the own watch point of CameraRaceFollow / CameraFooFighter(Planet) (zone frame) */
+static int ff_count;          /* CameraFooFighter::mCollideCount, mTargetLastMoveDir (mAngleXRate is never read) */
+static V3 ff_dir;
 
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
@@ -1037,6 +1083,14 @@ static Q4 q_slerp(Q4 a, Q4 b, float ratio) /* CameraLocalUtil::slerpCamera (not 
     if (neg) ratio = -ratio;
     Q4 q = {sr * a.x + ratio * b.x, sr * a.y + ratio * b.y, sr * a.z + ratio * b.z, sr * a.w + ratio * b.w};
     return q_unit(q);
+}
+/* the frame (x, y, z) slerped by rate to (tx, ty, tz): TPos3f::getQuat of each, TQuat4f::slerp, makeQuat */
+static void frame_slerp(V3 *x, V3 *y, V3 *z, V3 tx, V3 ty, V3 tz, float rate)
+{
+    Q4 q = q_slerp(q_axes(*x, *y, *z), q_axes(tx, ty, tz), rate);
+    *x = v3(1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y + q.w * q.z), 2 * (q.x * q.z - q.w * q.y));
+    *y = q_ydir(q);
+    *z = q_zdir(q);
 }
 static Q4 pose_quat(V3 e, V3 w, V3 u, float roll)
 {
