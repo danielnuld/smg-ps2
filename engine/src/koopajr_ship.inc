@@ -383,12 +383,13 @@ static void kj_cast_hook(int row, int type, int part) /* the sheet's actions on 
     if (type == 2 && part == 2) kj_turn_front();
     if (type == 2 && part == 1) jr_talk_start(); /* (Koopa Jr. is its cast クッパJr: slice.py DEMO_CAST_ALIAS) */
 }
-static void kj_damage(V3 p, V3 v) /* receiveMsgJetTurtleAttack */
+static int kj_damage(V3 p, V3 v) /* receiveMsgJetTurtleAttack: 1 taken */
 {
-    if (kj.nrv == KJ_DAMAGE || kj.nrv == KJ_POWERUP || kj_break()) return; /* (the shell taken, no damage) */
+    if (kj.nrv == KJ_DAMAGE || kj.nrv == KJ_POWERUP || kj_break()) return 0; /* (false: the shell not taken) */
     kj.d4 = p; kj.e0 = vlen(v) > 1e-6f ? vnorm(v) : v3(0, 0, 1);
     if (--kj.d0 <= 0) { kj_se(SE_BM_KOOPAJR_SHIP_DAMAGE_L); se_start(SE_BV_KOOPAJR_DAMAGE_L, &kj.jrm[12]); se_start(SE_SY_VS_BOSS_LAST_HIT, NULL); kj_set(KJ_BREAKSTART); }
     else { kj_se(SE_BM_KOOPAJR_SHIP_DAMAGE); se_start(SE_BV_KOOPAJR_DAMAGE_S, &kj.jrm[12]); se_start(SE_SY_VS_BOSS_DAMAGE_1, NULL); kj_set(KJ_DAMAGE); }
+    return 1;
 }
 static int kj_jet_hit(V3 p) /* receiveMsgPlayerAttack isMsgJetTurtleAttack on its collision's message sensor */
 {
@@ -397,8 +398,7 @@ static int kj_jet_hit(V3 p) /* receiveMsgPlayerAttack isMsgJetTurtleAttack on it
     int n = kcl_query(p, 60.0f, h, 8), hit = 0;
     for (int i = 0; i < n; i++) if (h[i].inst == kj.inst) hit = 1;
     if (!hit) return 0;
-    kj_damage(p, jet.vel);
-    return 1;
+    return kj_damage(p, jet.vel);
 }
 static void kj_hit_fx(void) /* emitDamageHitEffect: makeMtxSideUpPos(-_E0, up, _D4), DamageFire */
 {
