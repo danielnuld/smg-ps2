@@ -1897,11 +1897,13 @@ void render_strips(const Strip *st, int n)
 }
 
 /* BloomEffect after Petari, on the GS without a capture of the frame (no VRAM for one): the frame's alpha cleared,
- * the bloom models drawn into it only (FBMSK the colour; the scene's depth hides them), then the frame times that
- * alpha box-filtered to a quarter (preDraw's capture and the 4 x downsample), blurred there (sL1RadAndOfs: radii 0.01
- * and 0.02, 6 taps each at intensity1 / 255) and from that at an eighth (sL2RadAndOfs: 0.04, 0.07, 0.09, 12 taps at
- * intensity2 / 255), both added to the frame at intensity / 255. ponytail: the bloom takes the scene's colour under
- * its models (not the models' own), no threshold mask (sMaskThreshold), aspect 4 / 3 */
+ * the bloom models drawn into it only (FBMSK the colour; the scene's depth hides them: the coverage at full size).
+ * Then the models in their own colours on black at a quarter (preDraw's fillScreen, postDraw's 4 x downsample: drawn
+ * there with the projection scaled, their depth tested among themselves in the Z buffer's first pages, saved and put
+ * back around it), times that coverage; blurred there (sL1RadAndOfs: radii 0.01 and 0.02, 6 taps each at
+ * intensity1 / 255) and from that at an eighth (sL2RadAndOfs: 0.04, 0.07, 0.09, 12 taps at intensity2 / 255), both
+ * added to the frame at intensity / 255. BLOOM_SCENE_COLOUR: the old way, the scene's colour under the coverage.
+ * ponytail: no threshold mask (sMaskThreshold: Y > it; the GS compares no colours), aspect 4 / 3 */
 #define MAX_BLOOM 32
 static struct { const Model *md; float m[16]; } bloom_list[MAX_BLOOM];
 static int nbloom;
@@ -2040,9 +2042,10 @@ static void bloom_pass(void)
     for (int i = 0; i < nbloom; i++)
         draw_model(bloom_list[i].md, bloom_list[i].m, NULL);
     bloom_drawing = 0;
+    const float aspect = 4.0f / 3.0f;
+#ifdef BLOOM_SCENE_COLOUR
     nbloom = 0;
     /* the frame x its alpha to a quarter: 4 bilinear taps 1 texel off each way (a 4 x 4 box) */
-    const float aspect = 4.0f / 3.0f;
     ad_open(400);
     ad_target(bloom_q, 3, 160, 56);
     AD(GS_SET_ALPHA(0, 2, 0, 1, 0), GS_REG_ALPHA);           /* Cs As + Cd */
@@ -2053,6 +2056,55 @@ static void bloom_pass(void)
         float du = (k & 1) ? 1.0f : -1.0f, dv = (k & 2) ? 1.0f : -1.0f;
         ad_sprite(0, 0, 160, 56, du, dv, SCREEN_W + du, SCREEN_H + dv, 0x20);
     }
+#else
+    /* the Z buffer's first three pages (192 x 64 at FBW 3, the quarter's depth below) kept in bloom_q2 bit for bit: a
+     * Z format read and written as itself, point sampled, Cs x 0x80 >> 7 (TEXA: a 16-bit texel's top bit 0 or 0x80) */
+    int zpsm = 0x30 | zbuf.zsm; /* GS_PSMZ32 / 24 / 16 / 16S */
+    ad_open(40);
+    AD(GS_SET_TEXA(0, 0, 0x80), GS_REG_TEXA);
+    AD(GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST);
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+    AD(GS_SET_ALPHA(0, 2, 2, 2, 0x80), GS_REG_ALPHA);        /* Cs */
+    AD(GS_SET_FRAME(bloom_q2 >> 11, 3, zpsm, 0), GS_REG_FRAME);
+    ad_source_psm(zbuf.address, 3, zpsm, 8, 6, 192, 64, 1);
+    AD(GS_SET_TEX1(1, 0, 0, 0, 0, 0, 0), GS_REG_TEX1);      /* nearest */
+    ad_sprite(0, 0, 192, 64, 0.5f, 0.5f, 192.5f, 64.5f, 0x80);
+    /* the quarter cleared to black and its depth to 0 (the farthest: the models pass, then hide one another) */
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 0), GS_REG_ZBUF);
+    ad_target(bloom_q, 3, 160, 56);
+    AD(GS_SET_SCISSOR(0, 159, 0, 55), GS_REG_SCISSOR);
+    ad_close();
+    cur_tex = -1;
+    /* the bloom models in their colours, the projection scaled to the quarter: pixel / k (render_set_fovy's x, y) */
+    float keep[16];
+    memcpy(keep, proj, sizeof keep);
+    const float kx = SCREEN_W / 160.0f, ky = SCREEN_H / 56.0f;
+    proj[0] /= kx; proj[8] = proj[8] / kx + (SCREEN_W / (2.0f * kx) - SCREEN_W / 2) / 2048.0f;
+    proj[5] /= ky; proj[9] = proj[9] / ky + (SCREEN_H / (2.0f * ky) - SCREEN_H / 2) / 2048.0f;
+    pv_ok = 0;
+    bloom_drawing = 1;
+    for (int i = 0; i < nbloom; i++)
+        draw_model(bloom_list[i].md, bloom_list[i].m, NULL);
+    bloom_drawing = 0;
+    nbloom = 0;
+    memcpy(proj, keep, sizeof keep);
+    pv_ok = 0;
+    ad_open(400);
+    AD(GS_SET_SCISSOR(0, SCREEN_W - 1, 0, SCREEN_H - 1), GS_REG_SCISSOR);
+    /* the Z pages back */
+    AD(GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST);
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+    AD(GS_SET_ALPHA(0, 2, 2, 2, 0x80), GS_REG_ALPHA);
+    AD(GS_SET_FRAME(zbuf.address >> 11, 3, zpsm, 0), GS_REG_FRAME);
+    ad_source_psm(bloom_q2, 3, zpsm, 8, 6, 192, 64, 1);
+    AD(GS_SET_TEX1(1, 0, 0, 0, 0, 0, 0), GS_REG_TEX1);
+    ad_sprite(0, 0, 192, 64, 0.5f, 0.5f, 192.5f, 64.5f, 0x80);
+    /* the quarter times the coverage: Cd x As, As the frame's alpha bit (bilinear: a 2 x 2 mean, as GX's downsample) */
+    AD(GS_SET_FRAME(bloom_q >> 11, 3, GS_PSM_32, 0), GS_REG_FRAME);
+    AD(GS_SET_ALPHA(1, 2, 0, 2, 0), GS_REG_ALPHA);           /* Cd As */
+    ad_source_psm(fb, fw, FB_PSM, 10, FB_TH, SCREEN_W, SCREEN_H, 1);
+    ad_sprite(0, 0, 160, 56, 0, 0, SCREEN_W, SCREEN_H, 0x80);
+#endif
     /* L1 at the quarter: blurTexture(sL1RadAndOfs), each tap at intensity1 */
     ad_target(bloom_q2, 3, 160, 56);
     AD(GS_SET_ALPHA(0, 2, 2, 1, 0x80), GS_REG_ALPHA);        /* Cs + Cd */
