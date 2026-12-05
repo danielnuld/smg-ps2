@@ -2868,10 +2868,12 @@ static const Model *m_tornado;
 static void area_types_reset(void);
 static u32 scene_seq; /* game_init counts the scenes (row_list) */
 static int swing_perm; /* (MarioActor::_EEB: its section) */
+static void msnow_init(void);
 void game_init(const Scene *s, const unsigned char *blob)
 {
     sc = s;
     mr_random_seed_stage(game_stage_name); /* GameSystemSceneController::initializeScene, before the scene is made */
+    msnow_init(); /* StageDataHolder::initPlacement: the player first (initPlacementMario), its MarineSnow's 48 draws */
     area_types_reset();
     scene_seq++;
     cube_bgm_invalid = 0; /* AudSceneMgr::startScene */
@@ -57056,13 +57058,18 @@ static void foo_frame(Player *m)
  * under the surface, camera-facing squares of half size 10 (TEXC, alpha A0 x TEXA: 242 x (1 - |cell| / 12)^3 x its fade,
  * every 2nd / 4th / 8th point past 3 / 5 / 8 cells); the fade up over 60 frames while the camera is in water, down
  * out of it. (Its half set by phase is for opacity > 3, which it never is: all of them.) */
-static struct { V3 p[16]; int fade, init; } msnow;
+static struct { V3 p[16]; int fade; } msnow;
+static void msnow_init(void) /* MarineSnow::MarineSnow (MarioSwim's, made with the scene's MarioActor): x, y, z of each
+                              * point getRandom() x mCellSize in that order, mFadeStep 0 */
+{
+    for (int i = 0; i < 16; i++) {
+        float x = mr_random() * 1000.0f, y = mr_random() * 1000.0f;
+        msnow.p[i] = v3(x, y, mr_random() * 1000.0f);
+    }
+    msnow.fade = 0;
+}
 static void swim_draw3d(void)
 {
-    if (!msnow.init) {
-        for (int i = 0; i < 16; i++) msnow.p[i] = v3(frand(0.0f, 1000.0f), frand(0.0f, 1000.0f), frand(0.0f, 1000.0f));
-        msnow.init = 1;
-    }
     V3 e, w, u;
     float fov;
     camera_pose(&e, &w, &u, &fov);
