@@ -53285,7 +53285,10 @@ static void gsr_draw(void) /* the grand star at Mario's base matrix while it fli
 
 /* --- AstroCore after Petari: Revival<n> (n the opened domes) held at its end (setStateBeforeGrow); the grand star
  * return's コア拡大 (startDemo) starts Grow: a camera shake, at sGrowTimeLag 40 the next Revival clip (startAnimGrow).
- * ponytail: no ShockWave effect, its BRK (the glow) not played, no push sensor (sSensorSizeTable) */
+ * Its BRK (the core's colours) by its textures baked at each Revival<n>'s end (tools/slice.py: SWAP kind 2, texture
+ * n + 1), the clip's: setAllAnimFrameAtEnd / startAnimGrow.
+ * ponytail: no ShockWave effect, Grow's colours change when its clip starts (not over its 29 frames), no push sensor
+ * (sSensorSizeTable) */
 static struct { int nrv, step, clip; } acore; /* nrv 0 Wait, 1 Grow; clip: 1 + the Revival<n> playing, 0 none */
 static int astro_opened_domes(void) /* MR::calcOpenedAstroDomeNum: the grand stars had at the scene's start (the result's not yet) */
 {
@@ -53698,6 +53701,10 @@ static void update_astro_core(void)
                 if (anim_start(in->anim, n, 0)) acore.clip = k + 1;
             }
             acore.step++;
+        }
+        for (u32 g = 0; in->md && acore.clip > 0 && g < in->md->vu_ngroups; g++) { /* Revival<clip - 1>'s colours */
+            VuGroup *v = &((Model *)in->md)->vu[g];
+            if (v->swap_kind == 2 && acore.clip < v->nswap) v->tex = v->swap[acore.clip];
         }
     }
 }

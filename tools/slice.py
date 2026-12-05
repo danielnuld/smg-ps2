@@ -1224,6 +1224,18 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                             alts.append(tex.to_ps2(tex.bake(b, bl[b"MAT3"], mat, bl.get(b"TEX1"), texs, mt["tex"] + d,
                                                             over, {}), x2["wrap_s"], x2["wrap_t"], sky))
                         t = dict(t, alts=alts, swap_kind=1)
+                    elif arc.stem == "AstroCore" and all(f"revival{k}.brk" in lfiles for k in range(7)) and \
+                            mname in tex.brk(lfiles["revival0.brk"], 0):
+                        # AstroCore::setStateBeforeGrow: Revival<n> (n the opened domes) at its end; its BRK (the core's
+                        # colours: CoreMat lerps C0 / C1 by its texture, no scale of one bake) baked per n, SWAP kind 2,
+                        # texture n + 1 (game.c update_astro_core)
+                        alts = []
+                        for k in range(7):
+                            rb = lfiles[f"revival{k}.brk"]
+                            ok = air_merge(over, tex.brk(rb, tex.u16(rb, rb.find(b"TRK1") + 0x0A)))
+                            alts.append(tex.to_ps2(tex.bake(b, bl[b"MAT3"], mat, bl.get(b"TEX1"), texs, mt["tex"], ok, {}),
+                                                   texs[mt["tex"]]["wrap_s"], texs[mt["tex"]]["wrap_t"], sky))
+                        t = dict(t, alts=alts, swap_kind=2)
                 if env and mt["tex"] < len(texs):  # rows s, t times the texture's UV scales
                     t = dict(t, env=[e * (t["u_scale"], t["v_scale"], 1.0)[i % 3] for i, e in enumerate(env)])
                     uvs = [(0.0, 0.0)] * len(used)
