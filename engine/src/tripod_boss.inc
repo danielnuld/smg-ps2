@@ -852,7 +852,9 @@ static void tb_update_shell_core(void)
             if (s == 0) {
                 se_start(SE_BM_TRIPOD_CORE_BREAK, &at.x); row_demo_hide[tb.shell] = 255; game_rebind();
                 V3 d = vsub(mario->pos, at); float n = vlen(d);
-                if (n <= 1000.0f && n > 0 && vdot(d, up_at(at, v3(0, 1, 0))) > 0) m_force_jump_delay(vmul(d, 40.0f / n)); /* forceJumpPlayer(sStartEventForceJumpPlayerPower) */
+                Inst *si = tb_inst_of(tb.shell); /* calcUpVec(this): the shell's own base matrix's Y (it turns with the body) */
+                V3 su = si ? v3(si->m[4], si->m[5], si->m[6]) : up_at(at, v3(0, 1, 0));
+                if (n <= 1000.0f && n > 0 && vdot(d, su) > 0) m_force_jump_delay(vmul(d, 40.0f / n)); /* forceJumpPlayer(sStartEventForceJumpPlayerPower) */
                 printf("tripod boss: the shell breaks\n");
             }
             if (s == 4) { scene_stop = 30; if (r->sw[SW_DEAD] >= 0) sw_set(r, SW_DEAD, 1); } /* sBreakStopStep, sBreakStopFrame */

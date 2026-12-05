@@ -19186,11 +19186,13 @@ static void m_try_wall_jump(Player *m, V3 v, int a2) /* tryWallJump(v, a2): a2 h
     m->jump_from = m->pos;
     m->air_timer = 0; m->keep_jump = 1; m->back_t = 0; m->air_walk_t = 0; m->fall_t = 0;
     m->neutral = 1;
-    mario_play("walljump", 1.0f, 0);
+    if (player_mode == PM_HOPPER) { m_anim("ホッパー壁ジャンプ"); mario_sound("ホッパージャンプ"); } /* (getPlayerMode() 5) */
+    else { mario_play("walljump", 1.0f, 0); mario_sound("ジャンプ踏切"); }
     mario_smoke(SMOKE_WALL_JUMP); /* 共通壁ジャンプ */
-    mario_sound("ジャンプ踏切"); mario_sound("声小ジャンプ");
+    mario_sound("声小ジャンプ");
     if (a2) m_front(m, v);
     m_stop_walk(m);
+    if (m->rabbit) { m->rb26 = 1; if (m->jump_kind != 12) m->rb68 = 1; } /* mRabbit->forceJump */
 }
 
 /* tryForcePowerJump(v, a2) -> tryForceJump(v, true): kind 13, digital; _2F only held on through tryForceJump (its
@@ -19437,6 +19439,9 @@ static int m_jump_to_hip_drop(Player *m) /* jumpToHipDrop */
     if (spin) { mario_sound("声スピン尻ドロップ"); mario_sound("スピン尻ドロップ回転"); } /* (isNormalDrop, whatever his mode) */
     else mario_sound("声尻ドロップ");
     m->zero_gr = MC.mHipDropZeroGrTime;
+    if (m->rabbit) { m->rb26 = 1; if (m->jump_kind != 12) m->rb68 = 1; } /* mRabbit->forceJump: MarioRabbit's air frames
+                                                                         * then run procJump (procHipDrop) */
+    m->land_type = 0; /* _3E */
     return 1;
 }
 
@@ -19688,6 +19693,8 @@ static int m_wall_update(Player *m);
  * hard landing over mHardLandingHeight */
 static void m_add_rumble_power(float power, int time);
 static int m_pullback_land; /* Mario::_10._2 (MarioRecovery's end): the next landing is _430 0xE, 引き戻し着地 */
+static void skate_start(Player *m);
+static void m_upper_stop(void);
 static void m_do_landing(Player *m)
 {
     int hard = 0, keep = 0;
@@ -19700,6 +19707,19 @@ static void m_do_landing(Player *m)
     if (swing_perm && m->spin_lock && m->spun && m->jump_kind != 3) { m->spun = 0; m->spin_cool = 0x10; } /* _946 */
     m_reset_tornado(m);
     mario_sound(m->bee_wall ? "ハチ壁くっつき" : "着地"); /* mBeeWallWalk */
+    if ((m_anim_on("スケートアクセルジャンプ") || m_anim_on("スケートジャンプ2") || m_anim_on("スケートジャンプ3")) &&
+        (player_mode == PM_ICE || player_mode == PM_NORMAL)) { /* a skate jump lands back: スケート着地 (IceJumpLand); the stick
+                                                                 * still: stopped (スケート静止着地), else MarioSkate again */
+        mario_named_fx("IceJumpLand", NULL);
+        if (m_sz == 0.0f) { m->hvel = v3(0, 0, 0); m->vup = 0; m_stop_walk(m); m_anim("スケート静止着地"); }
+        else skate_start(m); /* changeStatus(mSkate) */
+        return;
+    }
+    if (m->jump_kind == 5 && m_skatable(m)) { /* _430 5 on a skating floor: squatting on, else スケート静止着地 */
+        if (m_check_squat(m, 0)) { m->squat = 1; m->walk = 1.0f; m_group("しゃがみ基本", -1); }
+        else { m->squat = 0; m_upper_stop(); m_anim("スケート静止着地"); } /* cancelSquatMode, stopAnimationUpper */
+        return;
+    }
     if (m->land_type == 2) { /* ScenarioStarter: stopWalk, the stage-in landing */
         m->land_type = 0;
         m_stop_walk(m);
@@ -26428,7 +26448,8 @@ static void update_mario_(void)
         if (m->grounded && !was && m->jumping) { /* procJump: on the ground, doLanding (the hip drop's) */
             ground_inst = m_gtri.inst; ground_sub = m_gtri.sub; ground_prism = m_gtri.prism; ground_attr = tri_attr(&m_gtri);
             se_map_code(KCL_SOUND(ground_attr));
-            if (m->hip == HIP_FALL) m_hip_land(m);
+            if (m->hip == HIP_FALL && !m->rabbit) m_hip_land(m); /* (MarioRabbit's hip drop lands in its own update: no
+                                                                   * ヒップドロップ着地, _B kept until impact's stopJump) */
             else if (!m->hip && !m->rabbit && !dmg.st) m_do_landing(m);
             m->spin_lock = 0; /* checkTornado: after procJump, on the ground (the spin back for the next jump) */
             if (!m->hip) { m->vup = 0; m->hvel = v3(0, 0, 0); }
@@ -26469,7 +26490,8 @@ static void update_mario_(void)
     if (!done && m->side_step) { if (!side_step_update(m)) side_step_close(m); done = 1; } /* MarioSideStep (a status) */
     if (!done && m->slider) { if (!slider_update(m)) slider_close(m); done = 1; } /* MarioSlider (a status) */
     if (!done && m->skate) { if (!skate_update(m)) skate_close_(m); else done = 1; } /* MarioSkate (a status) */
-    if (!done && m->rabbit && rabbit_update(m)) done = 1;                 /* MarioRabbit (a status) */
+    if (!done && m->rabbit && !m->walling && rabbit_update(m)) done = 1;  /* MarioRabbit (a status; its checkWallStick
+                                                                            * puts MarioWall over it: the wall's update) */
     if (!done && m->teresa && mteresa_update(m)) done = 1;                 /* MarioTeresa (a status) */
     if (done) ;
     else if (m->walling) m_wall_update(m);
@@ -28839,7 +28861,7 @@ static void ride_rush_cancel(void)
         camera_event_end();
         vine_set(k, VN_GROWTHWAITINVALID);
     }
-    if (creeper_ride >= 0) { cr_let_go(creeper_ride); m_power_jump(mario, v3(0, 0, 0)); }
+    if (creeper_ride >= 0) { cr_let_go(creeper_ride); m_end_bind_jump(mario, 2, v3(0, 0, 0), 0); } /* endBindAndPlayerJump(0) */
 }
 static int cr_try_jump(int k) /* tryJump */
 {
@@ -57278,7 +57300,7 @@ static int skate_update(Player *m) /* MarioSkate::update: 0 ends it */
     }
     float speed = m->walk;
     if (speed < 1.2f * m_sz) m->walk = 1.2f * m_sz;
-    if (speed > 0.0f && !m_clip_is("wait")) mario_sound("スケート滑り");
+    if (speed > 0.0f && !m_group_on("基本")) mario_sound("スケート滑り");
     if (m->sk19) { m->sk20 += 0.04f; m->sk20 = m->sk20 < -1.0f ? -1.0f : m->sk20 > 1.0f ? 1.0f : m->sk20; }
     else {
         if (m->sk20 == 1.0f) m->sk20 = -1.0f;
