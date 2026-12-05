@@ -954,7 +954,7 @@ static int bgb_hold(Player *m);
 static int bgb_enemy_attack(V3 a, V3 b, float r, int atk);
 static int sls_try(Player *m), sls_hold(Player *m);
 typedef struct { V3 pos, vel; int t, col, tgt; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col;
-                                                     * tgt: the walker locked on (kuribo index + 1, walker_lock_on) */
+                                                     * tgt: the sensor locked on (lock_sensor's kind << 16 | index) */
 #define MAX_SHOTS 8
 static Shot shots[MAX_SHOTS];
 static int test_l1; /* test builds: L1 pressed this frame */
@@ -12937,6 +12937,17 @@ static int fbub_shot(V3 p) /* receiveMsgPlayerAttack: isMsgStarPieceAttack: a co
         if (vlen(vsub(p, vadd(q->pos, vmul(up, 40.0f)))) > 30.0f + 30.0f) continue;
         pop_coins(q->pos, up, 1);
         fbub_gone(i);
+        return 1;
+    }
+    for (int i = 0; ota.row >= 0 && i < OTA_BUBBLES; i++) { /* OtaKing's (not mIsValidInfo): a coin, kill (its Down effect) */
+        typeof(&ota.bub[0]) q = &ota.bub[i];
+        V3 up = up_at(q->pos, ota.up);
+        if (q->state < 1 || q->state > 3 || vlen(vsub(p, vadd(q->pos, vmul(up, 40.0f)))) > 30.0f + 30.0f) continue;
+        float m[16];
+        pop_coins(q->pos, up, 1);
+        basis_matrix(m, q->pos, up, q->front, 0);
+        fx_named("FireBubble", "Down", m, NULL, NULL);
+        q->state = 0;
         return 1;
     }
     return 0;
@@ -61706,39 +61717,88 @@ static V3 walker_lock_sensor(const Kuribo *e, float *r)
     *r = 90.0f;
     return vadd(e->pos, vmul(e->up, 50.0f));
 }
-/* the locked-on sensor's place now (tgt: a walker's index + 1, a cannon shell's -(index + 1)): 0 gone */
-static int lock_target(int tgt, V3 *c)
+/* StarPieceShooter's targets (Shot.tgt): kind << 16 | its index, 0 none. The enemies whose receiveMsgPlayerAttack
+ * answers isMsgLockOnStarPieceShoot first: the walkers, KoopaJrShipCannonShell, FireBubble, FireBall, KameckFireBall,
+ * BossStinkBugBomb, DinoPackunBattleVs1Lv1 / Lv2, PoltaRock, StinkBugParent */
+enum { LK_WALKER = 1, LK_SHELL, LK_FBUB, LK_OTABUB, LK_FIREBALL, LK_KMF, LK_BSB, LK_DINO, LK_POLROCK, LK_SBP, LK_ENEMIES };
+static int lock_count(int kind)
 {
-    float r;
-    if (tgt < 0) { const Shell *o = &shells[-tgt - 1]; *c = o->pos; return o->state != 0; }
-    const Kuribo *e = &kuribo[tgt - 1];
-    if (e->state == KURIBO_DEAD || !row_shown(e->row) || (e->kind == WALK_MOGU && e->bshow != 2)) return 0; /* (its stone gone) */
-    *c = walker_lock_sensor(e, &r);
-    return 1;
+    switch (kind) {
+    case LK_WALKER: return nkuribo;
+    case LK_SHELL: return nshells;
+    case LK_FBUB: return nfbubs > 0 ? nfbubs : 0;
+    case LK_OTABUB: return ota.row >= 0 ? OTA_BUBBLES : 0;
+    case LK_FIREBALL: return 8 * (norocks + 1); /* 8 a thrower: OtaKing's, then each OtaRock's */
+    case LK_KMF: return KM_FIRES;
+    case LK_BSB: return bsb.row >= 0 ? BSB_BOMBS : 0;
+    case LK_DINO: return dino.row >= 0 ? 2 : 0;
+    case LK_POLROCK: return pol.row >= 0 ? POL_ROCKS : 0;
+    case LK_SBP: return sbp.row >= 0 && !sbp.dead;
+    }
+    return 0;
 }
-/* the pointer's search sensor (5) on a walker's sensor or a KoopaJrShipCannonShell's body (75: it takes the lock-on in
- * any nerve): the nearest along the pointer's ray takes the shot, aimed at its sensor (shoot: throwToTarget). Returns
- * its target (lock_target), 0 none. ponytail: the ray against the sensor
- * sphere stands for the pointer's depth point (calcShootGoalUsingPointingDepth), nearest along it for the nearest */
+/* target tgt's sensor now (its centre, its radius): 0 gone; sel: 0 too unless it answers isMsgLockOnStarPieceShoot */
+static int lock_sensor(int tgt, int sel, V3 *c, float *r)
+{
+    int i = tgt & 0xFFFF;
+    switch (tgt >> 16) {
+    case LK_WALKER: {
+        const Kuribo *e = &kuribo[i];
+        if (e->state == KURIBO_DEAD || !row_shown(e->row) || (e->kind == WALK_MOGU && e->bshow != 2) || (sel && !walker_takes_lock_on(e))) return 0;
+        *c = walker_lock_sensor(e, r);
+        return 1;
+    }
+    case LK_SHELL: *c = shells[i].pos; *r = 75.0f; return shells[i].state != 0; /* any nerve */
+    case LK_FBUB: /* FireBubble: any nerve its body (cSensorRadius 30 at Body, its binder's centre) is valid in */
+        if (fbubs[i].nrv != FBP_APPEAR && fbubs[i].nrv != FBP_WAIT && fbubs[i].nrv != FBP_CHASE) return 0;
+        *c = vadd(fbubs[i].pos, vmul(up_at(fbubs[i].pos, v3(0, 1, 0)), 40.0f)); *r = 30.0f;
+        return 1;
+    case LK_OTABUB: /* OtaKing's FireBubbles: Appear / Wait / Chase */
+        if (ota.bub[i].state < 1 || ota.bub[i].state > 3) return 0;
+        *c = vadd(ota.bub[i].pos, vmul(up_at(ota.bub[i].pos, ota.up), 40.0f)); *r = 30.0f;
+        return 1;
+    case LK_FIREBALL: { /* FireBall: its body (cSensorRadius 40), any nerve */
+        int k = i / 8 - 1, f = i % 8;
+        if (k < 0 ? ota.row < 0 || f >= OTA_FIRES || !ota.fire[f].alive : f >= 3 || !orocks[k].fire[f].alive) return 0;
+        *c = k < 0 ? ota.fire[f].pos : orocks[k].fire[f].pos; *r = 40.0f;
+        return 1;
+    }
+    case LK_KMF: *c = kmf[i].pos; *r = 58.0f; return kmf[i].on; /* KameckFireBall: its attack sensor (sFireRadius), any nerve */
+    case LK_BSB: *c = bsb.bomb[i].pos; *r = 60.0f; return bsb.bomb[i].state == 1; /* BossStinkBugBomb: its body */
+    case LK_DINO: /* DinoPackunBattleVs1Lv1 / Lv2: its body (200) or head (270) */
+        if (dino.seq != DSEQ_LV1 && dino.seq != DSEQ_LV2 && dino.seq != DSEQ_LV3) return 0;
+        if (sel && dino.vs != 1) return 0;
+        *c = i ? dino_head() : vadd(dino.pos, vmul(dino.up, 200.0f)); *r = i ? 270.0f : 200.0f;
+        return 1;
+    case LK_POLROCK: *c = pol.rock[i].pos; *r = 120.0f; return pol.rock[i].on; /* PoltaRock: its Body, any nerve */
+    case LK_SBP: { /* StinkBugParent: its head (160 at Face, (0, -50, 80); its body is an eye sensor the shooter does not
+                    * ask), not in HipDropDown nor its demo */
+        const Inst *in = row_inst(sbp.row);
+        if (!in || sbp.dead || !sbp.sensors_on || !sbp.head_on || (sel && (sbp.nrv == SBP_HIPDROPDOWN || sbp_demo()))) return 0;
+        *c = sbp_joint(in, 6, v3(0, -50.0f, 80.0f)); *r = 160.0f;
+        return 1;
+    }
+    }
+    return 0;
+}
+static int lock_target(int tgt, V3 *c) { float r; return lock_sensor(tgt, 0, c, &r); } /* the locked-on sensor's place now: 0 gone */
+/* StarPieceShooter::attackSensor: the pointer's search sensor (5) on an enemy's sensor that answers the lock-on: the
+ * nearest along the pointer's ray takes the shot, aimed at its sensor (shoot: throwToTarget). Returns its target (Shot.tgt),
+ * 0 none. ponytail: the ray against the sensor sphere stands for the pointer's depth point
+ * (calcShootGoalUsingPointingDepth), nearest along it for the nearest */
 static int walker_lock_on(V3 o, V3 d, V3 *aim)
 {
     int best = 0;
     float bt = 1e9f, lim = vlen(vsub(*aim, o)); /* (not past the map the ray meets) */
-    for (int k = 0; k < nkuribo; k++) {
-        const Kuribo *e = &kuribo[k];
-        if (e->state == KURIBO_DEAD || !row_shown(e->row) || !walker_takes_lock_on(e)) continue;
-        float r;
-        V3 c = walker_lock_sensor(e, &r), to = vsub(c, o);
-        float t = vdot(to, d);
-        if (t > 0 && t < bt && t - r <= lim && vlen(vsub(to, vmul(d, t))) <= r + 5.0f) { bt = t; best = k + 1; *aim = c; }
-    }
-    for (int i = 0; i < nshells; i++) {
-        const Shell *sh = &shells[i];
-        if (!sh->state) continue;
-        V3 to = vsub(sh->pos, o);
-        float t = vdot(to, d);
-        if (t > 0 && t < bt && t - 75.0f <= lim && vlen(vsub(to, vmul(d, t))) <= 75.0f + 5.0f) { bt = t; best = -(i + 1); *aim = sh->pos; }
-    }
+    for (int k = LK_WALKER; k < LK_ENEMIES; k++)
+        for (int i = 0, n = lock_count(k); i < n; i++) {
+            V3 c;
+            float r;
+            if (!lock_sensor(k << 16 | i, 1, &c, &r)) continue;
+            V3 to = vsub(c, o);
+            float t = vdot(to, d);
+            if (t > 0 && t < bt && t - r <= lim && vlen(vsub(to, vmul(d, t))) <= r + 5.0f) { bt = t; best = k << 16 | i; *aim = c; }
+        }
     return best;
 }
 
