@@ -52,9 +52,89 @@ static unsigned char *load(const char *path, long *n)
     return a;
 }
 
+/* anim_brkv on a blob made here (blob_add's BRKV and VUMD walk): a strip group, an indexed lit one, a layer pass on
+ * the first; the scales lerped between samples as tools/slice.py brkv_table lays them out (0x80 = 1.0) */
+static unsigned char *chunk_put(unsigned char *p, const char *tag, const void *pay, unsigned n)
+{
+    memcpy(p, tag, 4);
+    unsigned m = (n + 15) & ~15u;
+    memset(p + 4, 0, 12);
+    memcpy(p + 4, &m, 4);
+    memset(p + 16, 0, m);
+    memcpy(p + 16, pay, n);
+    return p + 16 + m;
+}
+static int test_brkv(void)
+{
+    static unsigned char blob[2048] __attribute__((aligned(64)));
+    unsigned char modl[40] = {0}, vumd[512] = {0}, brkv[128] = {0}, *q = vumd;
+    unsigned u = 1;
+    memcpy(modl, &u, 4); strcpy((char *)modl + 4, "AstroTest");
+    memcpy(q, &u, 4); q += 16;
+    strcpy((char *)q, "AstroTest"); u = 3; memcpy(q + 32, &u, 4); q += 48;
+    /* A: strip 1, textured, one batch of 3: pos 32, uv 16, colours 16 */
+    unsigned short h16[2];
+    u = 3; memcpy(q, &u, 4); h16[0] = 0; h16[1] = 1; memcpy(q + 4, h16, 4); q[12] = 1; q += 16;
+    h16[0] = 3; h16[1] = 0; memcpy(q, h16, 4); q += 16;
+    unsigned char *ca = q + 48;
+    for (int v = 0; v < 3; v++) { ca[4 * v] = 100; ca[4 * v + 1] = 200; ca[4 * v + 2] = 50; ca[4 * v + 3] = 0x80; }
+    q += 64;
+    /* B: indexed, lit, untextured, 3 emitted of 2 unique: pos 16, normals 16, colours 16 */
+    u = 3; memcpy(q, &u, 4); h16[0] = 0xFFFF; h16[1] = 1; memcpy(q + 4, h16, 4); q[11] = 1; q += 16;
+    h16[0] = 3; h16[1] = 2; memcpy(q, h16, 4); q += 16;
+    unsigned char *cb = q + 32;
+    for (int v = 0; v < 3; v++) { cb[4 * v] = 100; cb[4 * v + 1] = 10; cb[4 * v + 2] = 255; cb[4 * v + 3] = (unsigned char)v; }
+    q += 48;
+    /* C: a layer pass on A (share 1): its UVs only */
+    u = 3; memcpy(q, &u, 4); h16[0] = 1; h16[1] = 1; memcpy(q + 4, h16, 4); q[8] = 2; q[12] = 1; q[13] = 1; q += 16;
+    h16[0] = 3; h16[1] = 0; memcpy(q, h16, 4); q += 16;
+    memset(q, 0xAB, 16); q += 16;
+    /* BRKV: 120 frames, samples at 0, 60, 120 */
+    u = 1; memcpy(brkv, &u, 4);
+    strcpy((char *)brkv + 4, "AstroTest");
+    unsigned short fr = 120; memcpy(brkv + 36, &fr, 2); brkv[38] = 3; brkv[39] = 3;
+    static const unsigned char k[3][9] = {{0, 64, 128, 64, 128, 128, 128, 128, 128}, {32, 32, 32, 255, 255, 255, 128, 128, 128},
+                                          {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+    memcpy(brkv + 40, k, 27);
+    unsigned char *p = blob;
+    memcpy(p, "SMGS", 4); u = 5; memcpy(p + 4, &u, 4); u = 3; memcpy(p + 8, &u, 4); p += 16;
+    p = chunk_put(p, "MODL", modl, 40);
+    p = chunk_put(p, "VUMD", vumd, (unsigned)(q - vumd));
+    p = chunk_put(p, "BRKV", brkv, 40 + 27 + 1);
+    static Scene s;
+    if (blob_add(&s, blob) != 0) { printf("test_brkv: bad blob\n"); return 1; }
+    const Model *md = &s.models[0];
+    int bad = 0;
+#define WANT(cond) do { if (!(cond)) { printf("test_brkv: %s\n", #cond); bad++; } } while (0)
+    WANT(md->brkv != NULL);
+    WANT(anim_brkv_save(md, NULL) == 24); /* A's and B's 3 colours; C has none */
+    unsigned char save[24];
+    anim_brkv_save(md, save);
+    const unsigned char *a = md->vu[0].data + 48, *b = md->vu[1].data + 32; /* (the blob's copy: blob_add points into it) */
+    anim_brkv(md, 0, save);
+    WANT(a[0] == 0 && a[1] == 100 && a[2] == 50 && a[3] == 0x80);
+    WANT(b[0] == 25 && b[1] == 3 && b[2] == 64 && b[3] == 0 && b[7] == 1); /* the unique index kept */
+    anim_brkv(md, 30, save); /* halfway to sample 1: A (32, 96, 128), B 143.5 -> 144 */
+    WANT(a[0] == 25 && a[1] == 150 && a[2] == 50);
+    WANT(b[0] == 113 && b[1] == 11 && b[2] == 255);
+    anim_brkv(md, 90, save); /* B's scale from 255 back to 128: 191.5 -> 192, 255 x 1.5 clamped */
+    WANT(b[0] == 150 && b[1] == 15 && b[2] == 255);
+    anim_brkv(md, 500, save); /* past the end: its last sample */
+    WANT(a[0] == 100 && a[1] == 200 && a[2] == 50 && b[0] == 100 && b[1] == 10 && b[2] == 255);
+    anim_brkv(md, 0, NULL); /* in place */
+    WANT(a[0] == 0 && a[1] == 100 && b[0] == 25);
+    anim_brkv(md, -1, save); /* back to the saved colours */
+    WANT(a[0] == 100 && a[1] == 200 && b[0] == 100 && b[2] == 255);
+    WANT(md->vu[2].data[0] == 0xAB); /* the layer pass untouched */
+#undef WANT
+    printf("test_brkv: %s\n", bad ? "FAILED" : "ok");
+    return bad;
+}
+
 int main(void)
 {
     long nb, nf;
+    if (test_brkv()) return 1;
     unsigned char *blob = load("/mnt/d/smg-ps2/out/slice/hd2.bin", &nb);
     unsigned char *fx = load("fixtures/anim_expected.bin", &nf);
     Scene s;

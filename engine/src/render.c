@@ -83,7 +83,9 @@ extern u32 VU1Air_Start __attribute__((section(".vudata")));
 #define AIR_PROGRAM ((u32)((u8 *)&VU1Air_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* camera-lit alpha batches (lit 3) */
 extern u32 VU1AirProj_Start __attribute__((section(".vudata")));
 #define AIRPROJ_PROGRAM ((u32)((u8 *)&VU1AirProj_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* the same, projected texture */
-#define PROGRAM(vg) ((vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? SKINLIT_PROGRAM : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? LIT_PROGRAM : 0)
+extern u32 VU1RimStrip_Start __attribute__((section(".vudata")));
+#define RIMSTRIP_PROGRAM ((u32)((u8 *)&VU1RimStrip_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* static strips, camera rim */
+#define PROGRAM(vg) ((vg)->strip == 4 ? RIMSTRIP_PROGRAM : (vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? SKINLIT_PROGRAM : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? LIT_PROGRAM : 0)
 
 #define SCREEN_W 640
 /* 640 x 224 buffers shown in FRAME mode (each field reads every line): the picture is the same on both fields, so it
@@ -659,9 +661,10 @@ static int tex_need(u32 t)
     for (int i = b; i < b + n; i++)
         block_tex[i] = t;
     qword_t *p = tex_packets + TEXP * t;
-    p[1].dw[0] = T32(e) ? GS_SET_TEX0(b, TBW(e), GS_PSM_32, e->tw, e->th, 1, 0, 0, 0, 0, 0, 0)
-               : T8(e) ? GS_SET_TEX0(b + 4, TBW(e), GS_PSM_8, e->tw, e->th, 1, 0, b, GS_PSM_32, 0, 0, 1)
-                       : GS_SET_TEX0(b, 2, GS_PSM_4, e->tw, e->th, 1, 0, b + n - 1, GS_PSM_32, 0, 0, 1);
+    /* TFX: 0 MODULATE, 3 HIGHLIGHT2 (a camera rim's group: Cv = Ct Cf + Af, VU1RimStrip) */
+    p[1].dw[0] = T32(e) ? GS_SET_TEX0(b, TBW(e), GS_PSM_32, e->tw, e->th, 1, e->tfx, 0, 0, 0, 0, 0)
+               : T8(e) ? GS_SET_TEX0(b + 4, TBW(e), GS_PSM_8, e->tw, e->th, 1, e->tfx, b, GS_PSM_32, 0, 0, 1)
+                       : GS_SET_TEX0(b, 2, GS_PSM_4, e->tw, e->th, 1, e->tfx, b + n - 1, GS_PSM_32, 0, 0, 1);
     if (!T8(e) && e->nmip) { /* MIPTBP1: levels 1-3 after the base, rows of 128 (TBW 2) */
         u64 b1 = b + lvl_blocks(e, 0), b2 = b1 + lvl_blocks(e, 1), b3 = b2 + lvl_blocks(e, 2);
         p[7].dw[0] = b1 | 2ULL << 14 | b2 << 20 | 2ULL << 34 | b3 << 40 | 2ULL << 54;
@@ -955,6 +958,16 @@ static void add_airt(packet2_t *pk, const float *t)
     packet2_utils_vu_add_unpack_data(pk, 1008, (void *)t, 16, 0);
 }
 
+/* a camera rim group's (ambient alpha, cap, ., s) (tools/slice.py rim_fit) to VU mem 15: FLUSHE first */
+static void add_rim(packet2_t *pk, const float *r)
+{
+    packet2_chain_open_cnt(pk, 0, 0, 0);
+    packet2_vif_flushe(pk, 0);
+    packet2_vif_nop(pk, 0);
+    packet2_chain_close_tag(pk);
+    packet2_utils_vu_add_unpack_data(pk, 15, (void *)r, 1, 0);
+}
+
 /* an environment-mapped group's matrix (render_env): columns to VU mem 8..10, its constant to 15 */
 static void add_envm(packet2_t *pk, const float *m)
 {
@@ -1038,18 +1051,22 @@ void render_light(const RenderLight *l) { light = l; }
 
 /* the light matrix of a matrix `w` (local -> world) at m[16..27]: per light the direction from the instance to the
  * light (world), into w's local space (w^T d, normalised: w is a rotation times a scale), x 1 / 127 (the normals'
- * scale); columns x, y, z of (light 0, light 1). ponytail: one direction per instance, not per vertex */
+ * scale); columns x, y, z of (light 0, light 1). `off`: bit k, GX_LIGHTk out of the channel's light mask (Model.lit
+ * bits 2, 3: its column left 0, so VU1's max(0, n . l) adds nothing). ponytail: one direction per instance, not per
+ * vertex */
 /* the light matrix cleared by stores (memset's call costs more for 12 floats) */
 static inline void zero12(float *m)
 {
     m[0] = m[1] = m[2] = m[3] = m[4] = m[5] = m[6] = m[7] = m[8] = m[9] = m[10] = m[11] = 0.0f;
 }
-static void light_matrix(float *m, const float w[16], const float at[3])
+static void light_matrix(float *m, const float w[16], const float at[3], int off)
 {
     zero12(m + 16);
     if (!light)
         return;
     for (int k = 0; k < 2; k++) {
+        if (off >> k & 1)
+            continue;
         float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]}, v[3];
         for (int i = 0; i < 3; i++)
             v[i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
@@ -1063,12 +1080,12 @@ static void light_matrix(float *m, const float w[16], const float at[3])
 }
 /* light_matrix of world x drw for the draw matrices of one skinned draw: (world drw)^T d = drw^T (world^T d), so the
  * lights' directions go into world's frame once (dl) and each draw matrix (affine) takes them on from there */
-static void light_dirs(float dl[2][3], const float w[16], const float at[3])
+static void light_dirs(float dl[2][3], const float w[16], const float at[3], int off)
 {
     for (int k = 0; k < 2; k++) {
         float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]};
         for (int i = 0; i < 3; i++)
-            dl[k][i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
+            dl[k][i] = off >> k & 1 ? 0.0f : w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
     }
 }
 static void light_matrix_drw(float *m, const float drw[16], const float dl[2][3])
@@ -1103,13 +1120,14 @@ static void air_matrix(float *m, const float w[16], float qs)
     m[18] = ((d * h - e * g) * x + (b * g - a * h) * y + (a * e - b * d) * z) * inv;
     m[20] = light ? light->amb_a : 0.5f;
     m[21] = (light ? light->alpha2 : 0.5f) / 127.0f;
+    m[22] = 1.0f / 127.0f; /* VU1RimStrip: the normals' w (the material alpha x 127) to 0..1 */
 }
 /* the light matrix of a static instance: lit groups' or (bit 1) camera-lit ones'. ponytail: a model with both kinds
  * gets the camera's (none has) */
 static void model_light_matrix(const Model *md, float *m, const float w[16])
 {
     if (md->lit & 2) air_matrix(m, w, md->qscale);
-    else light_matrix(m, w, w + 12);
+    else light_matrix(m, w, w + 12, md->lit >> 2);
 }
 
 /* whether a model has a group showing the screen behind it (blend 3: slice.py's IndDummy, the frame buffer through a
@@ -1144,7 +1162,7 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
         if ((scr || group_mode(&md->vu[g]) >= 2) == xlu) {
             batches += md->vu[g].nbatch;
             groups++;
-            btks += (md->vu[g].uvm != NULL || md->vu[g].air) + md->vu[g].cull;
+            btks += (md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull;
         }
     if (!groups)
         return NULL;
@@ -1165,6 +1183,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
             add_uvm(pk, vg->uvm);
         if (vg->air)
             add_airt(pk, vg->air);
+        if (vg->rim)
+            add_rim(pk, vg->rim);
         if (vg->cull)
             add_cull(pk, 1);
         const u8 *d = vg->data;
@@ -1181,6 +1201,16 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
                 if (sg->tex != NO_TEX) sd += (4 * ne + 15) & ~15u;
                 unpack_narrow_to(pk, sd, 4 * ne, 162, ne, P2_UNPACK_V4_8, 1);
                 sd += (4 * ne + 15) & ~15u;
+            } else if (vg->strip == 4) { /* VU1RimStrip: positions, UVs, normals, colours at 2, 62, 122, 182 */
+                add_header(pk, HSTRIP(mode, ne), 0);
+                unpack_narrow_to(pk, d, 8 * ne, 2, ne, P2_UNPACK_V4_16, 0);
+                d += (8 * ne + 15) & ~15u;
+                unpack_narrow_to(pk, d, 4 * ne, 62, ne, P2_UNPACK_V2_16, 0);
+                d += (4 * ne + 15) & ~15u;
+                unpack_narrow_to(pk, d, 4 * ne, 122, ne, P2_UNPACK_V4_8, 0);
+                d += (4 * ne + 15) & ~15u;
+                unpack_narrow_to(pk, d, 4 * ne, 182, ne, P2_UNPACK_V4_8, 1);
+                d += (4 * ne + 15) & ~15u;
             } else if (vg->strip == 3) { /* VU1EnvStrip: positions, normals where VU1Strip has UVs, colours */
                 add_header(pk, HSTRIP(mode, ne), 0);
                 unpack_narrow_to(pk, d, 8 * ne, 2, ne, P2_UNPACK_V4_16, 0);
@@ -1473,7 +1503,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         u32 g = gi % md->vu_ngroups;
         const VuGroup *vg = &md->vu[g];
         if ((gi < md->vu_ngroups) != (!scr || vg->blend == 3)) continue;
-        if (vg->strip == 1 || vg->strip == 3) continue; /* static strip groups: their model's prebuilt chain only */
+        if (vg->strip == 1 || vg->strip >= 3) continue; /* static strip groups: their model's prebuilt chain only */
         if (drw && vg->hide) continue; /* a BVA's hidden shape */
         if (drw) {
             const SkGroup *sg = &md->skin->groups[g];
@@ -1486,7 +1516,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
                 if (md->lit) {
                     if (!light) zero12(gm[i] + 16);
                     else {
-                        if (!have_dl) { light_dirs(dl, world, world + 12); have_dl = 1; }
+                        if (!have_dl) { light_dirs(dl, world, world + 12, md->lit >> 2); have_dl = 1; }
                         light_matrix_drw(gm[i], drw[di], (const float (*)[3])dl);
                     }
                 }
@@ -1897,11 +1927,13 @@ void render_strips(const Strip *st, int n)
 }
 
 /* BloomEffect after Petari, on the GS without a capture of the frame (no VRAM for one): the frame's alpha cleared,
- * the bloom models drawn into it only (FBMSK the colour; the scene's depth hides them), then the frame times that
- * alpha box-filtered to a quarter (preDraw's capture and the 4 x downsample), blurred there (sL1RadAndOfs: radii 0.01
- * and 0.02, 6 taps each at intensity1 / 255) and from that at an eighth (sL2RadAndOfs: 0.04, 0.07, 0.09, 12 taps at
- * intensity2 / 255), both added to the frame at intensity / 255. ponytail: the bloom takes the scene's colour under
- * its models (not the models' own), no threshold mask (sMaskThreshold), aspect 4 / 3 */
+ * the bloom models drawn into it only (FBMSK the colour; the scene's depth hides them: the coverage at full size).
+ * Then the models in their own colours on black at a quarter (preDraw's fillScreen, postDraw's 4 x downsample: drawn
+ * there with the projection scaled, their depth tested among themselves in the Z buffer's first pages, saved and put
+ * back around it), times that coverage; blurred there (sL1RadAndOfs: radii 0.01 and 0.02, 6 taps each at
+ * intensity1 / 255) and from that at an eighth (sL2RadAndOfs: 0.04, 0.07, 0.09, 12 taps at intensity2 / 255), both
+ * added to the frame at intensity / 255. BLOOM_SCENE_COLOUR: the old way, the scene's colour under the coverage.
+ * ponytail: no threshold mask (sMaskThreshold: Y > it; the GS compares no colours), aspect 4 / 3 */
 #define MAX_BLOOM 32
 static struct { const Model *md; float m[16]; } bloom_list[MAX_BLOOM];
 static int nbloom;
@@ -2040,9 +2072,10 @@ static void bloom_pass(void)
     for (int i = 0; i < nbloom; i++)
         draw_model(bloom_list[i].md, bloom_list[i].m, NULL);
     bloom_drawing = 0;
+    const float aspect = 4.0f / 3.0f;
+#ifdef BLOOM_SCENE_COLOUR
     nbloom = 0;
     /* the frame x its alpha to a quarter: 4 bilinear taps 1 texel off each way (a 4 x 4 box) */
-    const float aspect = 4.0f / 3.0f;
     ad_open(400);
     ad_target(bloom_q, 3, 160, 56);
     AD(GS_SET_ALPHA(0, 2, 0, 1, 0), GS_REG_ALPHA);           /* Cs As + Cd */
@@ -2053,12 +2086,61 @@ static void bloom_pass(void)
         float du = (k & 1) ? 1.0f : -1.0f, dv = (k & 2) ? 1.0f : -1.0f;
         ad_sprite(0, 0, 160, 56, du, dv, SCREEN_W + du, SCREEN_H + dv, 0x20);
     }
+#else
+    /* the Z buffer's first three pages (192 x 64 at FBW 3, the quarter's depth below) kept in bloom_q2 bit for bit: a
+     * Z format read and written as itself, point sampled, Cs x 0x80 >> 7 (TEXA: a 16-bit texel's top bit 0 or 0x80) */
+    int zpsm = 0x30 | zbuf.zsm; /* GS_PSMZ32 / 24 / 16 / 16S */
+    ad_open(40);
+    AD(GS_SET_TEXA(0, 0, 0x80), GS_REG_TEXA);
+    AD(GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST);
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+    AD(GS_SET_ALPHA(0, 2, 2, 2, 0x80), GS_REG_ALPHA);        /* Cs */
+    AD(GS_SET_FRAME(bloom_q2 >> 11, 3, zpsm, 0), GS_REG_FRAME);
+    ad_source_psm(zbuf.address, 3, zpsm, 8, 6, 192, 64, 1);
+    AD(GS_SET_TEX1(1, 0, 0, 0, 0, 0, 0), GS_REG_TEX1);      /* nearest */
+    ad_sprite(0, 0, 192, 64, 0.5f, 0.5f, 192.5f, 64.5f, 0x80);
+    /* the quarter cleared to black and its depth to 0 (the farthest: the models pass, then hide one another) */
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 0), GS_REG_ZBUF);
+    ad_target(bloom_q, 3, 160, 56);
+    AD(GS_SET_SCISSOR(0, 159, 0, 55), GS_REG_SCISSOR);
+    ad_close();
+    cur_tex = -1;
+    /* the bloom models in their colours, the projection scaled to the quarter: pixel / k (render_set_fovy's x, y) */
+    float keep[16];
+    memcpy(keep, proj, sizeof keep);
+    const float kx = SCREEN_W / 160.0f, ky = SCREEN_H / 56.0f;
+    proj[0] /= kx; proj[8] = proj[8] / kx + (SCREEN_W / (2.0f * kx) - SCREEN_W / 2) / 2048.0f;
+    proj[5] /= ky; proj[9] = proj[9] / ky + (SCREEN_H / (2.0f * ky) - SCREEN_H / 2) / 2048.0f;
+    pv_ok = 0;
+    bloom_drawing = 1;
+    for (int i = 0; i < nbloom; i++)
+        draw_model(bloom_list[i].md, bloom_list[i].m, NULL);
+    bloom_drawing = 0;
+    nbloom = 0;
+    memcpy(proj, keep, sizeof keep);
+    pv_ok = 0;
+    ad_open(400);
+    AD(GS_SET_SCISSOR(0, SCREEN_W - 1, 0, SCREEN_H - 1), GS_REG_SCISSOR);
+    /* the Z pages back */
+    AD(GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST);
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+    AD(GS_SET_ALPHA(0, 2, 2, 2, 0x80), GS_REG_ALPHA);
+    AD(GS_SET_FRAME(zbuf.address >> 11, 3, zpsm, 0), GS_REG_FRAME);
+    ad_source_psm(bloom_q2, 3, zpsm, 8, 6, 192, 64, 1);
+    AD(GS_SET_TEX1(1, 0, 0, 0, 0, 0, 0), GS_REG_TEX1);
+    ad_sprite(0, 0, 192, 64, 0.5f, 0.5f, 192.5f, 64.5f, 0x80);
+    /* the quarter times the coverage: Cd x As, As the frame's alpha bit (bilinear: a 2 x 2 mean, as GX's downsample) */
+    AD(GS_SET_FRAME(bloom_q >> 11, 3, GS_PSM_32, 0), GS_REG_FRAME);
+    AD(GS_SET_ALPHA(1, 2, 0, 2, 0), GS_REG_ALPHA);           /* Cd As */
+    ad_source_psm(fb, fw, FB_PSM, 10, FB_TH, SCREEN_W, SCREEN_H, 1);
+    ad_sprite(0, 0, 160, 56, 0, 0, SCREEN_W, SCREEN_H, 0x80);
+#endif
     /* L1 at the quarter: blurTexture(sL1RadAndOfs), each tap at intensity1 */
     ad_target(bloom_q2, 3, 160, 56);
     AD(GS_SET_ALPHA(0, 2, 2, 1, 0x80), GS_REG_ALPHA);        /* Cs + Cd */
     ad_source(bloom_q, 3, 8, 6, 160, 56, 0);
     static const float r1[2][2] = {{0.01f, 0.0f}, {0.02f, 0.52f}}, r2[3] = {0.04f, 0.07f, 0.09f};
-    int c1 = bloom_k1 * 0x80 / 255, c2 = bloom_k2 * 0x80 / 255;
+    int c1 = (bloom_k1 * 0x100 + 255) / 510, c2 = (bloom_k2 * 0x100 + 255) / 510; /* k / 255 in 0x80 steps, rounded */
     for (int r = 0; r < 2; r++)
         for (int i = 0; i < 6; i++) {
             float a = r1[r][1] + i * 6.2831853f / 6, du = -r1[r][0] / aspect * cosf(a) * 160, dv = -r1[r][0] * sinf(a) * 56;
@@ -2074,7 +2156,7 @@ static void bloom_pass(void)
         }
     /* both added to the frame at intensity */
     AD(GS_SET_FRAME(fb >> 11, fw, FB_PSM, 0), GS_REG_FRAME);
-    int c = bloom_k * 0x80 / 255;
+    int c = (bloom_k * 0x100 + 255) / 510;
     ad_source(bloom_q2, 3, 8, 6, 160, 56, 0);
     ad_sprite(0, 0, SCREEN_W, SCREEN_H, 0, 0, 160, 56, c);
     ad_source(bloom_e, 2, 7, 5, 80, 28, 0);

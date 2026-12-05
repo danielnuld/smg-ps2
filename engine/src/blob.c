@@ -82,6 +82,7 @@ int blob_add(Scene *s, const u8 *blob)
             md->qscale = *(const float *)(q + 36);
             md->vu = mem_alloc(MEM_RENDER, md->vu_ngroups * sizeof(VuGroup));
             q += 48;
+            int loff = 3; /* the lights every lit group leaves out (header byte 14 of a lit 1 group) */
             for (u32 g = 0; g < md->vu_ngroups; g++) {
                 VuGroup *vg = &md->vu[g];
                 vg->nverts = *(const u32 *)q;
@@ -95,7 +96,10 @@ int blob_add(Scene *s, const u8 *blob)
                 vg->share = q[13];
                 vg->cull = q[15];
                 vg->nswap = 0; vg->swap_kind = 0;
-                md->lit |= vg->lit == 1 ? 1 : vg->lit == 3 ? 2 : 0;
+                md->lit |= vg->lit == 1 ? 1 : vg->lit == 3 || vg->strip == 4 ? 2 : 0; /* rim: the camera (air_matrix) */
+                if (vg->lit == 1) loff &= q[14];
+                vg->rim = vg->strip == 4 ? (const float *)(q + 16) : NULL;
+                if (vg->rim) q += 16; /* its 4 floats after the header (tools/slice.py assets) */
                 vg->env = vg->lit == 2 ? (const float *)(q + 16) : NULL;
                 if (vg->env) { /* its 12-float matrix after the header (tools/slice.py assets) */
                     q += 48;
@@ -136,6 +140,8 @@ int blob_add(Scene *s, const u8 *blob)
                 if (vg->tex != NO_TEX)
                     vg->tex += tex0;
             }
+            if (md->lit & 1)
+                md->lit |= loff << 2; /* bits 2, 3: GX_LIGHT0 / 1 out of the light mask (render.c light_matrix) */
         }
     }
     const u8 *bt = blob_chunk(blob, "BTK ", NULL);
@@ -186,6 +192,17 @@ int blob_add(Scene *s, const u8 *blob)
                 md->nbvas++;
             }
             q += 36 + 4u * *(const u16 *)(q + 32) * q[35];
+        }
+    }
+    const u8 *rv = blob_chunk(blob, "BRKV", NULL);
+    if (rv) { /* {u32 n}, n x {char[32] model, u16 frames, u8 samples, u8 groups, u8 k[groups][samples][3], pad 4} */
+        const u8 *q = rv + 4;
+        for (u32 i = 0, n = *(const u32 *)rv; i < n; i++) {
+            for (u32 j = first; j < s->nmodels; j++)
+                if (strcmp(s->models[j].name, (const char *)q) == 0 && q[35] == s->models[j].vu_ngroups)
+                    s->models[j].brkv = q + 32;
+            u32 len = 36 + 3u * q[34] * q[35];
+            q += len + (-len & 3);
         }
     }
     const u8 *sk = blob_chunk(blob, "SKIN", NULL);

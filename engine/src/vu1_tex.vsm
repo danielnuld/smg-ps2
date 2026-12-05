@@ -1018,5 +1018,152 @@ envStripLoop:
         NOP                                 xgkick        VI05
         NOP[E]                              NOP
         NOP                                 NOP
+; Static strips with the camera rim (VU1RimStrip, render.c RIMSTRIP_PROGRAM: VuGroup strip 4, tools/slice.py rim_fit):
+; as VU1Strip, plus per vertex the alpha channel GX_LIGHT2 lights at the camera (LightFunction::loadActorLightInfo:
+; (0, 0, 0, Alpha2) at the view origin, GX_DF_CLAMP): NL = max(0, n . (c - p) / |c - p|) (x 127, the normals' scale),
+; R = min(ambA + Alpha2 / 127 x NL, 1) x the material alpha (the normal's w / 127), Af = min(s - s R, cap) in the
+; vertex alpha, which the GS adds to the texture x vertex colour (the group's TEX0 TFX HIGHLIGHT2: Cv = Ct Cf + Af,
+; Av = At). Two vertices per loop (the strips' counts are multiples of 4).
+; VU mem 5 (the instance's light matrix slot): c, the camera in its local space (quantisation steps: render.c
+; air_matrix); 6: y Alpha2 / 127, z 1 / 127; 15: the group's (ambA, cap, ., s) (render.c add_rim).
+; batch at TOP  : +0 int x = vertex count n (a multiple of 4, <= 60); +1 GIF tag (TRIANGLE_STRIP, NLOOP = n)
+;                 +2 .. +61 positions (V4-16 signed, w = -32768 starts a strip), +62 .. +121 UVs (V2-16 signed),
+;                 +122 .. +181 normals (V4-8 signed, x 127, w the material alpha x 127), +182 .. +241 colours (V4-8)
+; output        : +242 GIF tag, then ST, RGBAQ, XYZ2 per vertex (+243 .. +422), XGKICKed.
+        .global VU1RimStrip_Start
+VU1RimStrip_Start:
+        NOP                                 lq.xyz        VF05,0(VI00)
+        NOP                                 lq            VF01,1(VI00)
+        NOP                                 lq            VF02,2(VI00)
+        NOP                                 lq            VF03,3(VI00)
+        NOP                                 lq            VF04,4(VI00)
+        NOP                                 lq            VF14,5(VI00)
+        NOP                                 lq            VF15,6(VI00)
+        NOP                                 lq            VF10,8(VI00)
+        NOP                                 lq            VF11,9(VI00)
+        NOP                                 lq            VF12,10(VI00)
+        NOP                                 lq            VF24,15(VI00)
+        NOP                                 xtop          VI02
+        NOP                                 iaddiu        VI12,VI00,0x7fff
+        NOP                                 ilw.x         VI07,0(VI02)
+        NOP                                 lq            VF06,1(VI02)
+        NOP                                 iaddiu        VI04,VI02,2
+        NOP                                 iaddiu        VI05,VI02,242
+        NOP                                 iaddiu        VI06,VI02,243
+        NOP                                 sq            VF06,0(VI05)
+        NOP                                 iadd          VI07,VI07,VI04
+rimLoop:
+        NOP                                 lq            VF07,0(VI04)
+        NOP                                 lq            VF19,1(VI04)
+        NOP                                 lq            VF09,60(VI04)
+        NOP                                 lq            VF21,61(VI04)
+        itof0.xyz     VF07,VF07             lq            VF13,120(VI04)
+        itof0.xyz     VF19,VF19             lq            VF20,121(VI04)
+        itof12        VF09,VF09             lq            VF08,180(VI04)
+        itof12        VF21,VF21             lq            VF22,181(VI04)
+        sub.xyz       VF16,VF14,VF07        ilw.w         VI08,0(VI04)
+        sub.xyz       VF23,VF14,VF19        ilw.w         VI09,1(VI04)
+        itof0         VF13,VF13             NOP
+        itof0         VF20,VF20             NOP
+        mulax         ACC,VF01,VF07x        NOP
+        madday        ACC,VF02,VF07y        NOP
+        maddaz        ACC,VF03,VF07z        NOP
+        maddw         VF07,VF04,VF00w       NOP
+        mulax         ACC,VF01,VF19x        NOP
+        madday        ACC,VF02,VF19y        NOP
+        maddaz        ACC,VF03,VF19z        NOP
+        maddw         VF19,VF04,VF00w       div           Q,VF00w,VF07w
+        clipw.xyz     VF07xyz,VF07w         NOP
+        mulax         ACC,VF10,VF09x        NOP
+        madday        ACC,VF11,VF09y        NOP
+        maddw         VF09,VF12,VF00w       NOP
+        clipw.xyz     VF19xyz,VF19w         NOP
+        mulax         ACC,VF10,VF21x        NOP
+        madday        ACC,VF11,VF21y        waitq
+        addw.z        VF09,VF00,VF00w       NOP
+        maddw         VF21,VF12,VF00w       NOP
+        mulq.xyz      VF07,VF07,Q           fcand         VI01,16777152
+        NOP                                 iadd          VI01,VI01,VI12
+        mulq.xyz      VF09,VF09,Q           ior           VI08,VI08,VI01
+        addw.z        VF21,VF00,VF00w       div           Q,VF00w,VF19w
+        mul.xyz       VF17,VF16,VF16        fcand         VI01,262143
+        mul.xyz       VF18,VF16,VF13        iadd          VI01,VI01,VI12
+        mul.xyz       VF25,VF23,VF23        ior           VI09,VI09,VI01
+        mul.xyz       VF28,VF23,VF20        NOP
+        addy.x        VF17,VF17,VF17y       NOP
+        addy.x        VF18,VF18,VF18y       NOP
+        addy.x        VF25,VF25,VF25y       waitq
+        mulq.xyz      VF19,VF19,Q           NOP
+        mulq.xyz      VF21,VF21,Q           NOP
+        addz.x        VF17,VF17,VF17z       NOP
+        addz.x        VF18,VF18,VF18z       NOP
+        addy.x        VF28,VF28,VF28y       NOP
+        addz.x        VF25,VF25,VF25z       NOP
+        mulaw.xyz     ACC,VF05,VF00w        NOP
+        madd.xyz      VF07,VF07,VF05        rsqrt         Q,VF18x,VF17x
+        addz.x        VF28,VF28,VF28z       NOP
+        mulaw.xyz     ACC,VF05,VF00w        sq            VF09,0(VI06)
+        madd.xyz      VF19,VF19,VF05        sq            VF21,3(VI06)
+        ftoi4.xyz     VF07,VF07             isw.w         VI08,2(VI06)
+        mulz.w        VF13,VF13,VF15z       isw.w         VI09,5(VI06)
+        mulz.w        VF20,VF20,VF15z       NOP
+        ftoi4.xyz     VF19,VF19             NOP
+        mulaw.x       ACC,VF24,VF00w        sq.xyz        VF07,2(VI06)
+        mulw.w        VF13,VF13,VF24w       NOP
+        mulw.w        VF20,VF20,VF24w       NOP
+        NOP                                 sq.xyz        VF19,5(VI06)
+        NOP                                 waitq
+        addq.x        VF26,VF00,Q           NOP
+        NOP                                 rsqrt         Q,VF28x,VF25x
+        NOP                                 NOP
+        NOP                                 NOP
+        maxx.x        VF26,VF26,VF00x       NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        maddy.x       VF26,VF26,VF15y       NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        miniw.x       VF26,VF26,VF00w       NOP
+        NOP                                 waitq
+        addq.x        VF29,VF00,Q           NOP
+        NOP                                 NOP
+        mulw.x        VF26,VF26,VF13w       NOP
+        mulaw.x       ACC,VF24,VF00w        NOP
+        maxx.x        VF29,VF29,VF00x       NOP
+        NOP                                 NOP
+        subx.w        VF27,VF24,VF26x       NOP
+        NOP                                 NOP
+        maddy.x       VF29,VF29,VF15y       NOP
+        NOP                                 NOP
+        miniy.w       VF27,VF27,VF24y       NOP
+        NOP                                 NOP
+        miniw.x       VF29,VF29,VF00w       NOP
+        NOP                                 NOP
+        ftoi0.w       VF08,VF27             NOP
+        NOP                                 NOP
+        mulw.x        VF29,VF29,VF20w       NOP
+        NOP                                 NOP
+        NOP                                 sq            VF08,1(VI06)
+        NOP                                 NOP
+        subx.w        VF30,VF24,VF29x       NOP
+        NOP                                 iaddiu        VI04,VI04,2
+        NOP                                 NOP
+        NOP                                 NOP
+        miniy.w       VF30,VF30,VF24y       NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        ftoi0.w       VF22,VF30             NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 NOP
+        NOP                                 sq            VF22,4(VI06)
+        NOP                                 ibne          VI04,VI07,rimLoop
+        NOP                                 iaddiu        VI06,VI06,6
+        NOP                                 xgkick        VI05
+        NOP[E]                              NOP
+        NOP                                 NOP
         .align 4
 VU1Tex_CodeEnd:
