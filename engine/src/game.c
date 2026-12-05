@@ -10632,8 +10632,16 @@ static int gcap_update(Player *m)
         /* exeCapture: GCapture at getPlayerCenterPos (_2A0); tryCancelCapture past step 40, or A let go past step 30, or
          * the target out of its range; the bind sensor valid from step 30, where Mario's auto rush binds (requestBind) */
         int cstep = gcap.t - 1;
+        if (in->gcap == 4) { /* AstroDomeBlueStar::exeTryStartBind: no cancel by A nor range; its CaptureActor starts on the
+                              * star and goes to _2A0 by step / 30 of the rest each step, its bind sensor (80) on it:
+                              * Mario's auto rush touching it binds (tryStartBind); untouched at step 30, back to Wait */
+            if (cstep == 0) gcap.pos = tp;
+            gcap.pos = vadd(gcap.pos, vmul(vsub(m_center_pos(), gcap.pos), (float)cstep / 30.0f));
+            if (mario_rush_near(gcap.pos, 80.0f)) { gcap.phase = 0; dome_bind(); }
+            else if (cstep >= 30) gcap.phase = 0;
+            return 0;
+        }
         if (cstep > 40 || (!a && cstep > 30) || vlen(vsub(tp, m_center_pos())) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
-        if (cstep >= 30 && in->gcap == 4) { gcap.phase = 0; dome_bind(); return 0; } /* AstroDomeBlueStar: its own bind */
         if (cstep >= 30) { /* requestBind: zeroVelocity; _E4 Mario's place off its own (his center), _124 1, _BC his base
                               * matrix's quat, _F0 zero */
             gcap.phase = 2; gcap.t = 0; gcap.vel = v3(0, 0, 0); m->hip = 0;
