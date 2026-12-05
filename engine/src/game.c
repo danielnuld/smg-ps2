@@ -1547,7 +1547,7 @@ static const Model *m_pieces[PIECE_COLOURS];
 static int piece_colour_next(void) { int k = piece_next; piece_next = (piece_next + 1) % PIECE_COLOURS; return k; }
 #define MAX_WRECKS 16           /* break models / broken objects left (break_inst, update_wrecks) */
 static int cage_dead_row = -1, cage_dead_t;
-static struct { const Model *brk, *left; const char *bname; float m[16]; int t, coins, pieces, row, hide; V3 p, up, lo; } wrecks[MAX_WRECKS]; /* hide: its left model gone at that t (0 never); lo: its left model that far from m (a cage's stump at _F8) */
+static struct { const Model *brk, *left; const char *bname; float m[16]; int t, coins, pieces, row, hide, bc; V3 p, up, lo; } wrecks[MAX_WRECKS]; /* hide: its left model gone at that t (0 never); lo: its left model that far from m (a cage's stump at _F8) */
 static int nwrecks;
 /* Coins popping out of what broke (Petari CoinHolder::appearCoin, Coin::appearMove / exeMove, update_pops): t its
  * nerve step, grav its gravity, gr / wl / rf with gn / wn / rn its binder's ground, wall and roof of the last move,
@@ -39254,11 +39254,32 @@ static void cage_dead_flush(void)
     if (cage_dead_row >= 0 && sc->objs[cage_dead_row].sw[SW_DEAD] >= 0) sw_set(&sc->objs[cage_dead_row], SW_DEAD, 1);
     cage_dead_row = -1;
 }
+/* BreakableCage::exeBreak's canDoSwitch (bc: 1 a BreakableCage's break, 2 its SW_DEAD late, 4 its 破壊 camera demo):
+ * SW_DEAD when not activateDeadEarly, SW_B off, endActorCamera / endDemo; then kill */
+static void bcage_end(typeof(&wrecks[0]) w)
+{
+    Row *r = (Row *)&sc->objs[w->row];
+    if ((w->bc & 2) && r->sw[SW_DEAD] >= 0) sw_set(r, SW_DEAD, 1);
+    if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0);
+    if (w->bc & 4) { camera_event_stop(); pd_end("破壊"); }
+    printf("%s %d: break ends (late dead switch %d)%c", sc->types + 32 * r->type, w->row, (w->bc & 2) ? r->sw[SW_DEAD] : -1, 10);
+    w->bc = 0;
+}
 static void update_wrecks(void)
 {
     if (cage_dead_row >= 0 && --cage_dead_t <= 0) cage_dead_flush();
     for (int i = 0; i < nwrecks; i++) {
         if (wrecks[i].t < 0) continue;
+        if (wrecks[i].bc && wrecks[i].t == 1) { /* BreakableCage::exeBreak: stopSceneAtStep(2, 16) with a power star inside or its
+            * camera, else (2, 6) within 1500 of Mario when its body (its sensor's radius) is not out of the frustum */
+            const Row *r = &sc->objs[wrecks[i].row];
+            const char *n = sc->types + 32 * r->type;
+            float rad = (!strcmp(n, "BreakableCageL") ? 600.0f : !strcmp(n, "BreakableFixation") ? 425.0f : 300.0f) *
+                        vlen(v3(wrecks[i].m[0], wrecks[i].m[1], wrecks[i].m[2]));
+            if ((wrecks[i].bc & 4) || r->arg[7] == 7) scene_stop = 16; /* (isAppearPowerStar: its DummyDisplayModel 7) */
+            else if (vlen(vsub(mario->pos, wrecks[i].p)) < 1500.0f && !render_clip_judge(&wrecks[i].p.x, rad, 1e9f)) scene_stop = 6;
+        }
+        if ((wrecks[i].bc & 4) && wrecks[i].t == 119) bcage_end(&wrecks[i]); /* (its camera: canDoSwitch at step 120) */
         if (wrecks[i].t == 30 && wrecks[i].bname && !strcmp(wrecks[i].bname, "HipDropRockBreak") && sc->objs[wrecks[i].row].sw[SW_DEAD] >= 0)
             sw_set((Row *)&sc->objs[wrecks[i].row], SW_DEAD, 1); /* HipDropRock::exeBreak: onSwitchDead at sStepToSwitchOn 30 */
         if (++wrecks[i].t == 16) { /* exeHit step 15 */
@@ -40489,12 +40510,17 @@ static void break_inst(const Inst *in, int drops)
         return;
     }
     if (!strcmp(name, "BreakableFixation")) { /* BreakableCage::exeBreak (CAGE_FIX): BREAK_FIXATION_BREAK, hidden, its Break
-        * effect, SW_DEAD at once, stopSceneAtStep(2, 6) within 1500, SW_B off and kill at the effect's end. ponytail:
-        * stopScene and SW_B at once; the frustum test left out */
+        * effect, SW_DEAD at once, stopSceneAtStep(2, 6) within 1500 (update_wrecks: a wreck without models), SW_B off
+        * and kill at the effect's end. ponytail: SW_B off at once (fx keeps no one-shot's end; no placed one writes SW_B) */
         se_start(SE_OJ_BREAK_FIXATION_BREAK, &p.x);
         fx_named(name, "Break", in->m, NULL, NULL);
         if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0);
-        if (vlen(vsub(mario->pos, p)) < 1500.0f) scene_stop = 6;
+        if (nwrecks < MAX_WRECKS) {
+            typeof(&wrecks[0]) w = &wrecks[nwrecks++];
+            memset(w, 0, sizeof *w);
+            memcpy(w->m, in->m, 64);
+            w->row = in->row; w->p = p; w->up = up; w->bc = 1;
+        }
         row_kill(in->row);
         printf("%s %d broken%c", name, in->row, 10);
         return;
@@ -40502,20 +40528,25 @@ static void break_inst(const Inst *in, int drops)
     int bcage = !strcmp(name, "BreakableCage") || !strcmp(name, "BreakableCageRotate") || !strcmp(name, "BreakableCageL");
     if ((!strcmp(name, "BreakableTrash") || (bcage && scene_model(sc, "BreakableCageBreak"))) && nwrecks < MAX_WRECKS) {
         /* BreakableCage::exeBreak: IRON_CAGE_BREAK, hidden, its BreakableCageBreak's Break clip (the cages' once their
-         * packs carry it: slice.py), SW_DEAD, stopSceneAtStep(2, 16) with a power star inside (arg7 7), else (2, 6)
-         * within 1500, SW_B off at the clip's end (kill). ponytail: stopScene and SW_B at once, not at step 2 / the
-         * clip's end; the frustum test left out; SW_DEAD at once for every kind (a plain cage / L without arg2 or an
-         * item: at the clip's end); no 破壊 camera demo */
+         * packs carry it: slice.py), SW_DEAD at once when activateDeadEarly (arg2 on, an item inside (arg7), Rotate or
+         * Trash), stopSceneAtStep(2, ...) (update_wrecks), at the clip's end (its camera: step 120) the late SW_DEAD, SW_B
+         * off, kill (bcage_end). With a CameraSetId: tryBreak's requestStartDemoWithoutCinemaFrame 破壊 and
+         * startActorCameraTargetSelf. ponytail: a demo that cannot start yet (another running) breaks it without its
+         * camera (no WaitStartDemoBreak wait) */
         se_start(SE_OJ_IRON_CAGE_BREAK, &p.x);
         typeof(&wrecks[0]) w = &wrecks[nwrecks++];
         memcpy(w->m, in->m, 64);
         w->bname = "BreakableCageBreak"; w->brk = scene_model(sc, w->bname); w->left = NULL; w->hide = 0;
         w->t = 0; w->row = in->row; w->p = p; w->up = up; w->coins = w->pieces = 0;
-        if (r->sw[SW_DEAD] >= 0) sw_set(r, SW_DEAD, 1);
-        if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0);
-        if (bcage && r->arg[7] == 7) scene_stop = 16; /* isAppearPowerStar */
-        else if (vlen(vsub(mario->pos, p)) < 1500.0f) scene_stop = 6;
-        row_kill(in->row);
+        int early = (r->arg[2] != -1 && r->arg[2] != 0) || r->arg[7] != -1 || !strcmp(name, "BreakableCageRotate") || !strcmp(name, "BreakableTrash");
+        w->bc = 1 | (early ? 0 : 2);
+        if (row_camset[in->row] != -1 && pd_try_start("破壊", in->row)) {
+            w->bc |= 4;
+            camera_actor_start(name, "", (unsigned short)row_camset[in->row], vnorm(v3(in->m[4], in->m[5], in->m[6])),
+                               vnorm(v3(in->m[8], in->m[9], in->m[10])), p);
+        }
+        if (early) row_kill(in->row);
+        else row_dead[in->row] = 1;
         printf("%s %d broken%c", name, in->row, 10);
         return;
     }
@@ -65696,7 +65727,11 @@ void game_draw(void)
             render_model(w->left, lm, 0x80, 0x80, 0x80);
         }
         if (w->t < 0 || !w->brk) continue;
-        if (!w->brk->skin) { if (w->t > 60) w->t = -1; else render_model(w->brk, w->m, 0x80, 0x80, 0x80); continue; }
+        if (!w->brk->skin) {
+            if (w->t > 60 && !(w->bc & 4)) { if (w->bc) bcage_end(w); w->t = -1; }
+            else render_model(w->brk, w->m, 0x80, 0x80, 0x80);
+            continue;
+        }
         Anim *ba = obj_anim((int)sc->nobjs * 3 + i, w->brk, w->bname);
         if (!ba) continue;
         static int wclip[MAX_WRECKS]; /* the clip it started (a wreck bound late, obj_anim's slots all taken at its break, still
@@ -65710,7 +65745,8 @@ void game_draw(void)
             wclip[i] = ba->clip_id;
         }
         anim_update(ba);
-        if (ba->done && w->t > 16) { w->t = -1; continue; } /* isBckStopped: kill */
+        if (ba->done && w->t > 16 && !(w->bc & 4)) { if (w->bc) bcage_end(w); w->t = -1; continue; } /* isBckStopped: kill (a
+                                                    * BreakableCage with its camera: its last frame until step 120) */
         draw_skin(w->brk, w->m, ba);
     }
     for (int i = 0; i < nrocks; i++) { /* Rock::calcBaseMtx: up against gravity, its front, turned rotx about its x */
