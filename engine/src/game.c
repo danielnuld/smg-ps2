@@ -2910,6 +2910,8 @@ static void fur_map_draws(void)
     for (int t = 0; t < 4; t++)
         for (u32 i = 0; (float)i < 32.0f * 32.0f * dens[t]; i++) { mr_random_f(0.0f, 1.0f); mr_random_f(0.0f, 1.0f); }
 }
+/* camera.h camera_ground: the target's getGroundPos (the Fluff's CameraTargetMtx: its position, else Mario's shadow) */
+static V3 cam_ground(void) { return flf.inst >= 0 ? insts[flf.inst].head : m_shadow_pos(); }
 void game_init(const Scene *s, const unsigned char *blob)
 {
     sc = s;
@@ -3735,7 +3737,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         cam_blob = blob;
         camera_rail = cam_rail;
         camera_gravity = cam_gravity; camera_map_poly = cam_map_poly; camera_map_ball = cam_map_ball;
-        camera_ground = m_shadow_pos;
+        camera_ground = cam_ground;
         camera_repulsion = cam_repulsion;
         camera_tripod_joint = tb_cam_joint;
         camera_vecreg = cam_vecreg; camera_mtxreg = cam_mtxreg;
@@ -11310,8 +11312,9 @@ static int cocoon_update(Player *m)
  * (0.08) and its up leans into it (sBlendRateWindUp 0.5); within 300 it flies on the wind (RideFlyOnWind: HardWind,
  * the stick only across the wind; a spin within 30 frames of it lifts at 1.3). row_turn 0 on its leaf, 1 floating,
  * 2 gone; flf.phase 1 start, 2 fly, 3 spin up, 4 fly on the wind, 5 spin up on the wind; row_step its frames.
- * ponytail: no leaf model, no Bloom / Spin / Mario Fluff* animations (RideStart's FluffStart 40 frames, SpinUp's
- * Spin1st-3rd 90), the camera not on its CameraTargetMtx, its damage sensors (DamageMario / Middle / Head) not kept,
+ * While he rides the camera follows its CameraTargetMtx (the CamTarget built before camera_update, cam_ground).
+ * ponytail: no leaf model (FluffLeaf: Bloom / Wait / Spin), none of its own clips (WaitAir, Fly, Spin1st-3rd: not
+ * packed), its damage sensors (DamageMario / Middle / Head) not kept (the walkers' attacks reach Mario only),
  * Mario hangs 130 under it */
 /* JetTurtle.cpp (on land): a Koopa shell waiting at its home. Mario touching it takes it (TakenStart: held in front
  * of him); a spin throws it along his front (Throwing) at sThrowSpdStraight (30, arg1 0: 20) a frame; it blows away the
@@ -64104,6 +64107,15 @@ void game_update(void)
     CamTarget t = {mario->pos, mario->face, mario->up, mario->walling || (mario->jumping && !mario->grounded),
                    mario->launch >= 0 && fly_on, fly_hy, line_hits,
                    fo.on || fo.sw ? fo.side : vcross(mario->up, mario->face)}; /* mSideVec (MarioFoo / MarioSwim: theirs) */
+    if (flf.inst >= 0) { /* Fluff: setGameCameraTarget(its CameraTargetMtx) while he rides; updateWind sets it to
+                          * makeMtxUpFrontPos(its base's Y, mWindDir in a wind else mFront, mPosition); not jumping */
+        const Inst *fi = &insts[flf.inst];
+        V3 fu = vnorm(v3(fi->m[4], fi->m[5], fi->m[6])), ff = vtangent(flf.wdist > 0.0f ? flf.wdir : flf.front, fu);
+        if (vlen(ff) > 1e-3f) {
+            ff = vnorm(ff);
+            t.pos = fi->head; t.up = fu; t.front = ff; t.side = vcross(fu, ff); t.jumping = 0;
+        }
+    }
     { /* the camera's pad (CameraLocalUtil): D-pad left / right round it, L2 is the Wii's C (reset); no rounds in a
        * demo (testCameraPadTriggerRoundLeft / Right); D-pad down always the NG sound (controlCameraSE) */
         int se = fp_on ? (pad_pressed(PAD_LEFT) || pad_pressed(PAD_RIGHT) ? CAMIN_NG : 0) /* the subjective camera's */
