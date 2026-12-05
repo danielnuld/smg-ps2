@@ -4018,6 +4018,7 @@ static int npc_mode(const NpcTurn *t, const Row *r, NpcTurn *m)
         static const char *const one[12] = {"spinwait1", "spinwait2", "spinwait3", NULL, NULL, NULL, "pickel", "sleep", NULL,
                                             NULL, NULL, "rightened"};
         if (b == 4) return 0; /* Mount */
+        if (r->arg[7] == 2) npc_set(m, "waitpickel", "waitpickel", "talkpickel", "talkpickel"); /* mGoodsIndex sPickelIndex */
         if (b == 5) npc_set(m, "swimwait", "swimwait", "swimwait", "swimwait");            /* setSingleAction */
         if (b == 9) npc_set(m, "kinopiogoodsweapon", "kinopiogoodsweaponturn", "kinopiogoodsweapon", "kinopiogoodsweaponturn");
         if (b == 10) npc_set(m, "joy", "joy", "joy", "joy");
@@ -54198,10 +54199,17 @@ static const float *npc_rail_of(const Inst *in, NpcRail *p, u32 *n, int *cl)
     const Row *r = &sc->objs[in->row];
     const char *cls = sc->types + 32 * r->type;
     int student = !strcmp(cls, "PenguinStudent") && r->arg[0] == -1; /* the school's leader (its pupils: student_update) */
-    if ((strcmp(cls, "Penguin") && !student) || r->path < 0 || !scene_blob_g) return NULL;
+    int kino = !strcmp(cls, "Kinopio") || !strcmp(cls, "KinopioAstro");
+    if ((strcmp(cls, "Penguin") && !student && !kino) || r->path < 0 || !scene_blob_g) return NULL;
     const float *pts = find_rail(scene_blob_g, r->zone, r->path, n, cl);
     if (!pts || *n < 2) return NULL;
     p->speed = 2.0f; p->accel = 0.1f; p->blend = 0.08f; p->ground = 0; p->move = NULL; /* setDefaults */
+    if (kino) { /* Kinopio::init: setTalkAction Walk (WalkPickel with the pickaxe, arg7 sPickelIndex 2), _124, _10C
+                 * sWalkSpeed 0.83. ponytail: its rail points' args (tryStartArgs: Stop0 60 / Stop1 120 frames, Notice,
+                 * Tumble) and the Far / Near Notice of mBehavior -1 not ported */
+        p->move = r->arg[7] == 2 ? "walkpickel" : "walk"; p->speed = 0.83f; p->ground = 1;
+        return pts;
+    }
     if (student) { /* PenguinStudent: _110 0.3; exeSlow Swim at 5, exeLead SwimTurtle at 7 */
         int lead = gap_st(in->row)->n == 2;
         p->accel = 0.3f; p->move = lead ? "swimturtle" : "swim"; p->speed = lead ? 7.0f : 5.0f;
