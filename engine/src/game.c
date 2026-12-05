@@ -190,6 +190,7 @@ static int walker_new_kind(const char *cls)
 static const Model *walker_new_model(int row);
 static void mk_update(Kuribo *k), mk_demo_update(void), mk_draw(Kuribo *k, const Model *md, Anim *a), mk_draw_extras(void), mk_begin_demo(int row);
 static int mk_noclip(const Kuribo *k);
+static int w_noclip_b(const Kuribo *k), ds_killed(const Kuribo *k);
 int mk_shot(V3 p); /* IceMerameraKing (ice_meraking.inc) */
 static void ds_update(Kuribo *k), ds_draw(Kuribo *k, const Model *md, Anim *a); /* DharmaSambo (dharma.inc) */
 static int ds_shot(Kuribo *k, V3 at);
@@ -209,7 +210,7 @@ enum { PT_LURK, PT_JUMPOUT, PT_WAIT, PT_APPROACH, PT_ESCAPE, PT_SWOONSTART, PT_S
 static int petari_solid(const Kuribo *k);
 static void petari_blow(Kuribo *k, V3 from, int nrv);
 static int walker_blow(Kuribo *e, V3 from);
-int bt_enemy_explosion(Kuribo *k), bt_star(Kuribo *k);
+int bt_enemy_explosion(Kuribo *k), bt_enemy_blow(Kuribo *k), bt_star(Kuribo *k), noko_explosion(Kuribo *k, V3 from);
 static void je_knock(Kuribo *k);
 static int kari_slot[5];
 static int kari_cling, kari_timer; /* Karikari clinging to Mario (KarikariDirector: 5 at most), frames to its damage */
@@ -13885,8 +13886,8 @@ static void update_sambos(void)
                 mario_trample();
                 sambo_set(k, CS_PRESSY);
                 printf("coco sambo row %d pressed" "\n", in->row);
-            } else if (mario->spin_timer > 0 && vlen(rel) < 100.0f * q->s + 150.0f) { /* isMsgPlayerHitAll */
-                m_punch(q, q->hpos, 0);
+            } else if ((mario->spin_timer > 0 && vlen(rel) < 100.0f * q->s + 150.0f) || (player_mode == PM_INVINCIBLE && vlen(rel) < 100.0f * q->s + HIT_BODY_R)) { /* isMsgPlayerHitAll (rainbow Mario's too) */
+                if (player_mode == PM_INVINCIBLE) m_invincible_hit(hc); else m_punch(q, q->hpos, 0);
                 V3 tf = vtangent(vsub(mario->pos, q->hpos), q->up);
                 q->hfront = vlen(tf) > 1e-3f ? vnorm(tf) : q->hfront;
                 q->hvel = vadd(vmul(q->up, 20.0f), vmul(q->hfront, -100.0f)); /* cBlowVelocity in its frame */
@@ -13895,18 +13896,25 @@ static void update_sambos(void)
                 printf("coco sambo row %d blown away" "\n", in->row);
             }
         }
-        /* its sensors on Mario: EnemyAttackStrong and a push unless it is down or dying */
+        /* its sensors on Mario: EnemyAttackStrong and a push unless it is down or dying (its head's sensors off from
+         * RecoverWait to Appear; rainbow Mario on its spines: isMsgInvincibleAttack, tryToFallHead) */
         if (!sambo_dying(k) && !sambo_down(k) && q->nrv != CS_HIDEWAIT) {
             for (int j = 0; j < 4; j++) {
+                if (j == 3 && q->nrv == CS_RECOVER) continue;
                 V3 sp = j < 3 ? sambo_joint(k, in, j, v3(40.0f * q->s, 0, 0)) : sambo_head_pos(k, in);
                 float rad = (j < 3 ? 80.0f : 100.0f) * q->s, d = vlen(vsub(c, sp));
                 if (d < rad + HIT_BODY_R) {
+                    if (j < 3 && player_mode == PM_INVINCIBLE && sambo_try_fall(k)) { m_invincible_hit(sp); break; }
                     mario_attack(ATK_STRONG, sp);
                     V3 out = vtangent(vsub(c, sp), q->up);
                     if (vlen(out) > 1e-3f) mario->pos = vadd(mario->pos, vmul(vnorm(out), rad + HIT_BODY_R - d));
                     break;
                 }
             }
+        }
+        if (!sambo_dying(k) && sambo_down(k) && q->hnrv != CH_CONNECTED && q->nrv != CS_RECOVERWAIT) { /* its fallen head's attackSensor (host down): sendMsgPush */
+            V3 hc = vadd(q->hpos, vmul(q->up, 60.0f * q->s));
+            if (vlen(vsub(c, hc)) < 100.0f * q->s + HIT_BODY_R) mario_push_out(hc, 100.0f * q->s);
         }
         if (body) obj_play(in, body, bloop, 4);
         if (q->hnrv == CH_CONNECTED && !head) head = body; /* startBckThisAndHead */
@@ -32001,12 +32009,15 @@ static int walker_blow(Kuribo *e, V3 from)
     if (e->kind == WALK_BASABASA) return bb_punch(e, from, 0); /* isMsgToEnemyAttackBlow / Trample: startWithoutStopScene, PunchDown */
     if (e->kind == WALK_UNIZO) { if (unizo_breaking(e)) return 0; unizo_break(e); return 1; } /* receiveMsgEnemyAttack, not from a Unizo: doBreak */
     if (e->kind == WALK_BBEGO) return bb_enemy_hit(e, from, 60.0f); /* receiveMsgEnemyAttack: an enemy's sensor rebounds it */
-    if (e->kind == WALK_STRSPIDER) { if (ss_down(e)) return 0; ss_blow(e, from); return 1; } /* isMsgExplosionAttack: Blow */
+    if (e->kind == WALK_STRSPIDER) return !ss_down(e); /* isMsgToEnemyAttackBlow: the sender's speed added away from it (ponytail: the sender's
+                                                        * velocity is not passed here, so none is added); its explosion: walker_explosion */
     if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOBABY || e->kind == WALK_BEGOSPRING) { /* receiveMsgEnemyAttack (its body valid) */
         return walker_blow_expl ? bg_explosion(e, from) : bg_enemy_hit(e, from, 0.0f); /* else an enemy sensor's (CocoNut, Rock, PunchingKinoko, ...) */
     }
     if (e->kind == WALK_KCHIEF) return kc_stagger(e, from); /* isMsgToEnemyAttackBlow / ShockWave: requestStagger */
-    if (e->kind == WALK_BOMBTERESA) return bt_enemy_explosion(e); /* isMsgExplosionAttack: Explosion */
+    if (e->kind == WALK_BOMBTERESA) return bt_enemy_blow(e); /* isMsgToEnemyAttackBlow: Disperse (not taken: false); its explosion: walker_explode_one */
+    if (e->kind == WALK_NOKO) return 0; /* NokonokoLand: only isMsgExplosionAttack (walker_explode_one) */
+    if (e->kind == WALK_DHARMA) return 0; /* DharmaSambo(Parts): no receiveMsgEnemyAttack, no isMsgInvincibleAttack */
     if (e->kind == WALK_PETARI) { /* receiveMsgEnemyAttack: isMsgToEnemyAttackBlow while solid */
         if (!petari_solid(e)) return 0;
         petari_blow(e, from, PT_SPINOUT);
@@ -32048,23 +32059,32 @@ static void walker_explosion_r(V3 from, float rad);
 static void walker_explosion(V3 from) { walker_explosion_r(from, 250.0f); }
 static int explosion_breaks(V3 at, float rad); /* the KoopaStatues it reaches: 1 one broke */
 static int explosion_breaks_inst(int i); /* sendMsgEnemyAttackExplosionToBindedSensor: insts[i] a KoopaStatue / WoodBox: broken */
+static int walker_explode_one(Kuribo *e, V3 from), je_dying(const Kuribo *k);
 static void walker_explosion_r(V3 from, float rad) /* (rad: an explosion sensor's own, BombHei's) */
 {
     explosion_breaks(from, rad);
     orock_hit(from, rad, 2); /* OtaRock: receiveMsgEnemyAttack (any): Down */
     for (int i = 0; i < nkuribo; i++) {
         Kuribo *e = &kuribo[i];
-        if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_KCHIEF || vlen(vsub(e->pos, from)) > rad) continue; /* (KuriboChief: no isMsgExplosionAttack) */
-        if (e->kind == WALK_JELEC) { je_knock(e); continue; } /* isMsgExplosionAttack: knockOut */
-        if (e->kind == WALK_MKOOPA) { mkm_explosion(e); continue; } /* isMsgExplosionAttack: kill, a coin */
-        if (e->kind == WALK_MERAMERA) { mm_down_force(e, from); continue; } /* isMsgExplosionAttack: requestDownForce */
-        if (e->kind == WALK_KARON) { walker_inhale(e); kr_pieces(e); continue; } /* isMsgExplosionAttack: kill, three star pieces */
-        if (e->kind == WALK_BASABASA) continue; /* (no isMsgExplosionAttack) */
-        if (e->kind == WALK_GESSO) { ge_hitall(e, from); continue; } /* isMsgExplosionAttack: knockOut */
-        if (e->kind == WALK_BOMBHEI) { bh_chain(e); continue; } /* isMsgExplosionAttack: Explode */
-        if (e->kind == WALK_JELLYFISH) { jf_knock(e, from); continue; } /* isMsgExplosionAttack (not in Death): knockOut */
-        walker_blow_x(e, from);
+        if (e->state == KURIBO_DEAD || !row_shown(e->row) || vlen(vsub(e->pos, from)) > rad) continue;
+        walker_explode_one(e, from);
     }
+}
+/* one walker's isMsgExplosionAttack (walker_explosion, a drifting BombTeresa's sendMsgEnemyAttackExplosion): 1 taken */
+static int walker_explode_one(Kuribo *e, V3 from)
+{
+    if (e->kind == WALK_KCHIEF || e->kind == WALK_BASABASA) return 0; /* (KuriboChief, BasaBasa: no isMsgExplosionAttack) */
+    if (e->kind == WALK_JELEC) { if (je_dying(e)) return 0; je_knock(e); return 1; } /* isMsgExplosionAttack: knockOut (not in Death) */
+    if (e->kind == WALK_MKOOPA) { mkm_explosion(e); return 1; } /* isMsgExplosionAttack: kill, a coin */
+    if (e->kind == WALK_MERAMERA) return mm_down_force(e, from) > 0; /* isMsgExplosionAttack: requestDownForce */
+    if (e->kind == WALK_KARON) { walker_inhale(e); kr_pieces(e); return 1; } /* isMsgExplosionAttack: kill, three star pieces */
+    if (e->kind == WALK_GESSO) return ge_hitall(e, from) > 0; /* isMsgExplosionAttack: knockOut */
+    if (e->kind == WALK_BOMBHEI) { bh_chain(e); return 1; } /* isMsgExplosionAttack: Explode */
+    if (e->kind == WALK_JELLYFISH) return jf_knock(e, from); /* isMsgExplosionAttack (not in Death): knockOut */
+    if (e->kind == WALK_STRSPIDER) { if (ss_down(e)) return 0; ss_blow(e, from); return 1; } /* isMsgExplosionAttack: Blow */
+    if (e->kind == WALK_BOMBTERESA) return bt_enemy_explosion(e); /* BombTeresa: Explosion */
+    if (e->kind == WALK_NOKO) return noko_explosion(e, from); /* NokonokoLand: FlyAway */
+    return walker_blow_x(e, from) > 0; /* (walker_blow as isMsgExplosionAttack: the Begomans blown, not bounced) */
 }
 
 u32 kprof[KPROF_KINDS], kprof_n[KPROF_KINDS]; /* update_kuribo's cycles and walkers by kind (profiling) */
@@ -32992,7 +33012,11 @@ static void jelly_update(Kuribo *k)
         break;
     case JF_RAILGOAL:
         if (st == (r->arg[1] != -1 ? r->arg[1] : 60)) {
-            if (r->arg[2] == 1) { k->lva[1] = 0; k->dir = 1; } /* moveCoordAndTransToRailPoint(0) */
+            if (r->arg[2] == 1) { /* moveCoordAndTransToRailPoint(0), _98 the rail's direction there */
+                k->lva[1] = 0; k->dir = 1;
+                V3 p0 = rail_at(rail, rn, 0.0f), p1 = rail_at(rail, rn, 1.0f);
+                if (vlen(vsub(p1, p0)) > 1e-3f) k->front = vnorm(vsub(p1, p0));
+            }
             else k->dir = -k->dir; /* reverseRailDirection */
             w_nrv(k, JF_WAIT);
         }
@@ -33010,10 +33034,6 @@ static void jelly_update(Kuribo *k)
             if (k->nrv == JF_RAILGOAL || (k->dir > 0 ? k->lva[1] >= len : k->lva[1] <= 0)) {
                 if (k->nrv != JF_RAILGOAL) { k->pos = p; w_nrv(k, JF_RAILGOAL); }
             } else k->pos = p;
-            if (r->arg[2] == 1 && k->nrv != JF_RAILGOAL) { /* getRailDirection */
-                V3 ahead = rail_at(rail, rn, k->lva[1] + 1.0f);
-                if (vlen(vsub(ahead, p)) > 1e-3f && k->nrv == JF_WAIT) k->front = vnorm(vsub(ahead, p));
-            }
         }
         k->vel = vmul(k->grav, sinf((k->lva[0] + 45.0f) * 0.0174533f));
         k->lva[0] += 1.0f;
@@ -33037,10 +33057,11 @@ static void jelly_update(Kuribo *k)
         w_nrv(k, JF_DEATH);
         return;
     }
-    if (vlen(vsub(msens.c, body)) < 100.0f + HIT_BODY_R && !mario->hurt_timer) {
-        mario_attack(ATK_STRONG, body); /* sendMsgEnemyAttackStrong */
-        w_hit_mark(k, body, 100.0f);
-        w_nrv(k, JF_ATTACK);
+    if (vlen(vsub(msens.c, body)) < 100.0f + HIT_BODY_R) {
+        if (!mario->hurt_timer && mario_attack(ATK_STRONG, body)) { /* sendMsgEnemyAttackStrong */
+            w_hit_mark(k, body, 100.0f);
+            w_nrv(k, JF_ATTACK);
+        } else mario_push_out(body, 100.0f); /* else sendMsgPush */
     }
 }
 
@@ -33055,6 +33076,7 @@ static void jelly_update(Kuribo *k)
  * (WalkerStateBindStarPointer: the 2P pointer), no
  * BRK / BTK clips (Wait / Damage / DangerWait colours), no DangerBrk BAS, no changeShowModelFlagSyncNearClipping 700 */
 enum { JE_WAIT, JE_WAITR, JE_WAITL, JE_DAMAGE, JE_DEATH, JE_ATTACK, JE_RAILGOAL };
+static int je_dying(const Kuribo *k) { return k->nrv == JE_DEATH; }
 static void je_knock(Kuribo *k) /* knockOut */
 {
     if (k->nrv == JE_DEATH) return; /* (its sensors invalidated) */
@@ -33328,9 +33350,9 @@ static void kanina_update(Kuribo *k)
         if (st == 0) {
             k->vel = vadd(vmul(k->ttarget, 6.0f), vmul(k->qy, 20.0f)); /* sWallHitReboundAcc / AccY */
             V3 v = vtangent(k->ttarget, k->qy);
-            if (vlen(v) > 1e-6f) k->front = vnorm(vcross(vnorm(v), k->qy)); /* makeQuatSideUp(v, up) */
+            if (vlen(v) > 1e-6f) k->qz = vnorm(vcross(vnorm(v), k->qy)); /* makeQuatSideUp(&_A4, v, up): the pose, not _D0 */
         }
-        w_se_lv(k, SE_EM_LV_KANINA_AWAY);
+        if (!red) w_se_lv(k, SE_EM_LV_KANINA_AWAY); /* startRunAwayLevelSound: a red one only in RunAwayReboundDirection */
         if (st > 10 && k->on_ground) w_nrv(k, KA_RUNREB);
         break;
     case KA_REBOUNDEACH:
@@ -33398,7 +33420,8 @@ static void kanina_update(Kuribo *k)
     /* sensors at Body: body 100, attack 80 */
     V3 body = w_joint(k, walker_new_model(k->row), 2, v3(0, 0, 0));
     int msg = mario_offence(k, body, 100.0f, k->grav);
-    if (player_mode == PM_INVINCIBLE && (msg == MSG_TRAMPLE || mario_touch(body, 100.0f))) { m_invincible_hit(body); ka_item(k); ka_kill(k); return; } /* invincible */
+    if (player_mode == PM_INVINCIBLE && msg == MSG_TRAMPLE) { mario_trample(); ka_item(k); ka_kill(k); return; } /* isMsgPlayerTrample while invincible: appearItemPunch, kill */
+    if (player_mode == PM_INVINCIBLE && mario_touch(body, 100.0f)) { m_invincible_hit(body); ka_blow(k, mario->pos); return; } /* receiveInvincibleAttack: doDamageFireBall */
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) { /* receiveTrample / receiveHipDrop: it guards */
         if (k->nrv != KA_ATTACK) {
             w_nrv(k, KA_GUARD);
@@ -33850,7 +33873,9 @@ static void mogucchi_update(Kuribo *k)
             pop_coins(k->pos, vmul(k->grav, -1.0f), 1); w_se(k, SE_EM_EXPLODE_S);
             float m[16];
             basis_matrix(m, k->pos, vmul(k->grav, -1.0f), k->front, 0);
-            fx_named("Mogucchi", "Death", m, NULL, NULL);
+            fx_named("Mogucchi", "Death", m, NULL, NULL); /* (hideModel: it and its hole) */
+        }
+        if (st >= 60) { /* kill: onSwitchDead */
             if (r->sw[SW_DEAD] >= 0) sw_set((Row *)r, SW_DEAD, 1);
             k->state = KURIBO_DEAD;
         }
@@ -33875,9 +33900,10 @@ static void mogucchi_update(Kuribo *k)
         }
         if (down && !early) { m_punch(k, spin ? md0 : bm == MSG_HITALL ? body : head, 0); scene_stop = 8; k->ttarget = vsub(k->pos, mario->pos); w_nrv(k, MC_SCATTER); return; } /* calcScatterVec */
     }
-    if (bm == MSG_TRAMPLE || bm == MSG_HIPDROP || hm == MSG_TRAMPLE) {
-        if (down && !early) { w_act(k, "Bounce"); mario_trample(); return; }
-        if (k->nrv == MC_STROLL && (bm == MSG_TRAMPLE || hm == MSG_TRAMPLE)) w_se(k, SE_EM_MOGUCCHI_REFRECT);
+    if (bm == MSG_TRAMPLE || bm == MSG_HIPDROP || hm == MSG_TRAMPLE || hm == MSG_HIPDROP) {
+        int tr = bm == MSG_TRAMPLE || hm == MSG_TRAMPLE;
+        if (down && !early) { w_act(k, "Bounce"); if (tr) mario_trample(); return; } /* (taken: a trample bounces him) */
+        if (k->nrv == MC_STROLL && tr) { w_se(k, SE_EM_MOGUCCHI_REFRECT); mario_trample(); return; } /* not down: a trample taken (REFRECT) */
     }
     int touch = vlen(vsub(mc, body)) < 120.0f + HIT_BODY_R || vlen(vsub(mc, head)) < 83.0f + HIT_BODY_R;
     if (!touch) return;
@@ -33895,7 +33921,7 @@ static void draw_mogucchi_extras(void) /* its hole (MogucchiHole, its clip the m
         Kuribo *k = &kuribo[i];
         if (k->kind != WALK_MOGUCCHI || k->state == KURIBO_DEAD || !row_shown(k->row)) continue;
         float m[16];
-        if (m_mhole && m_mhole->skin && k->act[0]) {
+        if (m_mhole && m_mhole->skin && k->act[0] && k->nrv != MC_DIE) { /* (exeDie: hideModel(mHole)) */
             Anim *a = obj_anim(2 * (int)sc->nobjs + k->row, m_mhole, "MogucchiHole");
             if (a) {
                 char n[48];
@@ -34468,6 +34494,11 @@ int bt_star(Kuribo *k) /* receiveMsgPlayerAttack: isMsgStarPieceAttack */
     if (k->nrv == BT_READYRESTART || !bt_hit_ok(k)) return 0;
     w_nrv(k, BT_DISPERSE);
     return 1;
+}
+int bt_enemy_blow(Kuribo *k) /* receiveMsgEnemyAttack: isMsgToEnemyAttackBlow (isEnableHitExplosion): Disperse, false */
+{
+    if (k->nrv != BT_READYRESTART && bt_hit_ok(k)) { k->vel = v3(0, 0, 0); w_nrv(k, BT_DISPERSE); }
+    return 0;
 }
 int bt_enemy_explosion(Kuribo *k) /* receiveMsgEnemyAttack: isMsgExplosionAttack */
 {
@@ -36655,8 +36686,8 @@ static void tw_update(Kuribo *k)
     if (vlen(k->qz) < 1e-3f) k->qz = k->front;
     if (k->nrv == TW_HIT) return;
     if (mario_touch(k->pos, 60.0f)) { /* attackSensor */
-        if (!mario->hurt_timer) { mario_attack(ATK_STRONG, k->pos); w_nrv(k, TW_HIT); }
-        else { V3 d = vtangent(vsub(mario->pos, k->pos), mario->up); if (vlen(d) > 1e-3f) mario->pos = vadd(mario->pos, vmul(vnorm(d), 5.0f)); } /* sendMsgPush */
+        if (!mario->hurt_timer && mario_attack(ATK_STRONG, k->pos)) w_nrv(k, TW_HIT); /* sendMsgEnemyAttackStrong */
+        else mario_push_out(k->pos, 60.0f); /* else sendMsgPush */
     }
 }
 
@@ -36913,7 +36944,10 @@ static void kabo_update(Kuribo *k)
     }
     if (msg == MSG_TRAMPLE) { w_nrv(k, KB_TRAMPLED); mario_trample(); return; }
     if (teresa_touch(body, 100.0f * sy, 1) || teresa_touch(att, 70.0f * sy, 1)) return; /* as Teresa: its body, its attack */
-    if (enable_attack && !mario->hurt_timer && mario->hip != HIP_FALL && mario_touch(att, 70.0f * sy)) { hurt_mario(att, 15.0f); w_nrv(k, KB_ATTACKSUCCESS); } /* sendMsgEnemyAttack */
+    if (enable_attack && mario_touch(att, 70.0f * sy)) { /* its attack sensor */
+        if (!mario->hurt_timer && mario->hip != HIP_FALL) { hurt_mario(att, 15.0f); w_nrv(k, KB_ATTACKSUCCESS); } /* sendMsgEnemyAttack */
+        else mario_push_out(att, 70.0f * sy); /* else sendMsgPush */
+    } else if (!enable_attack && mario_touch(body, 100.0f * sy)) mario_push_out(body, 100.0f * sy); /* its body: sendMsgPush (isEnablePush) */
 }
 
 /* Pukupuku.cpp after Petari (walker kit): a fish on its rail (from the nearest place). In water it swims along it at
@@ -37062,6 +37096,7 @@ static void puku_update(Kuribo *k)
     case PK_BLOWN:
         if (st == 0) { w_act(k, "Rotate"); pk_fx(k, wet ? "SpinDamageWater" : "SpinDamage", k->pos, 1.0f); w_se(k, SE_PM_SPIN_HIT); } /* startBlowHitSound */
         else k->vel = vadd(k->vel, vmul(k->grav, wet ? 0.6f : 1.0f));
+        if (st == 2) scene_stop = 4; /* stopSceneAtStep(2, 4): whatever blew it off */
         k->pos = vadd(k->pos, k->vel);
         if (st == 15) { launch_pieces(k->pos, up, 3, 10.0f, 40.0f); w_se(k, wet ? SE_OJ_STAR_PIECE_BURST_W : SE_OJ_STAR_PIECE_BURST); goto dead; }
         break;
@@ -37075,10 +37110,13 @@ static void puku_update(Kuribo *k)
         if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) { if (msg == MSG_TRAMPLE) mario_trample(); w_nrv(k, PK_TRAMPLED); return; }
         if (msg == MSG_HITALL) { /* setVelocityBlowAttack 35 / 20 */
             m_punch(k, k->pos, 0);
-            pk_blow(k, mario->pos); scene_stop = 4;
+            pk_blow(k, mario->pos);
             return;
         }
-        if (!mario->hurt_timer && mario_touch(c, 60.0f)) { mario_attack(ATK_STRONG, c); if (k->nrv == PK_WATER) w_act(k, "BodyAttack"); }
+        if (mario_touch(c, 60.0f)) {
+            if (!mario->hurt_timer && mario_attack(ATK_STRONG, c)) { if (k->nrv == PK_WATER) w_act(k, "BodyAttack"); } /* sendMsgEnemyAttackStrong */
+            else mario_push_out(c, 60.0f); /* else sendMsgPush */
+        }
     }
     return;
 dead:
@@ -37910,8 +37948,11 @@ static void kotebug_update(Kuribo *k)
  * thrown shell on its shell: Dead (180 frames hidden); a thrown shell on its body: FlyAway (Rotate, 15 along / 35 up,
  * gravity 1.5, x 0.99, 33 frames), Dead. AppearReady waits for Mario 350 away: AppearStart at its first place
  * (Appear effect, REVIVE_EFFECT, shown at 60), Appear, Walk.
- * ponytail: no star pointer bind (WalkerStateBindStarPointer: no 2P pointer on the PS2), no explosion messages (no
- * explosion reaches the walkers here), sensors at the rest pose's Center / Turtle (w_joint) */
+ * An explosion (noko_explosion) blows its shell or its walking body away (FlyAway); Mario's spin within 600 of its
+ * body rattles a walking one (receiveStorm).
+ * ponytail: no star pointer bind (WalkerStateBindStarPointer: no 2P pointer on the PS2), its shell taken only by a
+ * spin on it (receiveStorm's 600 range on the shell left: JetTurtle::appearAndTryTaken's tryPlayerPullActor is not
+ * ported), sensors at the rest pose's Center / Turtle (w_joint) */
 enum { NK_APPEARREADY, NK_APPEARSTART, NK_APPEAR, NK_DEAD, NK_FLYAWAY, NK_WALK, NK_LOOKAROUND, NK_TURNSTART, NK_TURN, NK_TURNEND,
        NK_ATTACK, NK_ATTACKTURN, NK_RATTLE, NK_RATTLETURN, NK_SHELLSTART, NK_SHELLWAIT, NK_SHELLEND, NK_SHELLSTARTPUNCH, NK_BECOMEJET };
 static int nk_walk(const Kuribo *k) { return k->nrv == NK_WALK || k->nrv == NK_LOOKAROUND || k->nrv == NK_TURNSTART || k->nrv == NK_TURN || k->nrv == NK_TURNEND || k->nrv == NK_APPEAR; } /* isStateWalk */
@@ -37961,6 +38002,13 @@ static int noko_turtle(Kuribo *k, V3 p, V3 v)
     }
     if (nk_shell(k) && vlen(vsub(p, shell)) < 50.0f + 60.0f) { nk_set(k, NK_DEAD); return 1; }
     return 0;
+}
+int noko_explosion(Kuribo *k, V3 from) /* receiveMsgEnemyAttack: isMsgExplosionAttack: its shell or, walking, its body (receiveTurtleAttack): FlyAway */
+{
+    if (!nk_shell(k) && !nk_walk(k)) return 0;
+    k->vel = vsub(k->pos, from); /* (the sender's velocity: a still explosion's) */
+    nk_set(k, NK_FLYAWAY);
+    return 1;
 }
 static void noko_star(Kuribo *k) /* receiveStarPieceAttack: tryRattle */
 {
@@ -38116,13 +38164,21 @@ static void noko_update(Kuribo *k)
             return;
         }
         if (msg == MSG_HITALL && (nk_walk(k) || nk_rattle(k))) { w_hit_mark(k, body, 120.0f); m_punch(k, body, 0); nk_set(k, NK_SHELLSTARTPUNCH); return; } /* receivePunch: emitEffectHit */
-        int enable = nk_walk(k) || nk_rattle(k); /* isEnableAttack */
-        if (enable && !mario->hurt_timer && mario->hip != HIP_FALL && mario_touch(body, 60.0f)) { /* tryAttack */
-            hurt_mario(body, 15.0f);
-            nk_set(k, k->nrv == NK_TURN ? NK_ATTACKTURN : NK_ATTACK);
+        if (nk_walk(k) && player_mode != PM_BEE && mario->spin_timer > 0 && mario->spin_t < 15 && vlen(vsub(msens.c, body)) < 120.0f + 600.0f &&
+            mode_action("\xe3\x82\xb9\xe3\x83\x94\xe3\x83\xb3\xe3\x82\xa2\xe3\x82\xbf\xe3\x83\x83\xe3\x82\xaf") < 4) { /* receiveStorm (isMsgSpinStormRange on its body): tryRattle */
+            nk_set(k, k->nrv == NK_TURN ? NK_RATTLETURN : NK_RATTLE);
             return;
         }
-        if ((nk_rattle(k) || nk_carry()) && mario_touch(body, 120.0f)) mario_push_out(body, 120.0f); /* sendMsgPush */
+        int enable = nk_walk(k) || nk_rattle(k); /* isEnableAttack */
+        if (mario_touch(body, 60.0f)) { /* its attack sensor: tryAttack, else sendMsgPush */
+            if (enable && !mario->hurt_timer && mario->hip != HIP_FALL) {
+                hurt_mario(body, 15.0f);
+                nk_set(k, k->nrv == NK_TURN ? NK_ATTACKTURN : NK_ATTACK);
+                return;
+            }
+            mario_push_out(body, 60.0f);
+        }
+        if ((nk_rattle(k) || k->nrv == NK_ATTACK || k->nrv == NK_ATTACKTURN || nk_carry()) && mario_touch(body, 120.0f)) mario_push_out(body, 120.0f); /* its body: sendMsgPush (isStateRattle / isStateAttack / isPlayerCarryAny) */
     }
     if (nk_shell_on(k)) {
         int msg = mario_offence(k, shell, 50.0f, k->grav);
@@ -38511,7 +38567,7 @@ static void wp_attack(Kuribo *a, const WSen *sa, Kuribo *b, const WSen *rb) /* a
     case WALK_BOMBTERESA: /* isEnableHitExplosionToEnemy (Drift / DriftRelease): EnemyAttackExplosion, taken: Explosion;
                            * else sendMsgPush */
         if (rb->map) break;
-        if ((a->nrv == BT_DRIFT || a->nrv == BT_DRIFTRELEASE) && (b->kind == WALK_MERAMERA ? mm_down_force(b, sa->c) : b->kind == WALK_BASABASA ? 0 : walker_blow_x(b, sa->c)) > 0) {
+        if ((a->nrv == BT_DRIFT || a->nrv == BT_DRIFTRELEASE) && walker_explode_one(b, sa->c)) { /* sendMsgEnemyAttackExplosion: the receiver's isMsgExplosionAttack */
             pad_rumble(RUMBLE_MIDDLE); /* tryRumbleDefaultHit */
             printf("bomb teresa row %d: its explosion taken by kind %d row %d\n", a->row, b->kind, b->row);
             bt_explode(a);
@@ -38616,7 +38672,7 @@ static void update_kuribo(void)
 #endif
         Kuribo *k = &kuribo[i];
         if (k->state == KURIBO_DEAD || !row_shown(k->row)) continue;
-        if (k->clipped && k->kind != WALK_KARIKARI && !test_noclip && !(k->kind == WALK_BOMBTERESA && !k->lvt[1]) && !(k->kind == WALK_MERAKING && mk_noclip(k)) && !(k->kind == WALK_MERAMERA && k->lvt[2]) && !(k->kind == WALK_TERESA && k->lvt[1]) && !(k->kind == WALK_MKOOPA && k->lvt[2]) && !(k->kind == WALK_BOMBBIRD && bbd_noclip(k)) && !(k->kind == WALK_POIHANA && k->dir) && !(k->kind == WALK_GESSO && k->nrv == GE_WAIT && k->step >= 2) && !(k->kind == WALK_KARON && kr_pursuing(k)) && !(k->kind == WALK_BASABASA && k->nrv != BB_WAIT && k->nrv != BB_AIRWAIT)) { if (k->kind == WALK_MERAMERA) k->sstep = -1; continue; } /* (Karon's Pursue, BasaBasa out of Wait / AirWait: invalidateClipping) */ /* startClipped: no movement (Karikari may ride on Mario; a BombTeresa's invalidateClipping: lvt[1] 0) */
+        if (k->clipped && k->kind != WALK_KARIKARI && !test_noclip && !(k->kind == WALK_BOMBTERESA && !k->lvt[1]) && !(k->kind == WALK_MERAKING && mk_noclip(k)) && !(k->kind == WALK_MERAMERA && k->lvt[2]) && !(k->kind == WALK_TERESA && k->lvt[1]) && !(k->kind == WALK_MKOOPA && k->lvt[2]) && !(k->kind == WALK_BOMBBIRD && bbd_noclip(k)) && !(k->kind == WALK_POIHANA && k->dir) && !(k->kind == WALK_GESSO && k->nrv == GE_WAIT && k->step >= 2) && !(k->kind == WALK_KARON && kr_pursuing(k)) && !(k->kind == WALK_BASABASA && k->nrv != BB_WAIT && k->nrv != BB_AIRWAIT) && !w_noclip_b(k)) { if (k->kind == WALK_MERAMERA) k->sstep = -1; continue; } /* (Karon's Pursue, BasaBasa out of Wait / AirWait: invalidateClipping) */ /* startClipped: no movement (Karikari may ride on Mario; a BombTeresa's invalidateClipping: lvt[1] 0) */
         u32 c0 = cycles();
         update_kuribo_one(k);
         kprof[k->kind] += cycles() - c0; kprof_n[k->kind]++;
@@ -38695,6 +38751,16 @@ static int kr_fall_next(const Kuribo *k, int by_vel) /* isFallNextMove: isFallOr
 }
 static void kr_pieces(Kuribo *k) { drop_pieces(k->pos, vmul(k->grav, -1.0f), 3); w_se(k, SE_OJ_STAR_PIECE_BURST); } /* appearStarPiece 3, 10, 40 */
 static int kr_pursuing(const Kuribo *k) { return k->nrv == KR_PURSUE; } /* exePursue: invalidateClipping */
+static int w_noclip_b(const Kuribo *k) /* the walkers' invalidateClipping nerves (audit group B) */
+{
+    if (k->kind == WALK_KANINA) return k->nrv == KA_DAMAGEFB; /* exeDamageFireBall */
+    if (k->kind == WALK_STRSPIDER) return k->nrv != SR_WAIT; /* endWait: invalidateClipping (validated again in Wait) */
+    if (k->kind == WALK_JELLYFISH) return k->nrv == JF_DEATH; /* exeDeath */
+    if (k->kind == WALK_MOGUCCHI) return k->nrv == MC_SCATTER || k->nrv == MC_DIE; /* exeScatter: invalidateClipping */
+    if (k->kind == WALK_SAMBOHEAD) return k->nrv == SH_STAMPFALL || k->nrv == SH_STAMPDEATH || k->nrv == SH_HITBLOW; /* exeStampFall / exeStampDeath, SpinHitController::execute */
+    if (k->kind == WALK_DHARMA) return ds_killed(k);
+    return 0;
+}
 static int kr_jet(Kuribo *k) /* isMsgJetTurtleAttack: startBlowHitSound, Broken */
 {
     if (k->nrv == KR_BROKEN || k->nrv == KR_STEPBROKEN || k->nrv == KR_DEATH || k->nrv == KR_SINKDOWN) return 0;
@@ -39113,6 +39179,7 @@ static void update_invincible(void)
         if (e->kind == WALK_PUKUPUKU) { if (pk_blow(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll: BlownOff */
         if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING || e->kind == WALK_BEGOBABY) { if (bg_hitall(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll on its body: Blow */
         if (e->kind == WALK_SAMBOHEAD) continue; /* (its own update takes the rainbow touch: HitBlow) */
+        if (e->kind == WALK_KABOKURI) { if (kabo_break(e)) m_invincible_hit(es); continue; } /* a HitAll: requestHitAttacked */
         if (e->kind == WALK_MOGUCCHI) { if (mc_hitall(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll on its body while down: Scatter */
         if (e->kind == WALK_BOMBBIRD) { if (bbd_hitall(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll: Blow swooning, Damage in flight */
         if (e->kind == WALK_MOGU) { if (mg_hitall(e)) m_invincible_hit(es); continue; } /* isMsgInvincibleAttack: tryPunchHitted */
@@ -65634,6 +65701,7 @@ void game_draw(void)
         if (kuribo[i].kind == WALK_SNAKEHEAD && kuribo[i].phase) continue; /* Waylay: hideModel */
         if (kuribo[i].kind == WALK_KAMECK && kuribo[i].phase) continue; /* Kameck: hideModel(AndOnCalcAnim) */
         if (kuribo[i].kind == WALK_NOKO && kuribo[i].phase) continue; /* hideModel */
+        if (kuribo[i].kind == WALK_MOGUCCHI && kuribo[i].nrv == MC_DIE) continue; /* exeDie: hideModel */
         if (kuribo[i].kind == WALK_BOMBTERESA && kuribo[i].lvt[0]) continue; /* hideModel */
         if (kuribo[i].kind == WALK_BEGOLAUNCH && kuribo[i].phase) continue; /* hideModel */
         if (kuribo[i].kind == WALK_BOMBHEI && (kuribo[i].nrv == BH_GONE || kuribo[i].nrv == BH_EXPLODE)) continue; /* a launcher's bomb not out; exeExplode: hideModel */
