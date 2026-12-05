@@ -11273,10 +11273,12 @@ static void jet_place(Inst *in)
 }
 
 static int jet_gold(const Inst *in) { return !strcmp(sc->types + 32 * sc->objs[in->row].type, "GoldenTurtle"); }
+static struct { int row, t, d; } jpull = {.row = -1}; /* the shell Mario's spin pulls (_424): t its TakenReserve step, d TakenReserveD */
 static u32 jet_launch; /* its SE_OJ_TURTLE_JET_LAUNCH_W / L (reset: stopSound) */
 static void jet_reset(Inst *in, int reason) /* JetTurtle::reset */
 {
     if (jet_launch) { se_stop(jet_launch); jet_launch = 0; }
+    if (jpull.row == in->row) jpull.row = -1; /* (resetPosition: Mario's _424 lets go) */
     const Row *r = &sc->objs[in->row];
     V3 p = in->head;
     float dep;
@@ -16931,6 +16933,28 @@ static int jet_hit_walker(Kuribo *e, V3 p, const Inst *in)
     }
     return took;
 }
+static V3 jet_pull_trans(V3 p) /* MarioActor::tryPullTrans: the pulled sensor's velocity at p (not in a rush: no _934's 50) */
+{
+    /* ponytail: on land getGroundPos as his feet (the jump's _368 projection not kept) */
+    V3 cen = msens.c, gr = swimming ? vsub(cen, vmul(mario->up, 600.0f)) : mario->pos, ax = vsub(gr, cen);
+    float al = vlen(ax), proj = al > 1e-6f ? vdot(vsub(p, cen), ax) / (al * al) : 0.0f; /* getFootPoint */
+    V3 foot = vadd(cen, vmul(ax, proj)), in = vsub(foot, p);
+    float rad = vlen(in);
+    if (rad > 600.0f) rad = 600.0f;
+    float sy = 400000.0f / (10000.0f + rad * rad), h = fabsf(proj * al);
+    if (h < sy) sy = h;
+    if (proj < 0.0f) sy = -sy;
+    if (!swimming) sy *= 0.4f;
+    ax = al > 1e-6f ? vmul(ax, 1.0f / al) : ax;
+    in = vlen(in) > 1e-6f ? vnorm(in) : in;
+    V3 tn = vcross(ax, in);
+    float sz = (0.01f + 0.04f * (600.0f - rad) / 600.0f) * (2.0f * (3.14159265f * rad)) * MC.mCoinPullAngleSpeedRatio;
+    V3 pull = vsub(foot, vadd(p, vmul(tn, sz)));
+    float nr = vlen(pull), ps = rad / 25.0f * MC.mCoinPullDistSpeedRatio;
+    pull = nr > 1e-6f ? vmul(pull, 1.0f / nr) : pull;
+    if (rad < ps) ps = rad;
+    return vadd(vsub(vmul(pull, ps + (nr - rad)), vmul(ax, sy)), vmul(tn, sz));
+}
 static void update_jets(void)
 {
     V3 c = msens.c;
@@ -17129,6 +17153,46 @@ static void update_jets(void)
             jet_place(in);
             if (jet.oriented) for (int k = 0; k < 12; k++) if (k % 4 != 3) in->m[k] = jet.om[k]; /* (mRotation from its velocity) */
             jet.row = in->row; jet.head = in->head; jet.vel = in->hvel;
+            continue;
+        }
+        /* MarioActor::tryTornadoPull (ATYPE_JET_TURTLE / _SLOW, isActionOk カメ持ち: nothing carried): a spin's first 15
+         * frames (_3E5, _945 < 15) with the shell within mSensorRadiusSpinPull 450 asks IS_PULL_ENABLE (Wait); within
+         * 120 of him tryGetItem: TakenReserveD, else tryCoinPullOne: ITEM_PULL, YRotation, TakenReserve and _424 kept */
+        if (jet.inst < 0 && jpull.row < 0 && !mario->hurt_timer && mario->spin_timer > SPIN_TIME - 15 && vlen(vsub(in->head, c)) < 450.0f) {
+            jpull.row = in->row; jpull.t = 0; jpull.d = vlen(vsub(in->head, mario->pos)) < 120.0f;
+            if (!jpull.d) { in->hvel = jet_pull_trans(in->head); obj_play(in, "yrotation", 0, 0); }
+        }
+        if (jpull.row == in->row) {
+            int st = jpull.t++, take = 0;
+            V3 tp = vadd(vadd(mario->pos, vmul(mario->face, 70.0f)), vmul(mario->up, 60.0f)); /* getPlayerTakePos (as held) */
+            if (!jpull.d) { /* TakenReserve (exeWait): SpinBlur / SpinBlurRed / SpinBlurGold; from step 120 its velocity
+                             * turned to him by (step - 120) / 120; reset(0) at 300 */
+                static const char *const sb[3] = {"SpinBlur", "SpinBlurRed", "SpinBlurGold"};
+                int shell = jet_gold(in) ? 2 : in->jet == 1 ? (r->arg[0] >= 0 && r->arg[0] <= 2 ? r->arg[0] : 0) : in->jet == 2 && r->arg[0] == 1;
+                fx_named("JetTurtle", sb[shell], in->m, in->anim && in->anim->skin ? (const float (*)[16])in->anim->world : NULL, (const char *)in + 5);
+                if (st >= 120) {
+                    V3 to = vsub(c, in->head);
+                    float k = (st - 120) / 120.0f;
+                    if (vlen(to) > 1e-6f) blend_sphere(in->hvel, vmul(vnorm(to), vlen(in->hvel)), &in->hvel, k > 1.0f ? 1.0f : k);
+                }
+                if (st == 300) { jpull.row = -1; jet_reset(in, 0); continue; }
+                in->head = vadd(in->head, in->hvel);
+                if (!mario->hurt_timer && jet.inst < 0) { /* _424: tryTornadoPull each frame (isDamaging drops it) */
+                    if (vlen(vsub(in->head, mario->pos)) < 120.0f) { jpull.d = 1; jpull.t = 0; }
+                    else in->hvel = jet_pull_trans(in->head);
+                }
+            } else { /* TakenReserveD (exeTakenReserve): 0.5 of the way to his take place, TakenStart at step 2 */
+                in->hvel = v3(0, 0, 0);
+                in->head = vadd(vmul(in->head, 0.5f), vmul(tp, 0.5f));
+                take = st >= 2;
+            }
+            jet_place(in);
+            if (!take) continue;
+            jpull.row = -1;
+            int slow = in->jet == 1 ? !(r->arg[0] == 1 && !jet_gold(in)) : in->jet == 2 ? r->arg[0] != 1 : type == 1;
+            if (jet.inst >= 0 || (swimming && !sw_start_jet(mario, slow))) { jet_reset(in, 0); continue; } /* sendMsgTaken refused: reset(0) */
+            jet.inst = i; jet.phase = 1; jet.t = 0; jet.row = in->row; jet.head = in->head; jet.vel = v3(0, 0, 0); /* TakenStart */
+            printf("jet turtle row %d: pulled and taken" "\n", in->row);
             continue;
         }
         /* receiveMsgPlayerAttack: a trample plays SE_EM_TURTLE_SHELL_TRAMPLE and is taken: tryTrampleAttack's
@@ -40208,6 +40272,14 @@ static int explosion_breaks(V3 at, float rad)
 {
     st_sstep_blast(at, rad); /* SpaceShipStep: isMsgExplosionAttack (statics.inc) */
     st_ufo_blast(at, rad); /* UFOBreakable: isMsgExplosionAttack (statics.inc) */
+    FOR_KIND(i, jet) { /* JetTurtle::receiveMsgEnemyAttack (not in TakenReserve / D / TakenStart): JET_TURTLE_ATTACK back
+                        * from its eye, shakeCameraWeak, reset(0); its body 50 */
+        Inst *in = &insts[i];
+        if (in->jet != 1 || jet.inst == i || jpull.row == in->row || row_step[in->row] || row_dead[in->row] ||
+            vlen(vsub(at, in->head)) > rad + 50.0f) continue;
+        camera_shake(SHAKE_WEAK);
+        jet_reset(in, 0);
+    }
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (row_dead[in->row]) continue;
