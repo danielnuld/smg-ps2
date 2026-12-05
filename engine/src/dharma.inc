@@ -259,7 +259,7 @@ static void ds_update(Kuribo *k)
             if (!p->head) { se_start(SE_EM_DHARMASAMBO_TRAMPLE, &p->pos.x); return; }
             if (k->nrv == DH_WAITUNDER || k->nrv == DH_HIDEAPPEAR) { /* AppearImmediately, sendMsgAwayJump */
                 w_nrv(k, DH_APPEARIMM);
-                mario->vup = 30.0f; mario->grounded = 0;
+                mario_away_jump();
                 return;
             }
             if (k->nrv != DH_APPEAR && k->nrv != DH_APPEARIMM && k->nrv != DH_HIDE) {
@@ -313,6 +313,7 @@ static void ds_update(Kuribo *k)
 }
 /* DharmaSamboParts::receiveMsgPlayerAttack: a star piece (30) on a part's body (80 x scale at 80 x scale up it) is
  * reflected unless its host is Killed / TrampleDeath (isMsgStarPieceReflect): 1 reflected */
+static int ds_killed(const Kuribo *k) { return k->nrv == DH_KILLED; } /* exeKilled: invalidateClipping */
 static int ds_shot(Kuribo *k, V3 at)
 {
     int d = ds_of(k);

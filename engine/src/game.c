@@ -189,7 +189,7 @@ static int walker_new_kind(const char *cls)
 static const Model *walker_new_model(int row);
 static void mk_update(Kuribo *k), mk_demo_update(void), mk_draw(Kuribo *k, const Model *md, Anim *a), mk_draw_extras(void), mk_begin_demo(int row);
 static int mk_noclip(const Kuribo *k);
-static int w_noclip_b(const Kuribo *k);
+static int w_noclip_b(const Kuribo *k), ds_killed(const Kuribo *k);
 int mk_shot(V3 p); /* IceMerameraKing (ice_meraking.inc) */
 static void ds_update(Kuribo *k), ds_draw(Kuribo *k, const Model *md, Anim *a); /* DharmaSambo (dharma.inc) */
 static int ds_shot(Kuribo *k, V3 at);
@@ -31753,6 +31753,7 @@ static int walker_blow(Kuribo *e, V3 from)
     if (e->kind == WALK_KCHIEF) return kc_stagger(e, from); /* isMsgToEnemyAttackBlow / ShockWave: requestStagger */
     if (e->kind == WALK_BOMBTERESA) return bt_enemy_blow(e); /* isMsgToEnemyAttackBlow: Disperse (not taken: false); its explosion: walker_explode_one */
     if (e->kind == WALK_NOKO) return 0; /* NokonokoLand: only isMsgExplosionAttack (walker_explode_one) */
+    if (e->kind == WALK_DHARMA) return 0; /* DharmaSambo(Parts): no receiveMsgEnemyAttack, no isMsgInvincibleAttack */
     if (e->kind == WALK_PETARI) { /* receiveMsgEnemyAttack: isMsgToEnemyAttackBlow while solid */
         if (!petari_solid(e)) return 0;
         petari_blow(e, from, PT_SPINOUT);
@@ -38439,6 +38440,7 @@ static int w_noclip_b(const Kuribo *k) /* the walkers' invalidateClipping nerves
     if (k->kind == WALK_JELLYFISH) return k->nrv == JF_DEATH; /* exeDeath */
     if (k->kind == WALK_MOGUCCHI) return k->nrv == MC_SCATTER || k->nrv == MC_DIE; /* exeScatter: invalidateClipping */
     if (k->kind == WALK_SAMBOHEAD) return k->nrv == SH_STAMPFALL || k->nrv == SH_STAMPDEATH || k->nrv == SH_HITBLOW; /* exeStampFall / exeStampDeath, SpinHitController::execute */
+    if (k->kind == WALK_DHARMA) return ds_killed(k);
     return 0;
 }
 static int kr_jet(Kuribo *k) /* isMsgJetTurtleAttack: startBlowHitSound, Broken */
