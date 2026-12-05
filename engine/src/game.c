@@ -7086,7 +7086,7 @@ static void game_rebind_(void)
         }
         if (in->seesaw == 2 && r->arg[6] != 0) in->seesaw = 3; /* setupInitInfoSeesaw: RotateAxis 0 the one axis rotator, else the two axis one */
         if (in->seesaw) { in->rotor = 0; seesaw_matrix(in); }
-        in->railer = scene_blob_g && ((r->arg[7] > 0 && (r->arg[7] >> 30 & 1)) || in->eyebeamer || in->beeflower || st_rail_obj(name) || !strcmp(name, "OceanSmallTurtle") || in->hazard == 1) && r->path >= 0 ? /* (st_rail_obj: an objinfo RailMoveObj; OceanSmallTurtle's createMapPartsRailMoverForMercator; SpaceMine: setupRailMover) */
+        in->railer = scene_blob_g && ((r->arg[7] > 0 && (r->arg[7] >> 30 & 1)) || in->eyebeamer || in->beeflower || in->item == ITEM_CHIP || st_rail_obj(name) || !strcmp(name, "OceanSmallTurtle") || in->hazard == 1) && r->path >= 0 ? /* (ChipBase::initJMapParam: a MapPartsRailMover on its rail; st_rail_obj: an objinfo RailMoveObj; OceanSmallTurtle's createMapPartsRailMoverForMercator; SpaceMine: setupRailMover) */
                      find_path(scene_blob_g, r->zone, r->path) : NULL;
         in->kcl = scene_kcl(s, name);
         in->kmove = -1; in->kparent = -1; in->movelimit = 0;
