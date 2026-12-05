@@ -410,13 +410,16 @@ static float rl_nearest(const float *r, int n, int cl, V3 q) /* calcNearestPos *
 }
 static float rf_coord, rf_speed; /* CameraRailFollow::mRailCoord, mRailSpeed */
 static V3 is_pos, is_vel;        /* CameraInwardSphere::mPos, mVelocity (world) */
+static V3 it_pos;                /* CameraInwardTower::mPos (the last watch point; the eye at a reset) */
+static float it_angle_y;         /* CameraInwardTower::mAngleY */
+static int it_resetting;         /* CameraInwardTower::mIsResetting */
 
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
     V3 Y = v3(0, 1, 0);
     V3 w = watch_point(p, t, move);
     int type = p->type == 255 ? CAM_XZ_PARA : p->type;
-    int vpan = type == CAM_XZ_PARA || type == CAM_TOWER || type == CAM_FOLLOW; /* the types with createVPanObj */
+    int vpan = type == CAM_XZ_PARA || type == CAM_TOWER || type == CAM_FOLLOW || type == CAM_INWARD_TOWER; /* the types with createVPanObj */
     if (fresh) { fl_rounding = fl_valid_l = fl_valid_r = 0; tw_n = tw_rounding = 0; pa_rounding = 0; pa_angle = pa_target = 0.0f; }
     if (vpan && fresh) { /* reset (CameraParallel / CameraTower: resetJump, calcWatchPos; CameraFollow.cpp:45-64) */
         vp_reset_jump();
@@ -425,6 +428,11 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
             fl_pos = type_eye;
             fl_watch = type_watch;
             vp_reset(p, t, move, type_eye, type_watch);
+        } else if (type == CAM_INWARD_TOWER) { /* CameraInwardTower::reset: calcWatchPos, the camera man's eye */
+            vp_reset(p, t, move, type_eye, vp_watch_pos(p, w));
+            it_pos = type_eye;
+            it_resetting = 0;
+            it_angle_y = 0.0f;
         } else {
             vp_watch_pos(p, w);
         }
@@ -706,6 +714,54 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = u;
         break;
     }
+    case CAM_INWARD_TOWER: { /* CameraInwardTower.cpp calcIdealPose (CamTranslatorInwardTower: axis normalized, (0, 1, 0)
+                              * when zero; angleB the pitch mAngleX, angleA the most yaw mAngleMax, dist): the eye
+                              * dist inside the watch point on the line out from the axis, that line yawed about the
+                              * up by mAngleY (eased up to angleA while the watch point moves round the axis: the
+                              * cross of its out line and its move, over sRoundThreshold 0.3, at angleA |rate| /
+                              * sAttenuation 20; the pad's reset back to 0 at sResetRotSpeed 0.2) and pitched by
+                              * angleB about its side. Its early returns keep the eye and up */
+        V3 axis = vec(p->axis);
+        axis = near_zero(axis) ? Y : vnorm(axis);
+        V3 out = vtangent(vsub(w, vec(p->wpoint)), axis);
+        *eye = type_eye;
+        *up = type_up;
+        if (!near_zero(out)) {
+            out = vnorm(out);
+            V3 u = t->up, cf = vsub(w, it_pos);
+            if (vlen(cf) > 0.0f) cf = vnorm(cf); /* normalizeOrZero */
+            V3 cu = vcross(out, cf);
+            float rate = vlen(cu);
+            if (vdot(cu, u) < 0.0f) rate = -rate;
+            float ang = it_angle_y, speed = p->angle_a * fabsf(rate) / 20.0f;
+            if (in_reset) it_resetting = 1; /* tryCameraResetTrigger */
+            if (it_resetting) {
+                if (it_angle_y >= 0.0f) {
+                    it_angle_y -= 0.2f;
+                    if (it_angle_y < 0.0f) { it_angle_y = 0.0f; it_resetting = 0; }
+                } else {
+                    it_angle_y += 0.2f;
+                    if (it_angle_y > 0.0f) { it_angle_y = 0.0f; it_resetting = 0; }
+                }
+            } else if (rate > 0.3f) {
+                ang += speed;
+                if (ang > p->angle_a) ang = p->angle_a;
+                it_angle_y = it_angle_y * 0.9f + ang * 0.1f;
+            } else if (rate < -0.3f) {
+                ang -= speed;
+                if (ang < -p->angle_a) ang = -p->angle_a;
+                it_angle_y = it_angle_y * 0.9f + ang * 0.1f;
+            }
+            V3 f = rot_axis(out, u, it_angle_y), side = vcross(u, f);
+            if (!near_zero(side)) {
+                f = rot_axis(f, vnorm(side), p->angle_b);
+                *eye = vsub(w, vmul(f, p->dist));
+                *up = u;
+            }
+        }
+        it_pos = w; /* calc: mPos = the watch point, before the arrange */
+        break;
+    }
     case CAM_INWARD_SPHERE: { /* CameraInwardSphere.cpp (CamTranslatorInwardSphere: angleA the least distance, dist
                                * the most, angleB the base distance off the map); it reads no zone matrix: in the world */
         if (!camera_gravity || !camera_map_poly || !camera_map_ball) { *eye = type_eye; break; } /* no map given */
@@ -778,7 +834,7 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         break;
     }
     if (vpan) { /* mVPan->arrange (CameraParallel / CameraTower reset it from their first pose) */
-        if (fresh && type != CAM_FOLLOW) vp_reset(p, t, move, *eye, *watch);
+        if (fresh && type != CAM_FOLLOW && type != CAM_INWARD_TOWER) vp_reset(p, t, move, *eye, *watch);
         vp_arrange(p, t, move, eye, watch);
     }
     if (vlen(vsub(*eye, *watch)) < 300.0f) /* OnlyCamera.cpp:80-95: keep the watch point 300 away */
@@ -1172,6 +1228,7 @@ int camera_input(int left, int right, int reset)
     if (type == CAM_FOLLOW) { el = fl_valid_l; er = fl_valid_r; ereset = 1; }
     else if (type == CAM_TOWER) { el = tw_n > -tw_max; er = tw_n < tw_max; ereset = 1; }
     else if (type == CAM_XZ_PARA) el = er = ereset = p->num1 == 1;
+    else if (type == CAM_INWARD_TOWER) ereset = 1; /* CameraInwardTower::isEnableToReset */
     int se = 0;
     if (left) { se |= el ? CAMIN_MOVE : CAMIN_NG; in_left = el; }
     if (right) { se |= er ? CAMIN_MOVE : CAMIN_NG; in_right = er; }

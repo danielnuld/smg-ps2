@@ -110,6 +110,36 @@ int main(void)
         }
         camera_gravity = NULL; camera_map_poly = NULL; camera_map_ball = NULL;
     }
+    { /* CAM_INWARD_TOWER (AstroGalaxy's c:000a: dist 1310, angleA 0.672, angleB 0.254, axis Y): Mario walks round the
+       * inside of a tower of radius 3000; the eye stays inside him (nearer the axis), its yaw off his out line within
+       * angleA; the pad's reset brings it back to 0 */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_INWARD_TOWER; c.dist = 1310; c.angle_a = 0.672f; c.angle_b = 0.254f; c.axis[1] = 1; c.camint = 0;
+        c.fovy = 45; c.vpanuse = 1; c.vpanaxis[1] = 1; c.uplay = 300; c.lplay = 800; c.upper = 0.3f; c.lower = 0.1f;
+        CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+        CamTarget t = {v3(3000, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        camera_init(&c, 1, &all, 1, NULL, &t);
+        for (int f = 0; f < 400; f++) {
+            float a = (f < 290 ? f : 290) * 0.004f; /* he stops at 290: no move, no yaw change */
+            t.pos = v3(3000 * cosf(a), 0, 3000 * sinf(a));
+            t.front = v3(-sinf(a), 0, cosf(a));
+            if (f == 300) camera_input(0, 0, 1);
+            camera_update(&t);
+            V3 e, w, u;
+            float fov;
+            camera_pose(&e, &w, &u, &fov);
+            float re = sqrtf(e.x * e.x + e.z * e.z);
+            V3 out = vmul(t.pos, 1.0f / 3000), toe = vnorm(vtangent(vsub(t.pos, e), v3(0, 1, 0)));
+            float off = acosf(fminf(1.0f, vdot(out, toe)));
+            if (f > 60 && !(re < 3000 - 600 && off < 0.672f + 0.05f && fabsf(vlen(u) - 1) < 0.01f)) {
+                printf("inward tower frame %d: eye %g %g %g (r %g) off %g\n", f, e.x, e.y, e.z, re, off);
+                return 1;
+            }
+            if (f == 250 && off < 0.2f) { printf("inward tower: no yaw while walking round (%g)\n", off); return 1; }
+            if (f == 399 && off > 0.2f) { printf("inward tower: reset left yaw %g\n", off); return 1; }
+        }
+    }
     printf("test_camera ok\n");
     return 0;
 }
