@@ -13166,7 +13166,7 @@ static void update_orocks(void)
             if (vlen(fr) > 0.5f) o->f = fr;
             basis_matrix(in->m, o->pos, o->up, o->f, 0);
             for (int j = 0; j < 12; j++) if (j % 4 != 3) in->m[j] *= r->scale[0];
-            if (vlen(vsub(c, body)) < 300.0f + 100.0f && !mario_attack(ATK_STRONG, body)) mario_push_out(body, 300.0f); /* attackSensor: sendMsgEnemyAttackStrong, else sendMsgPush */
+            if (vlen(vsub(c, body)) < 300.0f + HIT_BODY_R && !mario_attack(ATK_STRONG, body)) mario_push_out(body, 300.0f); /* attackSensor: sendMsgEnemyAttackStrong, else sendMsgPush (its 300 on Mario's body sensor) */
         }
         switch (o->nrv) {
         case OR_WAIT:
@@ -31895,6 +31895,8 @@ static int kc_stagger(Kuribo *k, V3 from);
 static int bb_enemy_hit(Kuribo *k, V3 from, float r);
 static int poihana_shock(Kuribo *k);
 static int bg_shaking(const Kuribo *k);
+static int bg_enemy_hit(Kuribo *e, V3 from, float sr), bg_explosion(Kuribo *e, V3 from);
+static int walker_blow_expl; /* the message walker_blow stands for is isMsgExplosionAttack (walker_explosion, BombTeresa) */
 static int walker_blow(Kuribo *e, V3 from)
 {
     if (e->kind == WALK_JELEC || e->kind == WALK_BEGOLAUNCH || e->kind == WALK_MKOOPA || e->kind == WALK_MERAMERA || e->kind == WALK_KARON) return 0; /* (JellyfishElectric / MechanicKoopaMini / Meramera / Karon: only isMsgExplosionAttack, walker_explosion; BegomanLauncher: none) */
@@ -31905,8 +31907,9 @@ static int walker_blow(Kuribo *e, V3 from)
     if (e->kind == WALK_UNIZO) { if (unizo_breaking(e)) return 0; unizo_break(e); return 1; } /* receiveMsgEnemyAttack, not from a Unizo: doBreak */
     if (e->kind == WALK_BBEGO) return bb_enemy_hit(e, from, 60.0f); /* receiveMsgEnemyAttack: an enemy's sensor rebounds it */
     if (e->kind == WALK_STRSPIDER) { if (ss_down(e)) return 0; ss_blow(e, from); return 1; } /* isMsgExplosionAttack: Blow */
-    if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOBABY) { if (bg_blown(e)) return 0; e->item = 1; bg_blow(e, from, 35.0f, 15.0f); return 1; } /* isMsgExplosionAttack: calcBlowReaction */
-    if (e->kind == WALK_BEGOSPRING) { if (bg_blown(e) || bg_shaking(e)) return 0; bg_blow(e, from, 35.0f, 15.0f); return 1; } /* BegomanSpring::receiveMsgEnemyAttack */
+    if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOBABY || e->kind == WALK_BEGOSPRING) { /* receiveMsgEnemyAttack (its body valid) */
+        return walker_blow_expl ? bg_explosion(e, from) : bg_enemy_hit(e, from, 0.0f); /* else an enemy sensor's (CocoNut, Rock, PunchingKinoko, ...) */
+    }
     if (e->kind == WALK_KCHIEF) return kc_stagger(e, from); /* isMsgToEnemyAttackBlow / ShockWave: requestStagger */
     if (e->kind == WALK_BOMBTERESA) return bt_enemy_explosion(e); /* isMsgExplosionAttack: Explosion */
     if (e->kind == WALK_PETARI) { /* receiveMsgEnemyAttack: isMsgToEnemyAttackBlow while solid */
@@ -31944,16 +31947,19 @@ static int walker_blow(Kuribo *e, V3 from)
     return 1;
 }
 
+static int walker_blow_x(Kuribo *e, V3 from) { walker_blow_expl = 1; int r = walker_blow(e, from); walker_blow_expl = 0; return r; } /* walker_blow as isMsgExplosionAttack */
 /* sendMsgExplosionToNearActor (cExplosionDistance 250): each walker's isMsgExplosionAttack */
+static void walker_explosion_r(V3 from, float rad);
+static void walker_explosion(V3 from) { walker_explosion_r(from, 250.0f); }
 static int explosion_breaks(V3 at, float rad); /* the KoopaStatues it reaches: 1 one broke */
 static int explosion_breaks_inst(int i); /* sendMsgEnemyAttackExplosionToBindedSensor: insts[i] a KoopaStatue / WoodBox: broken */
-static void walker_explosion(V3 from)
+static void walker_explosion_r(V3 from, float rad) /* (rad: an explosion sensor's own, BombHei's) */
 {
-    explosion_breaks(from, 250.0f);
-    orock_hit(from, 250.0f, 2); /* OtaRock: receiveMsgEnemyAttack (any): Down */
+    explosion_breaks(from, rad);
+    orock_hit(from, rad, 2); /* OtaRock: receiveMsgEnemyAttack (any): Down */
     for (int i = 0; i < nkuribo; i++) {
         Kuribo *e = &kuribo[i];
-        if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_KCHIEF || vlen(vsub(e->pos, from)) > 250.0f) continue; /* (KuriboChief: no isMsgExplosionAttack) */
+        if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_KCHIEF || vlen(vsub(e->pos, from)) > rad) continue; /* (KuriboChief: no isMsgExplosionAttack) */
         if (e->kind == WALK_JELEC) { je_knock(e); continue; } /* isMsgExplosionAttack: knockOut */
         if (e->kind == WALK_MKOOPA) { mkm_explosion(e); continue; } /* isMsgExplosionAttack: kill, a coin */
         if (e->kind == WALK_MERAMERA) { mm_down_force(e, from); continue; } /* isMsgExplosionAttack: requestDownForce */
@@ -31962,7 +31968,7 @@ static void walker_explosion(V3 from)
         if (e->kind == WALK_GESSO) { ge_hitall(e, from); continue; } /* isMsgExplosionAttack: knockOut */
         if (e->kind == WALK_BOMBHEI) { bh_chain(e); continue; } /* isMsgExplosionAttack: Explode */
         if (e->kind == WALK_JELLYFISH) { jf_knock(e, from); continue; } /* isMsgExplosionAttack (not in Death): knockOut */
-        walker_blow(e, from);
+        walker_blow_x(e, from);
     }
 }
 
@@ -35301,6 +35307,7 @@ static int bg_touch_electric(Kuribo *k, V3 at, V3 dir) /* BegomanSpike::onTouchE
         if (k->nrv == BG_STEPBACK) { if (!k->on_ground) return 0; baby_kill(k); return 1; }
     }
     if (k->nrv == BG_ELECTRICDEATH || k->nrv == BG_INWATER || k->nrv == BG_BROKENPIECE) return 0;
+    if (k->kind == WALK_BEGOSPRING && (k->nrv == BG_HIDE || k->nrv == BG_HOP)) return 0; /* BegomanSpring::onTouchElectric */
     if (k->nrv == BG_BLOW || (k->nrv == BG_TURN && k->bshow)) { w_nrv(k, BG_ELECTRICDEATH); return 0; }
     if (k->nrv == BG_STEPBACK && !k->on_ground) return 0;
     k->lvt[2] = 1; /* BegomanBase::onTouchElectric */
@@ -35338,6 +35345,7 @@ static void bg_kill(Kuribo *k)
     row_kill(k->row);
     printf("begoman spike row %d dead\n", k->row);
 }
+static void bg_dead(Kuribo *k) { k->state = KURIBO_DEAD; if (!k->host) row_dead[k->row] = 1; } /* BegomanSpring::makeActorDead: no dead switch */
 static void baby_kill(Kuribo *k) /* BegomanBaby::kill: Death, EXPLODE_S */
 {
     printf("begoman baby row %d killed in nerve %d\n", k->row, k->nrv);
@@ -35376,6 +35384,51 @@ static void bg_head_end(Kuribo *k)
     if (k->kind != WALK_BEGOSPRING || k->jc != 1) return;
     k->jc = 2; w_se(k, SE_EM_BEGOMAN_CLOSE_SPRING);
 }
+static void w_add_vel_limit(Kuribo *k, V3 v);
+/* receiveMsgEnemyAttack's isSensorEnemy branch (a ToEnemyAttackBlow or a Baby's plain attack from an enemy sensor at
+ * `from`, radius sr; 0: taken as the body's own): away from it (reboundPlaneWithEffect Spark), addVelocityLimit
+ * sReboundEnemyAddVel 8 (Baby 4, then its Brake at a drop) x sr / its radius, COLLI_BEGOMAN, Turn unless Provoke /
+ * TrampleReaction (Trample) / Blow (Spring: Shake too, where it takes no enemy attack; Baby: on the ground) */
+static int bg_enemy_hit(Kuribo *e, V3 from, float sr)
+{
+    int baby = e->kind == WALK_BEGOBABY, spring = e->kind == WALK_BEGOSPRING;
+    if (e->nrv == BG_ELECTRICDEATH || e->nrv == BG_BROKENPIECE || e->nrv == BG_LAUNCH) return 0; /* (its body invalid) */
+    if ((baby && e->nrv == BG_AFTERLAUNCH) || (spring && e->nrv == BG_SHAKE)) return 0;
+    float er = bg_r(e) * w_scale(e);
+    V3 eb = bg_body(e), d = vsub(eb, from);
+    if (vlen(d) < 1e-6f) return 0;
+    d = vnorm(d);
+    int refl = bg_reflect(&e->vel, d, 0.0f, 0.0f);
+    if (refl) bg_fx(e, "Spark", vsub(eb, vmul(d, er)));
+    if (baby && bg_fall_next(e)) { w_nrv(e, BG_BRAKE); return 1; }
+    w_add_vel_limit(e, vmul(d, (baby ? 4.0f : 8.0f) * (sr > 0 ? sr : er) / er));
+    if (refl) w_se(e, baby ? SE_EM_BABYBEGO_COLLI_BEGOMAN : SE_EM_BEGOMAN_COLLI_BEGOMAN);
+    if (e->nrv != BG_TRAMPLEREACTION && e->nrv != BG_PROVOKE && e->nrv != BG_BLOW && e->nrv != BG_TRAMPLE && (!baby || e->on_ground)) { w_act(e, "Turn"); w_nrv(e, BG_TURN); }
+    return 1;
+}
+static int bg_explosion(Kuribo *e, V3 from) /* receiveMsgEnemyAttack's isMsgExplosionAttack: calcBlowReaction 35 / 15, Blow (Baby: one star piece) */
+{
+    if (bg_blown(e) || bg_shaking(e) || e->nrv == BG_ELECTRICDEATH || e->nrv == BG_BROKENPIECE || e->nrv == BG_LAUNCH) return 0; /* (Spring: none in Shake; its body invalid) */
+    e->item = 1; bg_blow(e, from, 35.0f, 15.0f);
+    return 1;
+}
+/* attackSensor's enemies: its body on the walkers it touches (Spike / Spring sendMsgToEnemyAttackBlow; Baby, on the
+ * ground only, sendMsgEnemyAttack); a Begoman takes it as an enemy sensor's (bg_enemy_hit) */
+static void bg_send_enemies(Kuribo *k, V3 body, float r)
+{
+    if (k->kind == WALK_BEGOBABY && !k->on_ground) return;
+    for (int i = 0; i < nkuribo; i++) {
+        Kuribo *e = &kuribo[i];
+        if (e == k || e->state == KURIBO_DEAD || !row_shown(e->row)) continue;
+        if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING || e->kind == WALK_BEGOBABY) {
+            float er = bg_r(e) * w_scale(e);
+            if (vlen(vsub(bg_body(e), body)) < r + er) bg_enemy_hit(e, body, r);
+            continue;
+        }
+        if (vlen(vsub(vadd(e->pos, vmul(e->up, 50.0f)), body)) > r + 60.0f) continue;
+        if (walker_blow(e, body) < 0) { e->state = KURIBO_DEAD; row_kill(e->row); pop_coins(e->pos, e->up, 1); }
+    }
+}
 static void begospike_update(Kuribo *k)
 {
     const Row *r = &sc->objs[k->row];
@@ -35392,8 +35445,7 @@ static void begospike_update(Kuribo *k)
         kuribo_init(k);
         k->tcenter = k->pos; k->phase = r->arg[0] != -1; k->to = 0; k->from = 0; k->bvel = k->grav; k->bshow = 0;
         k->jc = 0; /* its head: Wait (forceWaitImmediately) */
-        w_nrv(k, BG_WAIT);
-        if (!baby) w_se(k, SE_EM_BEGOMAN_APPEAR);
+        w_nrv(k, BG_WAIT); /* (init: makeActorAppeared; appear()'s Death / APPEAR are a launch's) */
         if (spring && !strcmp(sc->types + 32 * r->type, "BegomanSpringHide")) { k->item = 1; w_nrv(k, BG_HIDE); } /* mType 1: Hide */
     }
     if (!baby && !k->host && k->nrv != BG_BROKENPIECE && r->sw[SW_B] >= 0 && sw_on(r, SW_B)) { /* onSwitchB (Spike's); Spring: kill */
@@ -35404,6 +35456,10 @@ static void begospike_update(Kuribo *k)
     float s = w_scale(k), near = vlen(vsub(mario->pos, k->pos)), br = bg_r(k);
     V3 body = bg_body(k), mc = msens.c;
     /* the sensors: Mario's attacks on its body, then its attackSensor */
+    if (bg_down(k) && k->nrv != BG_ELECTRICDEATH && k->nrv != BG_BROKENPIECE && k->nrv != BG_LAUNCH) { /* Blow / InWater: its body still valid */
+        if (mario_offence(k, body, br * s, k->grav) == MSG_HIPDROP) m_force_jump_delay(vmul(k->grav, -1.0f)); /* isMsgPlayerHipDrop before the nerve tests */
+        bg_send_enemies(k, body, br * s); /* attackSensor: the enemies still (Mario not in Blow) */
+    }
     if (!bg_down(k) && k->nrv != BG_HIDE) {
         int msg = mario_offence(k, body, br * s, k->grav);
         if (msg == MSG_TRAMPLE && spring) { /* receiveMsgPlayerTrample: its body (ATYPE_BEGOMAN) Shakes it; shaking, the spring
@@ -35444,28 +35500,12 @@ static void begospike_update(Kuribo *k)
             V3 d = vsub(body, mc);
             if (vlen(d) > 1e-6f) {
                 d = vnorm(d);
-                if (bg_reflect(&k->vel, d, 0.0f, 0.0f)) w_se(k, SE_EM_BEGOMAN_COLLI);
+                if (bg_reflect(&k->vel, d, 0.0f, 0.0f)) { bg_fx(k, "Spark", vsub(body, vmul(d, br * s))); w_se(k, SE_EM_BEGOMAN_COLLI); } /* reboundPlaneWithEffect */
                 k->vel = vadd(k->vel, vmul(d, 2.0f)); /* sReboundPlayerAddVel */
             }
             w_nrv(k, BG_HITREACTION);
         }
-        for (int i = 0; i < nkuribo; i++) { /* sendMsgToEnemyAttackBlow: the walkers its body touches */
-            Kuribo *e = &kuribo[i];
-            if (baby && !k->on_ground) break; /* (Baby: only on the ground) */
-            if (e == k || e->state == KURIBO_DEAD || !row_shown(e->row) || vlen(vsub(vadd(e->pos, vmul(e->up, 50.0f)), body)) > br * s + 60.0f) continue;
-            if (baby && e->kind == WALK_BEGOBABY) { /* sendMsgEnemyAttack to a Baby: its receiveMsgEnemyAttack (an enemy sensor) */
-                if (e->nrv == BG_BLOW || e->nrv == BG_INWATER) continue;
-                V3 d = vsub(bg_body(e), body);
-                if (vlen(d) < 1e-6f) continue;
-                d = vnorm(d);
-                if (bg_reflect(&e->vel, d, 0.0f, 0.0f)) { bg_fx(e, "Spark", vsub(bg_body(e), vmul(d, bg_r(e) * w_scale(e)))); w_se(e, SE_EM_BABYBEGO_COLLI_BEGOMAN); }
-                if (bg_fall_next(e)) { w_nrv(e, BG_BRAKE); continue; }
-                e->vel = vadd(e->vel, vmul(d, 4.0f * (br * s) / (bg_r(e) * w_scale(e)))); /* addVelocityLimit (ponytail: no limit) */
-                if (e->nrv != BG_TRAMPLEREACTION && e->nrv != BG_PROVOKE && e->on_ground) { w_act(e, "Turn"); w_nrv(e, BG_TURN); }
-                continue;
-            }
-            if (walker_blow(e, body) < 0) { e->state = KURIBO_DEAD; row_kill(e->row); pop_coins(e->pos, e->up, 1); }
-        }
+        bg_send_enemies(k, body, br * s);
     }
     int st = ++k->step;
     V3 tgt = k->ttarget;
@@ -35510,7 +35550,7 @@ static void begospike_update(Kuribo *k)
             fx_named(cls, "AttackBlur", fm, NULL, &k->lvt[0]);
         }
         if (st == 10) w_act(k, "Attack"); /* hPursueAnimFrame */
-        if (st >= 10) k->lv2[0] = se_level(baby ? SE_EM_LV_BABYBEGO_DASH : SE_EM_LV_BEGOMAN_DASH, &k->pos.x, k->lv2[0]); /* getSoundBaby / Normal */
+        if (st >= 10) k->lv2[0] = se_level(SE_EM_LV_BEGOMAN_DASH, &k->pos.x, k->lv2[0]); /* *getSoundNormal() (BegomanBaby::exePursue's too) */
         if (st == 18) k->vel = vmul(k->front, 15.0f); /* hPursueDashFrame, hPursueDashVelocity */
         if (bg_fall_next(k)) { w_nrv(k, BG_BRAKE); break; }
         bg_move(k, tgt, 0.4f, 3.0f, 0.97f, 3.0f); bg_rebound(k, st <= 18); /* hPursueParam */
@@ -35540,7 +35580,7 @@ static void begospike_update(Kuribo *k)
     case BG_BRAKE:
         bg_rotate(k, 0.2f, 0.5f);
         w_se_lv(k, SE_EM_LV_BEGOMAN_SPARK);
-        if (baby) k->lv2[0] = se_level(SE_EM_LV_BABYBEGO_ROT_MIDDLE, &k->pos.x, k->lv2[0]);
+        k->lv2[0] = se_level(baby ? SE_EM_LV_BABYBEGO_ROT_MIDDLE : SE_EM_LV_BEGOMAN_ROT_MIDDLE, &k->pos.x, k->lv2[0]);
         if (st == 0) { w_act(k, "Brake"); k->vel = vsub(k->vel, vmul(k->front, vdot(k->vel, k->front))); }
         if (k->on_ground) bg_move(k, tgt, 0.0f, 1.0f, 0.7f, 3.0f); else bg_move(k, tgt, 0.0f, 1.0f, 0.95f, 3.0f); /* hBrake(OnAir)Param */
         bg_rebound(k, 1);
@@ -35584,7 +35624,7 @@ static void begospike_update(Kuribo *k)
     case BG_HITREACTION:
         bg_rotate(k, 0.25f, 0.5f);
         if (st == 0) { w_act(k, "HitReaction"); bg_head_end(k); } /* (BegomanSpring::exeHitReaction: tryHopEnd) */
-        bg_move(k, tgt, 0.0f, 3.0f, 0.95f, 0.0f); bg_rebound(k, 0); /* hHitReactionParam */
+        bg_move(k, tgt, 0.0f, 3.0f, 0.95f, spring ? 1.0f : 0.0f); bg_rebound(k, 0); /* hHitReactionParam (Spring's turns 1) */
         if (st > 0 && w_bck_stopped(k)) w_nrv(k, BG_PROVOKE);
         break;
     case BG_TIRED:
@@ -35613,7 +35653,7 @@ static void begospike_update(Kuribo *k)
         }
         float dep;
         if (in_water(k->pos, k->qy, &dep)) { w_nrv(k, BG_INWATER); break; }
-        w_se_lv(k, SE_EM_LV_BEGOMAN_SPARK);
+        w_se_lv(k, SE_EM_LV_BEGOMAN_SPARK); k->lv2[0] = se_level(SE_EM_LV_BEGOMAN_ROT_MIDDLE, &k->pos.x, k->lv2[0]);
         bg_move(k, tgt, 0.0f, 3.0f, 0.95f, 0.0f); bg_rebound(k, 0);
         if (st > 20 && k->on_ground) { w_act(k, "Turn"); k->bshow = 1; w_nrv(k, BG_TURN); } /* sBlowFrame */
         break;
@@ -35633,7 +35673,7 @@ static void begospike_update(Kuribo *k)
         break;
     case BG_INWATER:
         if (st == 0) { k->vel = vadd(k->vel, k->grav); if (vlen(k->vel) > 1e-6f) k->vel = vmul(vnorm(k->vel), 10.0f); w_se(k, SE_EM_FALL_INTO_WATER_S); } /* sIsInWaterVel */
-        if (st > 60) { bg_fx(k, "DeathWater", k->pos); w_se(k, SE_EM_BEGOMAN_DEAD_IN_WATER); if (baby) baby_kill_item(k); else bg_kill(k); return; } /* sIsInWaterTime */
+        if (st > 60) { bg_fx(k, "DeathWater", k->pos); w_se(k, SE_EM_BEGOMAN_DEAD_IN_WATER); if (baby) baby_kill_item(k); else if (spring) bg_dead(k); else bg_kill(k); return; } /* sIsInWaterTime */
         break;
     case BG_SHAKE: /* BegomanSpring::exeShake (sShakeTime 180) */
         if (st == 0) { w_act(k, "Shake"); if (!k->jc) bg_head_hop(k); } /* !isSpringHop: tryHopStart */
@@ -35724,7 +35764,7 @@ static void begospike_update(Kuribo *k)
     if (k->nrv != BG_ELECTRICDEATH && k->nrv != BG_BROKENPIECE && k->nrv != BG_LAUNCH) { /* checkTouchElectricRail (Launch: its sensors off) */
         V3 at, dir;
         int after_blow = k->nrv == BG_BLOW || (k->nrv == BG_TURN && k->bshow);
-        if (!after_blow && bg_touch_rail(bg_center(k), 2.0f * br * s, &at, &dir)) { /* pushed_rail (Spike 140, Baby 80) */
+        if (!after_blow && !baby && bg_touch_rail(bg_center(k), 2.0f * br * s, &at, &dir)) { /* pushed_rail (Spike / Spring 140; BegomanBaby::control: checkTouchElectricRail(true), never) */
             bg_pushed(k, bg_center(k), at, dir, 0.5f, 0.5f);
             V3 side = vcross(k->qy, k->qz);
             if (k->dir) side = vmul(side, -1.0f);
@@ -35734,19 +35774,19 @@ static void begospike_update(Kuribo *k)
         if (k->lvt[2]) { k->lvt[2] = 0; k->lvt[1]++; } else k->lvt[1] = 0;
     }
     float dep;
-    if (k->nrv != BG_INWATER && k->nrv != BG_BROKENPIECE && in_water(k->pos, k->qy, &dep)) { w_nrv(k, BG_INWATER); bg_fx(k, "WaterColumn", k->pos); }
+    if (k->nrv != BG_INWATER && k->nrv != BG_BROKENPIECE && (k->nrv != BG_NOCALCWAIT || k->kind == WALK_BEGOSPIKE) && in_water(k->pos, k->qy, &dep)) { /* (Baby / Spring: not in NoCalcWait) */ w_nrv(k, BG_INWATER); bg_fx(k, "WaterColumn", k->pos); }
     if (k->on_ground && !k->bind_off && (k->gattr & 0x3F) == 10) { /* control: isBindedGroundDamageFire: killed (Baby: killWithGenItem), the Fall effect */
         V3 at = k->pos;
-        if (baby) baby_kill_item(k); else bg_kill(k);
+        if (baby) baby_kill_item(k); else if (spring) bg_dead(k); else bg_kill(k); /* (Spring: makeActorDead) */
         bg_fx(k, "Fall", at);
         return;
     }
-    if (in_death(k->pos)) { if (baby) baby_kill(k); else bg_kill(k); return; }
+    if (in_death(k->pos)) { if (baby) baby_kill(k); else { if (spring) { bg_fx(k, "Death", k->pos); w_se(k, SE_EM_EXPLODE_S); } bg_kill(k); } return; } /* (BegomanSpring::kill: Death, EXPLODE_S) */
     if (k->pressed) { if (baby) baby_kill(k); else bg_kill(k); return; } /* control: isPressedRoofAndGround, kill */
-    if (k->nrv == BG_BLOW && !k->on_ground) { /* preventSwingby(0.7; Baby 1.0) */
-        float mag = vlen(vsub(k->grav, k->bvel)) * 0.5f;
+    if (k->nrv == BG_BLOW && (!k->on_ground || spring)) { /* preventSwingby(0.7; Baby 1.0) in the air; Spring's preventSlopeBlow(0.2) on the ground */
+        float mag = (k->on_ground ? vlen(vadd(k->grav, k->gn)) : vlen(vsub(k->grav, k->bvel))) * 0.5f;
         V3 v = vmul(k->grav, vdot(k->grav, k->vel)), h = vsub(k->vel, v);
-        float f = baby ? 1.0f : 0.7f;
+        float f = k->on_ground ? 0.2f : baby ? 1.0f : 0.7f;
         if (vdot(v, k->grav) < 0) v = vmul(v, mag * f + (1 - mag));
         k->vel = vadd(vmul(h, mag * f + (1 - mag)), v);
     }
@@ -35931,7 +35971,7 @@ static void bl_update(Kuribo *k)
             for (int i = 0; i < n; i++) { /* appearFromLaunch: BegomanBase::appear, Death effect, BEGOMAN_APPEAR, AfterLaunch */
                 Kuribo *e = &b[i];
                 e->state = KURIBO_WALK; e->grav = k->grav; e->qy = vmul(k->grav, -1.0f); e->up = e->qy; e->bvel = e->grav;
-                e->tcenter = e->pos; e->phase = r->arg[0] != -1; e->to = e->from = 0; e->bshow = 0; e->item = 0; e->bind_off = 0;
+                e->tcenter = k->pos; e->phase = r->arg[0] != -1; e->to = e->from = 0; /* mInitPos: initCore's, the launcher's row (init(rIter)) */ e->bshow = 0; e->item = 0; e->bind_off = 0;
                 e->lvt[0] = e->lvt[1] = e->lvt[2] = 0; e->clipped = 0; e->act[0] = 0;
                 V3 v = vtangent(vsub(e->pos, k->pos), e->qy);
                 if (vlen(v) > 1e-6f) e->front = vnorm(v);
@@ -35971,6 +36011,7 @@ static void bb_launch(Kuribo *k) /* tryLaunchFollower: launchBegomanBabyFromGuar
         e->tcenter = v3(0, 0, 0); e->phase = 0; e->to = e->from = 0; e->bshow = 0; e->item = 0; e->bind_off = 0;
         e->lvt[0] = e->lvt[1] = e->lvt[2] = 0; e->clipped = 0; e->act[0] = 0;
         w_nrv(e, BG_LAUNCH);
+        if (bb.fkind) { bg_fx(e, "Death", e->pos); w_se(e, SE_EM_BEGOMAN_APPEAR); } /* BegomanSpike::appear */
     }
     printf("boss begoman: %d %s launched\n", n, bb.fkind ? "spikes" : "babies");
 }
@@ -36957,7 +36998,8 @@ dead:
  * Starting (Bob-omb) / Physics (bomb). A Bob-omb Waits 180 / Walks 160 (0.5 a random way, turning 2), and within
  * 1000 of Mario (its SW_A on, if any) jumps (10) and Pursues (Run 1.5, CountDown 2 in its last 120 frames), its fuse
  * lit: arg0 (600) frames (FUSE / ALARM level SEs) then Explode: the explosion (arg1 500, 200 up) grows over 8
- * frames and blows Mario up (EnemyAttackExplosion); a death area explodes it too. Mario touching it is pushed and
+ * frames and blows Mario up (EnemyAttackExplosion), the walkers and map objects it reaches (walker_explosion_r), a
+ * rumble / shake by Mario's distance (800 / 1200 / 2000); a death area explodes it too. Mario touching it is pushed and
  * lights it; a trample or hip drop lights it and presses it (Pressed 60, then Pursue); a spin (Bob-omb) lights it and
  * knocks it up (Spin, 10; Physics: rolling on the ground at 0.5, Stop under 5). A launcher (its own model and
  * collision) throws its bomb up 35 and forward 1 (Open SE), waits 120 (Stop), and once the bomb is gone counts 60
@@ -36973,7 +37015,7 @@ dead:
  * ponytail: the PullOut null animation's path while he pulls it out and _49C's rotation (its ball pose), thrown
  * along his front (getThrowVec's swim / target cases), Mario's take as the JetTurtle's port (no isActionOk, no
  * doTrampleJump from the air onto a still one), no rebound off NPCs (not in the sensor pass), no ball roll pose,
- * the explosion hurts Mario only, no star pointer bind */
+ * the explosion's line-of-sight test on receivers with collision (mExplosionIgnoreCollision), no star pointer bind */
 enum { BH_LAUNCH, BH_STARTING, BH_WAIT, BH_WALK, BH_PURSUE, BH_PURSUEFAST, BH_SPINHIT, BH_TRAMPLE, BH_PHYSICS, BH_STOP, BH_EXPLODE, BH_GONE,
        BH_TAKEN, BH_THROWN };
 enum { BLN_WAIT, BLN_STOP };
@@ -37095,7 +37137,9 @@ static void bomb_update(Kuribo *k)
         if (ground) k->vel = vmul(k->gn, vdot(k->vel, k->gn)); /* killVelocityOnGroundCosH */
         if (st > 60) w_nrv(k, BH_PURSUE);
         break;
-    case BH_PHYSICS:
+    case BH_PHYSICS: {
+        V3 vh = vtangent(k->vel, k->grav);
+        if (vlen(vh) > 2.0f) k->front = vnorm(vh); /* turnVecToVecRadian(hTurnLimitRadian 3) over 2 */
         k->vel = vmul(k->vel, 0.98f);
         if (!ground) k->vel = vadd(k->vel, k->grav);
         else {
@@ -37103,6 +37147,7 @@ static void bomb_update(Kuribo *k)
             if (w_bck_stopped(k) && vlen(k->vel) < 5.0f) { w_nrv(k, BH_STOP); break; }
         }
         break;
+    }
     case BH_STOP:
         if (st == 0) w_act(k, "Stop");
         k->vel = vadd(k->vel, k->on_ground ? vmul(k->gn, -1.0f) : k->grav);
@@ -37143,12 +37188,15 @@ static void bomb_update(Kuribo *k)
             basis_matrix(m, k->pos, up, k->front, 0);
             fx_named("BombHei", "Explosion", m, NULL, NULL);
             w_se(k, SE_EM_BOMB_EXPLOSION);
-            camera_shake(SHAKE_NORMAL_WEAK);
+            float dm = vlen(vsub(mario->pos, k->pos)); /* tryRumblePadAndCameraDistanceStrong(800, 1200, 2000) */
+            if (dm < 800.0f) { pad_rumble(RUMBLE_STRONG); camera_shake(SHAKE_STRONG); }
+            else if (dm < 1200.0f) { pad_rumble(RUMBLE_MIDDLE); camera_shake(SHAKE_NORMAL); }
+            else if (dm < 2000.0f) { pad_rumble(RUMBLE_WEAK); camera_shake(SHAKE_WEAK); }
             k->timer = -1;
         }
         if (!mario->hurt_timer && vlen(vsub(msens.c, c)) < rad + HIT_BODY_R) mario_attack(ATK_EXPLOSION, c);
         tbox_hit(c, rad, 0); /* isMsgExplosionAttack */
-        explosion_breaks(c, rad);
+        if (st > 0) walker_explosion_r(c, rad); /* attackSensor: sendMsgEnemyAttackExplosion on the enemies / map objects its sensor reaches */
         if (st > 8) {
             if (launcher) { w_nrv(k, BH_GONE); return; }
             if (r->sw[SW_DEAD] >= 0) sw_set((Row *)r, SW_DEAD, 1);
@@ -37166,16 +37214,18 @@ static void bomb_update(Kuribo *k)
     w_bind(k, 53.0f);
     k->qy = k->up = up; k->qz = vnorm(vtangent(k->front, up)); /* calcMtxFromGravityAndZAxis */
     if (vlen(k->qz) < 1e-3f) k->qz = k->front;
-    if (k->nrv == BH_LAUNCH || k->nrv == BH_TAKEN) return;
+    if (k->nrv == BH_TAKEN) return;
     V3 body = vadd(k->pos, vmul(up, 60.0f * scl));
     int msg = mario_offence(k, body, 60.0f * scl, k->grav);
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) {
         if (k->nrv == BH_PHYSICS || k->nrv == BH_STOP || k->nrv == BH_SPINHIT || k->nrv == BH_THROWN) return;
-        bh_light(k); w_nrv(k, BH_TRAMPLE);
+        if (k->nrv != BH_LAUNCH) { bh_light(k); w_nrv(k, BH_TRAMPLE); } /* (Launch: taken, no more) */
         if (msg == MSG_TRAMPLE) mario_trample();
+        else mario_away_jump(); /* sendMsgAwayJump */
         return;
     }
     if (msg == MSG_HITALL && !bomb && k->nrv != BH_SPINHIT && !(k->nrv == BH_THROWN && k->step < SPIN_TIME)) { /* (not the spin that threw it) */ m_punch(k, body, 0); w_nrv(k, BH_SPINHIT); bh_light(k); scene_stop = 3; return; }
+    if (k->nrv == BH_LAUNCH) return; /* (attackSensor: none in Launch) */
     if (mario_touch(body, 60.0f * scl)) { /* sendMsgPushAndKillVelocityToTarget */
         /* isMsgItemGet (Mario's body on it): Stop, Physics, Thrown past hThrownCanNotGotTime, SpinHit past hSpinHitCanGetTime */
         if ((k->nrv == BH_STOP || k->nrv == BH_PHYSICS || (k->nrv == BH_THROWN && st > 120) || (k->nrv == BH_SPINHIT && st > 30)) &&
@@ -38366,7 +38416,7 @@ static void wp_attack(Kuribo *a, const WSen *sa, Kuribo *b, const WSen *rb) /* a
     case WALK_BOMBTERESA: /* isEnableHitExplosionToEnemy (Drift / DriftRelease): EnemyAttackExplosion, taken: Explosion;
                            * else sendMsgPush */
         if (rb->map) break;
-        if ((a->nrv == BT_DRIFT || a->nrv == BT_DRIFTRELEASE) && (b->kind == WALK_MERAMERA ? mm_down_force(b, sa->c) : b->kind == WALK_BASABASA ? 0 : walker_blow(b, sa->c)) > 0) {
+        if ((a->nrv == BT_DRIFT || a->nrv == BT_DRIFTRELEASE) && (b->kind == WALK_MERAMERA ? mm_down_force(b, sa->c) : b->kind == WALK_BASABASA ? 0 : walker_blow_x(b, sa->c)) > 0) {
             pad_rumble(RUMBLE_MIDDLE); /* tryRumbleDefaultHit */
             printf("bomb teresa row %d: its explosion taken by kind %d row %d\n", a->row, b->kind, b->row);
             bt_explode(a);
@@ -41167,6 +41217,25 @@ static void hn_mario(int k) /* the parts' sensors and Mario: attackSensor / rece
         if (vlen(out) > 1e-3f) mario->pos = vadd(mario->pos, vmul(vnorm(out), 85.0f + HIT_BODY_R - d));
     }
 }
+/* HanachanParts::attackSensor on an enemy sensor (not its own): a part in BecomeAngry / AngryPursue blows the walker
+ * it touches (sendMsgToEnemyAttackBlow); taken by the head's, the host's WallHitEnd. (The push otherwise: the walkers'
+ * own pass.) */
+static void hn_enemies(int k)
+{
+    typeof(&hanas[0]) h = &hanas[k];
+    for (int i = 0; i < 5; i++) {
+        HnPart *p = &h->p[i];
+        if (p->dead || (p->nrv != HN_BECOMEANGRY && p->nrv != HN_PURSUE)) continue;
+        V3 s = hn_sensor(p, i);
+        for (int w = 0; w < nkuribo; w++) {
+            Kuribo *e = &kuribo[w];
+            if (e->state == KURIBO_DEAD || !row_shown(e->row) || vlen(vsub(vadd(e->pos, vmul(e->up, 50.0f)), s)) > 85.0f + 60.0f) continue;
+            int took = walker_blow(e, s);
+            if (took < 0) { e->state = KURIBO_DEAD; row_kill(e->row); pop_coins(e->pos, e->up, 1); }
+            if (took && i == 0) { hn_set(k, HN_WALLHITEND); printf("hanachan row %d: its head blew walker row %d%c", h->row, e->row, 10); return; }
+        }
+    }
+}
 int hana_shot(V3 at) /* a star piece shot (isMsgStarPieceAttack) on a part: 1 if one took it */
 {
     for (int k = 0; k < nhanas; k++) {
@@ -41252,6 +41321,7 @@ static void update_hanachans(void)
                 if (l < 85.0f && l > 1e-3f) h->p[j].push = vadd(h->p[j].push, vmul(d, 0.25f * (85.0f - l) / l)); /* hPushRate */
             }
         hn_mario(k);
+        hn_enemies(k);
         int alive = 0;
         for (int i = 0; i < 5; i++) alive += !h->p[i].dead;
         if (!alive) { /* Hanachan::kill */
@@ -43292,7 +43362,7 @@ static void update_dossuns(void)
  * speed guessed (15); the head's clip end read off its drawn pose (unseen: HopStart 30, HopJump 20 frames) */
 #define MAX_RBEAMERS 64
 enum { RB_WAIT, RB_ATTACK, RB_INTER, RB_HIDE, RB_UP, RB_DOWN, RB_PREOPEN, RB_CLOSE, RB_HOPSTART, RB_HOPWAIT, RB_HOPJUMP, RB_HOPEND, RB_OPEN };
-static struct { int row, nrv, step, alive[3], life[3], hseq, hdrawn, jon, cam, nact, act[4]; float rad[3], br, hry; u32 lv, lvb[3], lvs; const char *hclip; V3 c4; } rbms[MAX_RBEAMERS]; /* hry: JumpGuarder's head rotation Y, act its babies out (mActiveBabies) */
+static struct { int row, nrv, step, alive[3], life[3], hseq, hdrawn, jon, cam, nact, act[4], swboff; float rad[3], br, hry; u32 lv, lvb[3], lvs; const char *hclip; V3 c4; } rbms[MAX_RBEAMERS]; /* hry: JumpGuarder's head rotation Y, act its babies out (mActiveBabies) */
 static int jb_cam_owner = -1; /* the beamer whose event camera runs (mIsEventCamera) */
 static void jb_cam_end(int k) /* JumpEmitter::endEventCamera */
 {
@@ -43327,10 +43397,9 @@ static void jb_head_mtx(const Inst *in, float hm[16]) /* JumpBeamer's head: at t
                                                        * its Body joint x makeMtxTRS((0, 44, 0), the head's rotation) */
 {
     if (!in->anim || !in->anim->skin || in->anim->skin->njoints < 3) { memcpy(hm, in->m, 64); return; } /* (no pose yet) */
-    if (in->rbeamer != 3) { mat_mul(hm, in->m, in->anim->world[2]); return; }
     int k = rbm_of(in->row);
-    float bm[16], t[16], pos[3] = {0.0f, 44.0f, 0.0f}, rot[3] = {0.0f, k >= 0 ? rbms[k].hry : 0.0f, 0.0f}, one[3] = {1.0f, 1.0f, 1.0f};
-    mat_mul(bm, in->m, in->anim->world[1]);
+    float bm[16], t[16], pos[3] = {0.0f, in->rbeamer == 3 ? 44.0f : 0.0f, 0.0f}, rot[3] = {0.0f, k >= 0 ? rbms[k].hry : 0.0f, 0.0f}, one[3] = {1.0f, 1.0f, 1.0f};
+    mat_mul(bm, in->m, in->anim->world[in->rbeamer == 3 ? 1 : 2]); /* (JumpBeamer: Top x makeMtxTRS(0, its head's rotation)) */
     mat_translate_rot_scale(t, pos, rot, one);
     mat_mul(hm, bm, t);
 }
@@ -43353,7 +43422,7 @@ static int rbm_of(int row)
     for (int i = 0; i < nrbms; i++) if (rbms[i].row == row) return i;
     if (nrbms == MAX_RBEAMERS) return -1;
     memset(&rbms[nrbms], 0, sizeof rbms[0]);
-    rbms[nrbms].row = row;
+    rbms[nrbms].row = row; rbms[nrbms].swboff = -1;
     return nrbms++;
 }
 static V3 rbm_up(const Row *r)
@@ -43392,8 +43461,9 @@ static void rbm_group_nerve(int row, int nrv) /* sendMsgToGroupMember ACTMES_GRO
  * round the head's Y 64 off (appearFromGuarder: LaunchFromGuarder), held there until step sOpen 70, then sent at the
  * baby speed (arg1: 16, 8, 4) along their way, LAUNCH_BABY; Close (its clip, SHUTTER_CLOSE level SE), Inter. The hops
  * as JumpBeamer's, the shake level SE in HopStart / HopWait, its babies out killed at HopStart's step 10.
- * ponytail: no Hit clip at a staggering Mario (no such state in the port's Mario), its body's enemy attack on babies
- * not its own, the Green / OnAndOff BRKs, its shadow radius */
+ * Its body attacks the walkers it touches but its babies out (bg_enemy_hit on a Begoman: they bounce off it), its Hit
+ * clip in Wait when one is off the ground. ponytail: no Hit clip at a staggering Mario (no such state in the port's
+ * Mario), the Green / OnAndOff BRKs, its shadow radius */
 static int jg_babies(int row, int *out) /* mBabies: the walkers it hosts (host -2) */
 {
     int n = 0;
@@ -43487,7 +43557,9 @@ static void update_rbeamers(void)
         if (jb) jb_cam_update(k); /* (control: updateEventCamera) */
         if (jg && !o->hclip) o->hry = 0.0f;
         if (jb && !o->hclip) { o->nrv = RB_HIDE; o->step = -1; o->br = 145.0f; jb_head(k, "Wait"); obj_play(in, "Down", 0, 0); if (in->anim) in->anim->frame = (float)anim_length(in->anim) - 1.0f; }
-        if (r->sw[SW_B] >= 0 && !sw_on(r, SW_B) && o->nrv != RB_INTER) { /* syncSwitchOffB */
+        int swboff = r->sw[SW_B] >= 0 && !sw_on(r, SW_B), was = o->swboff;
+        o->swboff = swboff;
+        if (!jg && swboff && was == 0) { /* listenStageSwitchOffB: syncSwitchOffB at its turning off (JumpGuarder: none) */
             o->nrv = RB_INTER; o->step = -1;
             for (int b = 0; b < 3; b++) o->alive[b] = 0;
         }
@@ -43501,11 +43573,12 @@ static void update_rbeamers(void)
                 else if (jg_baby_dead(in->row) && st % 360 == 0) { o->nrv = RB_PREOPEN; o->step = -1; }
                 break;
             }
+            jg_rotate(in, o); /* JumpBeamer::exeWait: updateRotate */
             if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_DOWN);
             else if (r->sw[SW_B] < 0 || sw_on(r, SW_B)) { o->nrv = RB_PREOPEN; o->step = -1; }
             break;
         case RB_HIDE:
-            if (jg) jg_rotate(in, o);
+            if (jg || r->sw[SW_B] < 0 || sw_on(r, SW_B)) jg_rotate(in, o); /* (JumpBeamer: not while its SW_B is off) */
             if (st == 0) jb_head(k, "Wait");
             if (rbm_near(in->row, jg ? 2000.0f : 3000.0f, 500.0f)) rbm_group_nerve(in->row, RB_UP); /* sAppearDistance */
             break;
@@ -43520,7 +43593,8 @@ static void update_rbeamers(void)
                 else if (st == 0) { o->nrv = RB_OPEN; o->step = -1; }
                 break;
             }
-            if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_INTER);
+            jg_rotate(in, o); /* JumpBeamer::exePreOpen */
+            if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_DOWN); /* ACTMES_GROUP_HIDE: Down */
             else { o->nrv = RB_ATTACK; o->step = -1; }
             break;
         case RB_CLOSE:
@@ -43530,20 +43604,21 @@ static void update_rbeamers(void)
                 if (st > 0 && (!in->anim || in->anim->done)) { o->nrv = RB_INTER; o->step = -1; }
                 break;
             }
+            o->lvs = se_level(SE_EM_LV_JGUARDER_SHUTTER_CLOSE, &in->m[12], o->lvs); /* JumpBeamer::exeClose */
             if (!in->anim || in->anim->done) { o->nrv = RB_INTER; o->step = -1; }
             break;
         case RB_OPEN: jg_open(in, o, st); break;
         case RB_HOPSTART:
             if (st == 0) { jb_head(k, "HopStart"); obj_play(in, "Damage", 0, 0); se_start(SE_EM_JGUARDER_HIT, &in->m[12]); o->br = 120.0f; }
-            if (jg) { /* JumpGuarder::exeHopStart: its shake, its babies out gone at step 10 */
-                o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
+            o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
+            if (jg) { /* JumpGuarder::exeHopStart: its babies out gone at step 10 */
                 if (st == 10) { for (int a = 0; a < o->nact; a++) kuribo[o->act[a]].state = KURIBO_DEAD; o->nact = 0; }
             }
             if (st > 0 && jb_head_stopped(k, st, 30)) { o->nrv = RB_HOPWAIT; o->step = -1; }
             break;
         case RB_HOPWAIT:
             if (st == 0) { if (in->anim) in->anim->speed = 0.0f; jb_head(k, "HopWait"); o->jon = 1; } /* stopBck */
-            if (jg) o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
+            o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
             if (st == 300) { o->nrv = RB_HOPEND; o->step = -1; }
             break;
         case RB_HOPJUMP:
@@ -43557,10 +43632,10 @@ static void update_rbeamers(void)
         case RB_ATTACK:
             if (st == 0) obj_play(in, "Open", 0, 0);
             if (st >= 240) { o->nrv = jb ? RB_CLOSE : RB_INTER; o->step = -1; break; }
-            if (st % 80 < 79) o->lv = se_level(SE_EM_LV_RINGBEAM_CHARGE, &in->m[12], o->lv);
+            if (st % 80 < 79 && !jb) o->lv = se_level(SE_EM_LV_RINGBEAM_CHARGE, &in->m[12], o->lv); /* (JumpBeamer::exeOpen: no charge SE) */
             if (st % 80 < 79) fx_named("RingBeamer", "Charge", in->m, in->anim ? (const float (*)[16])in->anim->world : NULL, &rbms[k]);
             if (st % 80 == 79) {
-                if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_INTER);
+                if (!jb && !rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_INTER); /* (JumpBeamer: no reach test while open) */
                 else if (!o->alive[st / 80]) { /* RingBeam::appear: exeSpread from the start */
                     int b = st / 80;
                     o->alive[b] = 1; o->life[b] = 0; o->rad[b] = 0.0f;
@@ -43575,6 +43650,8 @@ static void update_rbeamers(void)
                 else { o->nrv = RB_WAIT; o->step = -1; }
                 break;
             }
+            if (jb && (r->sw[SW_B] < 0 || sw_on(r, SW_B))) jg_rotate(in, o); /* JumpBeamer::exeInter */
+            if (jb && !rbm_near(in->row, 3200.0f, 500.0f)) { rbm_group_nerve(in->row, RB_DOWN); break; } /* ACTMES_GROUP_HIDE */
             if (st >= 80 && !o->alive[0] && !o->alive[1] && !o->alive[2]) { o->nrv = RB_WAIT; o->step = -1; }
             break;
         }
@@ -43614,13 +43691,22 @@ static void update_rbeamers(void)
                 }
             }
             float br = o->br;
-            int msg = o->nrv == RB_HIDE || o->nrv == RB_DOWN ? MSG_NONE : mario_offence(o, body, br, vmul(up, -1.0f));
+            int msg = mario_offence(o, body, br, vmul(up, -1.0f)); /* (its Body sensor valid hidden too) */
             if (msg == MSG_TRAMPLE) { mario_trample(); o->nrv = RB_HOPSTART; o->step = -1; }
             else if (msg == MSG_HIPDROP) m_force_jump_delay(up); /* forceJumpPlayer(-mGravity) */
             else if (msg == MSG_HITALL && o->nrv != RB_HOPSTART) { m_punch(o, body, 0); o->nrv = RB_HOPSTART; o->step = -1; }
             V3 out = vtangent(vsub(mc, body), mario->up);
             float l = vlen(out), want = br + 35.0f;
             if (vlen(vsub(mc, body)) < br + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
+            for (int w = 0; jg && w < nkuribo; w++) { /* JumpGuarder::attackSensor: sendMsgEnemyAttack on an enemy not among its babies out (isHit) */
+                Kuribo *e = &kuribo[w];
+                int out_now = 0, bego = e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING || e->kind == WALK_BEGOBABY;
+                for (int a = 0; a < o->nact; a++) out_now |= o->act[a] == w;
+                if (out_now || e->state == KURIBO_DEAD || !row_shown(e->row)) continue;
+                if (vlen(vsub(bego ? bg_body(e) : vadd(e->pos, vmul(e->up, 50.0f)), body)) >= br + (bego ? bg_r(e) * w_scale(e) : 60.0f)) continue;
+                if (bego) bg_enemy_hit(e, body, br); else walker_blow(e, body);
+                if (o->nrv == RB_WAIT && !e->on_ground) { obj_play(in, "Hit", 0, 0); se_start(SE_EM_JGUARDER_HIT, &in->m[12]); } /* its receiver off the ground */
+            }
             continue;
         }
         /* the beamer's own sensors: its head hurts, its body pushes */
@@ -43868,7 +43954,7 @@ static void update_sbeamers(void)
         case SB_OPEN:
             if (st == 0) { obj_play(in, "Open", 0, 0); se_start(SE_EM_SEARCHBEAMER_PRE_BEAM, &pos.x); }
             sbm_bow(k, pos);
-            if (st >= 60) sbm_set(k, SB_PREPARE); /* isBckStopped(Open) */
+            if (st > 0 && (!in->anim || in->anim->done)) sbm_set(k, SB_PREPARE); /* isBckStopped(Open) */
             break;
         case SB_PREPARE:
             if (st == 0) obj_play(in, "Attack", 1, 0);
@@ -43882,6 +43968,7 @@ static void update_sbeamers(void)
             sbm_line(pos, o->f, reach, &to);
             float t = st / 15.0f; /* calcNerveRate(15) */
             o->bend = vadd(core, vmul(vsub(to, core), t > 1 ? 1 : t));
+            fx_named("SearchBeamer", st > 15 ? "BeamEnd" : "BeamEndAir", in->m, in->anim ? (const float (*)[16])in->anim->world : NULL, &sbms[k]); /* updateBeamEffect(isGreaterStep 15) */
             if (st == 1) sbm_set(k, SB_BAIM);
             break;
         }
@@ -43905,12 +43992,12 @@ static void update_sbeamers(void)
             sbm_reform(k, 0);
             if (st < 5) o->bstart = vadd(core, vmul(vsub(o->bend, core), st / 5.0f));
             if (st == 5) o->bstart = o->bend = core; /* initBeamPos */
-            if (st >= 30) sbm_set(k, SB_WAITNEAR);
+            if (st > 0 && (!in->anim || in->anim->done)) sbm_set(k, SB_WAITNEAR); /* isBckStopped(Close) */
             break;
         case SB_STOPSTART:
             if (st == 0) { obj_play(in, "Close", 0, 0); o->bstart = o->bend = core; }
             sbm_reform(k, 1);
-            if (st >= 30) sbm_set(k, SB_STOP);
+            if (st > 0 && (!in->anim || in->anim->done)) sbm_set(k, SB_STOP); /* isBckStopped(Close) */
             break;
         case SB_STOP:
             if (st == 0) obj_play(in, "Stop", 1, 0);
@@ -43938,7 +44025,7 @@ static void update_sbeamers(void)
         }
         V3 body = vsub(pos, vmul(o->up, 80.0f)), out = vtangent(vsub(mc, body), mario->up);
         float l = vlen(out), want = 60.0f + 35.0f;
-        if (vlen(vsub(mc, body)) < 60.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
+        if (o->nrv != SB_NONACTIVE && vlen(vsub(mc, body)) < 60.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
 }
 /* its joint controllers after the clip's pose: the propeller turned about its local Y, BeamStart / BeamEnd moved to
@@ -51115,7 +51202,8 @@ static void update_shots(void)
             else if (e->kind == WALK_BOMBHEI) { if (e->nrv == BH_GONE) { hit = 0; continue; } } /* isMsgStarPieceReflect */
             else if (e->kind == WALK_PUKUPUKU) hit = 2; /* isMsgStarPieceReflect: nothing more */
             else if (e->kind == WALK_STRSPIDER) { if (ss_down(e)) { hit = 0; continue; } strspider_star(e, s->pos); }
-            else if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING) { if (bg_down(e) || e->nrv == BG_HIDE) { hit = 0; continue; } bg_blow(e, s->pos, 40.0f, 10.0f); } /* isMsgStarPieceAttack */
+            else if (e->kind == WALK_BEGOSPRING && (e->nrv == BG_HIDE || (e->nrv == BG_HOP && e->step < 40))) hit = 2; /* isMsgStarPieceReflect hidden / hopping out (hHopStarPieceReflectTime 40) */
+            else if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING) { if (!bg_hitall(e, s->pos)) { hit = 0; continue; } } /* isMsgStarPieceAttack: as a HitAll (finishNoCalcWait, Blow) */
             else if (e->kind == WALK_BBEGO) { } /* isMsgStarPieceReflect */
             else if (e->kind == WALK_KAMECK) { if (!km_guard(e, s->vel)) { hit = 0; continue; } } /* isMsgStarPieceReflect: requestGuard */
             else if (e->kind == WALK_BEGOBABY) { if (bg_down(e)) { hit = 0; continue; } e->item = 3; bg_blow(e, s->pos, 35.0f, 15.0f); } /* isMsgStarPieceAttack: mAppearThreeStarPiece */
