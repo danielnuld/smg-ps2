@@ -50455,6 +50455,10 @@ static void update_items(void)
         }
 
         if (in->item == ITEM_ONEUP || in->item == ITEM_LIFEUP || in->item == ITEM_INVINCIBLE) { benefit_update(in); if (row_turn[in->row] == 4 || (in->invisible && row_turn[in->row] == 1)) continue; }
+        if (in->item == ITEM_CHIP) { /* ChipBase::isGettable: isLessStep(sCannotGetTime 40) since its appear (row_step: its frames out) */
+            if (!row_shown(in->row) || row_dead[in->row]) { row_step[in->row] = 0; continue; }
+            if (row_step[in->row] < 40) { row_step[in->row]++; continue; }
+        }
         float r;
         V3 p = item_sensor(in, &r);
         if (vlen(vsub(c, p)) > r + HIT_BODY_R && (in->item == ITEM_STAR || !ride_item_touch(p, r))) continue; /* (a ride's tryGetItem) */
