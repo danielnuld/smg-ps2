@@ -50568,6 +50568,26 @@ static void update_cursor(void)
  * and meteors only reflect it (isMsgStarPieceReflect). ponytail: no shooter effect / sound, no piece cost if none
  * are left, PackunPetit and JumpSpider ignore it */
 static void butler_lock_on(V3 o, V3 d, V3 *aim);
+/* StarPieceShooter::attackSensor: of the MapObj / Enemy sensors under the pointer that answer isMsgLockOnStarPieceShoot,
+ * the nearest becomes the shot's target (_98). ponytail: the pointer's ray within the sensor stands for its search
+ * sensor (5 at the pointer's world place), the nearest along the ray for the nearest to it */
+static void lock_on(V3 o, V3 d, V3 c, float r, V3 *aim, float *best)
+{
+    V3 to = vsub(c, o);
+    float t = vdot(to, d);
+    if (t > 0 && t < *best && vlen(vsub(to, vmul(d, t))) <= r) { *best = t; *aim = c; }
+}
+static void obj_lock_on(V3 o, V3 d, V3 *aim)
+{
+    float best = 1e30f;
+    for (int k = 0; k < ninsts; k++) { /* TreasureSpot / CoinFlower: Spout's sensor (80 at 30 up), Mario within 2000, not spouted */
+        const Inst *in = &insts[k];
+        if (!in->tspot || row_turn[in->row] || !row_shown(in->row)) continue;
+        V3 p = v3(in->m[12], in->m[13], in->m[14]);
+        if (vlen(vsub(p, mario->pos)) >= 2000.0f) continue; /* isNearPlayerAnyTime(sEnableSpoutLength) */
+        lock_on(o, d, vadd(p, vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), 80.0f, aim, &best);
+    }
+}
 static void shoot_piece(void)
 {
     if (got_pieces <= 0) { se_start(SE_SY_CS_NO_PIECE, NULL); return; } /* CS_NO_SPIECE's fallback */
@@ -50577,6 +50597,7 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
+    obj_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: TreasureSpot */
     butler_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: the Butler takes the shot */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
