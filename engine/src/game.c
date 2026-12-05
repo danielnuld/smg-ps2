@@ -1764,17 +1764,17 @@ static int miss_in_abyss(void);
 static int miss_ghost; /* the next miss is forceKillPlayerByGhostRace's (EventGhostRaceDown) */
 static int miss_race; /* the next miss is forceKillPlayerByGroundRace's (EventRaceDown) */
 static void rm_reset(void), update_race(void); /* RaceManager and its racers (race.inc) */
-static void update_syati(void), draw_syati_rings(void); static int sy_took(int row), sy_bva(const Inst *in, const char **key, float *frame), sy_miss_anim(void); /* Syati (syati.inc) */
+static void update_syati(void), draw_syati_rings(void); static int sy_shot(V3 p), sy_took(int row), sy_bva(const Inst *in, const char **key, float *frame), sy_miss_anim(void); /* Syati (syati.inc) */
 static void update_surf(void); static int sr_try(Player *m), sr_hold(Player *m), pcs_talk(int k, Inst *in), pcs_of(int row), pcs_branch(u32 v); static float sr_reach(void); static V3 sr_body(void); /* SurfRay, SurfRayTutorial, the surfing PenguinCoach (surf.inc) */
 static int trs_hold(Player *m); static void trs_update(void), trs_init(void), trs_draw(void); /* TrampleStar (trample_star.inc) */
 static void ljs_init(void), ljs_update(void); /* LavaJamboSunPlanet (lava_jambo_sun.inc) */
 static void lpt_init(void), lpt_update(void); /* LavaProminenceTriple (lava_prominence_triple.inc) */
-static void update_banekiti(void); /* banekiti.inc */
+static void update_banekiti(void); static int bk_shot(V3 p); /* banekiti.inc */
 static void update_bump_planet(void); /* bump_appear_planet.inc */
 static int glr_hold(Player *m); static void glr_update(void), glr_init(void); /* GravityLightRoad (gravity_light_road.inc) */
 static int wrd_hold(Player *m); static void wrd_update(void), draw_water_road(void), wrd_init(void), wrd_cast_hook(int type); /* WaterRoad (water_road.inc) */
 static void or_alloc(void), or_init(void), or_update(void), draw_oceanrings(void); static int or_in_water(V3 p, V3 up, float *depth), or_row(V3 p); /* OceanRing (ocean_ring.inc) */
-static int rm_ctrl_off(void), pg_jet_hit(V3 p); static void rm_note_star(void); static const char *rm_bck(void); /* offPlayerControl; its startBckPlayer clip on Mario */
+static int rm_ctrl_off(void), pg_jet_hit(V3 p, float r); static void rm_note_star(void); static const char *rm_bck(void); /* offPlayerControl; its startBckPlayer clip on Mario */
 static void gh_reset(void);
 static int gh_ctrl_off(void), gh_puppet(void); /* GhostPlayer: offPlayerControl; its clips on Mario (startBckPlayerJ) */
 static float m_walk_resist; /* Mario::_2D0 (setWalkingResist: SnowFloor), reset after his movement */
@@ -14907,6 +14907,7 @@ static void update_talkers(void)
             float w[16]; /* NPCActor's body sensor (100 at Center + 100), updateReaction; startReactionSound */
             mat_mul(w, in->m, in->anim->world[1]);
             V3 up = vnorm(v3(m[4], m[5], m[6])), body = v3(w[12] + w[4] * 100.0f, w[13] + w[5] * 100.0f, w[14] + w[6] * 100.0f);
+            tcm.re.atk = 1; /* TicoEat (Tico)::receiveMsgPlayerAttack: isMsgStarPieceAttack, the piece taken (not reflected) */
             int rf = npc_react(&tcm.re, body, 100.0f, up, v3(m[12], m[13], m[14]), 1000.0f, row_step[in->row] != 0);
             int shop = in->talkcls == 11;
             if (row_step[in->row] || tcm.nrv) rf = 0; /* tryReaction: in Wait / Talk only */
@@ -16050,6 +16051,7 @@ static void update_ticofat(void)
             mat_mul(w, in->m, in->anim->world[1]);
             V3 body = v3(w[12] + w[4] * 30.0f, w[13] + w[5] * 30.0f, w[14] + w[6] * 30.0f);
             hs_add(body, 100.0f, HS_NPC, in->row); /* TicoFat caps: 100 at Center + (0, 30, 0) */
+            f->re.atk = 1; /* TicoFat::receiveMsgPlayerAttack: isMsgStarPieceReflect false, isMsgStarPieceAttack taken */
             int rf = npc_react(&f->re, body, 100.0f, up, base, 1000.0f, 0);
             if (f->nrv <= TF_POINT) {
                 if (rf & 1) { se_start(SE_SM_NPC_TRAMPLED, &f->m0[12]); se_start(SE_SV_TICOFAT_TRAMPLED, &f->m0[12]); }
@@ -16986,7 +16988,7 @@ static void update_jets(void)
             if (!gone && sf_jet_hit(p)) gone = 1; /* SkeletalFishBaby / Boss: isMsgJetTurtleAttack */
             if (!gone && kj_jet_hit(p)) gone = 1; /* KoopaJrShip: receiveMsgJetTurtleAttack */
             if (!gone && wz_jet_hit(p)) gone = 1; /* WaterBazooka: isMsgJetTurtleAttack */
-            if (!gone && pg_jet_hit(p)) gone = 1; /* PenguinRacer in its race: isMsgJetTurtleAttack (race.inc) */
+            if (!gone && pg_jet_hit(p, 60.0f)) gone = 1; /* PenguinRacer in its race: isMsgJetTurtleAttack (race.inc) */
             if (!gone && st_jet_hit(p)) gone = 1; /* WaterfallCaveCover: isMsgJetTurtleAttack (statics.inc) */
             if (!gone && kiraira_shot(p, 60.0f, 1)) gone = 1; /* Kiraira: isMsgJetTurtleAttack (force-detonated) */
             if (!gone && cage_jet_hit(p, 60.0f)) gone = 1; /* BreakableCage (its five kinds): isMsgJetTurtleAttack: tryBreak */
@@ -41693,9 +41695,17 @@ static void update_gaps(void)
  * the timer one after arg0 frames (mTimerMax 300) with its timer SEs (arg1 picks set A / B) SwitchUp (Off clip) -> Off.
  * PicketSwitch.cpp: a hip drop in Wait: LastDrop (Second clip, a very strong rumble, PICKET_SWITCH_DROP / ON), its SW_A
  * on at the clip's end (FirstDrop is never reached). row_turn the nerve, row_step its step, dsinit Mario on it last
- * frame (_CD). ponytail: no spring sag of the button, no On / Off / Second BRK colours (one BRKC a model: needs a
- * reslice), star pieces and the pointer's press don't bounce it, the stake does not sink */
+ * frame (_CD). A star piece on its collision (receiveMsgPlayerAttack: isMsgStarPieceAttack, _CE / mIsLightPressed)
+ * presses it lightly as Mario's landing does (the bound SE in Off). ponytail: no spring sag of the button, no On / Off /
+ * Second BRK colours (one BRKC a model: needs a reslice), the stake does not sink; the pointer's press is the 2P one */
 enum { HS_OFF, HS_DOWN, HS_ON, HS_UP };
+static int hipsw_shot(int i) /* a thrown piece bound on instance i's collision (sendMsgToBindedSensor): 1 if it took it */
+{
+    if (i >= 0 && i < ninsts && insts[i].kparent >= 0) i = insts[i].kparent; /* its Move part's collision ("hit") */
+    if (i < 0 || i >= ninsts || (insts[i].hipsw != 1 && insts[i].hipsw != 2)) return 0;
+    insts[i].dsinit |= 2;
+    return 1;
+}
 static void update_hip_switches(void)
 {
     static const unsigned timer_se[2][4] = {{SE_SY_TIMER_A_2, SE_SY_TIMER_A_1, SE_SY_TIMER_A_QUASI_0, SE_SY_TIMER_A_0},
@@ -41710,7 +41720,8 @@ static void update_hip_switches(void)
         V3 d = vsub(mario->pos, v3(in->m[12], in->m[13], in->m[14])); /* on it: over its footprint (the ground
                                                                          * instance may be the planet around it) */
         int on = hip_inst == i || (fabsf(vdot(d, mario->up)) < in->reach && vlen(vtangent(d, mario->up)) < 0.7f * in->reach);
-        int touch = mario->grounded && on, was = in->dsinit; /* isMsgFloorTouch this frame (_CE) / the last (_CD) */
+        int touch = (mario->grounded && on) || (in->dsinit & 2), was = in->dsinit & 1; /* isMsgFloorTouch or a star piece
+                                                                         * (hipsw_shot: bit 2) this frame (_CE) / the last (_CD) */
         in->dsinit = touch;
         if (in->hipsw == 3) { /* PicketSwitch */
             if (*n == HS_OFF && hip_hit && on) {
@@ -50565,6 +50576,30 @@ static void update_cursor(void)
  * and meteors only reflect it (isMsgStarPieceReflect). ponytail: no shooter effect / sound, no piece cost if none
  * are left, PackunPetit and JumpSpider ignore it */
 static void butler_lock_on(V3 o, V3 d, V3 *aim);
+static void gw_lock_on(V3 o, V3 d, V3 *aim, float *best);
+/* StarPieceShooter::attackSensor: of the MapObj / Enemy sensors under the pointer that answer isMsgLockOnStarPieceShoot,
+ * the nearest becomes the shot's target (_98). ponytail: the pointer's ray within the sensor stands for its search
+ * sensor (5 at the pointer's world place), the nearest along the ray for the nearest to it */
+static void lock_on(V3 o, V3 d, V3 c, float r, V3 *aim, float *best)
+{
+    V3 to = vsub(c, o);
+    float t = vdot(to, d);
+    if (t > 0 && t < *best && vlen(vsub(to, vmul(d, t))) <= r) { *best = t; *aim = c; }
+}
+static void obj_lock_on(V3 o, V3 d, V3 *aim)
+{
+    float best = 1e30f;
+    for (int k = 0; k < ninsts; k++) { /* TreasureSpot / CoinFlower: Spout's sensor (80 at 30 up), Mario within 2000, not spouted */
+        const Inst *in = &insts[k];
+        if (!in->tspot || row_turn[in->row] || !row_shown(in->row)) continue;
+        V3 p = v3(in->m[12], in->m[13], in->m[14]);
+        if (vlen(vsub(p, mario->pos)) >= 2000.0f) continue; /* isNearPlayerAnyTime(sEnableSpoutLength) */
+        lock_on(o, d, vadd(p, vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), 80.0f, aim, &best);
+    }
+    for (int k = 0; k < ninsts; k++) /* PunchingKinoko: its Head (70 at the Ball joint), not crushed */
+        if (insts[k].punch && row_turn[insts[k].row] != 4 && row_shown(insts[k].row)) lock_on(o, d, insts[k].head, 70.0f, aim, &best);
+    gw_lock_on(o, d, aim, &best); /* RunawayRabbit */
+}
 static void shoot_piece(void)
 {
     if (got_pieces <= 0) { se_start(SE_SY_CS_NO_PIECE, NULL); return; } /* CS_NO_SPIECE's fallback */
@@ -50574,6 +50609,7 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
+    obj_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: TreasureSpot, PunchingKinoko, RunawayRabbit */
     butler_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: the Butler takes the shot */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
@@ -50587,6 +50623,69 @@ static void shoot_piece(void)
             printf("star piece shot (%d left)" "\n", got_pieces);
             return;
         }
+}
+
+/* The map objects whose receiveMsgPlayerAttack only answers isMsgStarPieceReflect: a thrown piece (its attack 30)
+ * on one of their sensors bounces off (2; StarPiece::attackSensor: setReflect) */
+static int obj_reflect(V3 p)
+{
+    for (int i = 0; i < MAX_BITEMS; i++) /* BenefitItemObj made at run time: body 50 at 50 up (hs_flip's) */
+        if (bitm[i].on && vlen(vsub(p, vadd(bitm[i].pos, vmul(bitm[i].up, 50.0f)))) <= 50.0f + 30.0f) return 2;
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        int it = in->item;
+        int ben = it == ITEM_ONEUP || it == ITEM_LIFEUP || it == ITEM_INVINCIBLE;
+        if (!(ben || it == ITEM_STAR || it == ITEM_KEY || (it == ITEM_QCOIN && in->row != qth.row)) || row_dead[in->row] || !row_shown(in->row)) continue;
+        if (ben && (row_turn[in->row] == 4 || (in->invisible && row_turn[in->row] == 1))) continue; /* (update_items: not takeable) */
+        if (it == ITEM_STAR) { int state = 3; if (star_wait[in->row]) star_pos(in, &state); if (state != 3) continue; } /* PowerStar: exeWait's validateHitSensors */
+        float r;
+        V3 c = item_sensor(in, &r); /* BenefitItemObj: body 50 at 50 up; QuestionCoin: binder 150 x scale at 210 x scale up; PowerStar: body 75; KeySwitch: body 105 at 105 up */
+        if (vlen(vsub(p, c)) <= r + 30.0f) return 2;
+    }
+    for (int i = 0; i < nmis; i++) { /* MorphItemObjNeo: its body (80 at 60 up; in the box 130 at 190), not in Appear */
+        const MorphItem *k = &mis[i];
+        if (k->dead || k->sensor_off || k->nrv == MI_APPEAR) continue;
+        if (vlen(vsub(p, vsub(k->pos, vmul(k->grav, k->sens_off)))) <= k->sens_r + 30.0f) return 2;
+    }
+    for (int i = 0; i < nrocks; i++) { /* Rock (RockCreator, WanwanRolling): its body (225 x scale, Mini 0.3) but in Break */
+        const Rock *o = &rocks[i];
+        if (!o->alive || o->nrv == RK_BREAK) continue;
+        if (vlen(vsub(p, o->pos)) <= 225.0f * (rockcs[o->c].type == 2 ? 0.3f : rock_scale(&rockcs[o->c])) + 30.0f) return 2;
+    }
+    FOR_KIND(i, jet) { /* JetTurtle: its body (50) valid in Wait and Throwing (not held: exeThrowWait, nor after reset) */
+        const Inst *in = &insts[i];
+        if (!in->jet || !row_shown(in->row) || row_step[in->row]) continue;
+        if (jet.inst == i ? jet.phase != 2 : in->jet != 1) continue;
+        if (vlen(vsub(p, in->head)) <= 50.0f + 30.0f) return 2;
+    }
+    FOR_KIND(i, meteor) { /* MeteorStrike / MeteorCannon falling: its body (90); an Environment one has no sensor */
+        const Inst *in = &insts[i];
+        if (!in->meteor || !row_shown(in->row) || (row_turn[in->row] != 1 && row_turn[in->row] != 3)) continue;
+        if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "MeteorStrikeEnvironment")) continue;
+        V3 dir;
+        if (vlen(vsub(p, meteor_pos(in, &dir))) <= 90.0f + 30.0f) return 2;
+    }
+    for (int i = 0; i < ninsts; i++) { /* PressureBase (WaterPressure, FirePressure(Radiate)): body 70 at 30 up, cannon 70 at
+                                        * (40, 0, 0) of its Cannon1 joint (joint 1) */
+        const Inst *in = &insts[i];
+        if (!in->pressure || !row_shown(in->row)) continue;
+        const Row *r = &sc->objs[in->row];
+        if (vlen(vsub(p, vadd(row_pos(r), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)))) <= 70.0f + 30.0f) return 2;
+        if (!in->anim || !in->anim->skin || in->anim->skin->njoints < 2) continue;
+        float w[16];
+        mat_mul(w, in->m, in->anim->world[1]);
+        if (vlen(vsub(p, vadd(v3(w[12], w[13], w[14]), vmul(vnorm(v3(w[0], w[1], w[2])), 40.0f)))) <= 70.0f + 30.0f) return 2;
+    }
+    for (int i = 0; i < ninsts; i++) { /* ElectricBall: its one sensor (75) at mClosestBallPos, the ball nearest Mario */
+        const Inst *in = &insts[i];
+        int k = in->eball && row_shown(in->row) ? ebl_of(in->row) : -1;
+        if (k < 0) continue;
+        int n = eb_balls(&sc->objs[in->row]), best = 0;
+        float bd = 1e30f;
+        for (int b = 0; b < n; b++) { float d = vlen(vsub(eb_ball(in, k, b), mario->pos)); if (d < bd) { bd = d; best = b; } }
+        if (vlen(vsub(p, eb_ball(in, k, best))) <= 75.0f + 30.0f) return 2;
+    }
+    return 0;
 }
 
 static int butler_shot(V3 p);
@@ -50699,6 +50798,9 @@ static void update_shots(void)
         if (!hit) hit = dino_shot(s->pos);             /* DinoPackun: the hit reaction; its egg and tail reflect */
         if (!hit && dd_shot(s->pos)) hit = 1;          /* Dodoryu, its hill */
         if (!hit && bsb_shot(s->pos)) hit = 1; /* BossStinkBugBomb */
+        if (!hit && pg_jet_hit(s->pos, 30.0f)) hit = 2; /* PenguinRacer in its race: isMsgStarPieceReflect, RaceFall (race.inc) */
+        if (!hit && bk_shot(s->pos)) hit = 1; /* Banekiti: isMsgStarPieceAttack (banekiti.inc) */
+        if (!hit && sy_shot(s->pos)) hit = 2; /* Syati: isMsgStarPieceReflect (syati.inc) */
         if (!hit && kj_jr_shot(s->pos)) hit = 2; /* KoopaJr (NPCActor): isMsgStarPieceReflect */
         if (!hit && km_shot(s->pos)) hit = 1; /* KameckFireBall */
         if (!hit) hit = pol_shot(s->pos); /* PoltaRock: isMsgStarPieceAttack; Polta: isMsgStarPieceReflect */
@@ -50710,7 +50812,8 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle, MeteorStrike, KeySwitch, PressureBase, ElectricBall */
+        if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
             if (!in->ibubble || !row_shown(in->row) || vlen(vsub(s->pos, bubble_pos(in))) > 120.0f * 1.2f * sc->objs[in->row].scale[0]) continue;
@@ -50758,7 +50861,9 @@ static void update_shots(void)
             se_start(SE_OJ_COIN_FLOWER_BLOOM, &in->m[12]); /* exeSpout */
             row_turn[in->row] = 1; /* the flower stays, bloomed */
         }
-        if (hit || kcl_query(s->pos, 20.0f, h, 1)) { /* StarPiece::exeThrow: setReflect (hit 2), else kill */
+        int bound = !hit && kcl_query(s->pos, 20.0f, h, 1);
+        if (bound && hipsw_shot(h[0].inst)) hit = 1; /* sendMsgToBindedSensor: HipDropSwitch / HipDropTimerSwitch take it */
+        if (hit || bound) { /* StarPiece::exeThrow: setReflect (hit 2), else kill */
             float d;
             if (hit == 2) se_start(in_water(s->pos, up_at(s->pos, mario->up), &d) ? SE_OJ_STAR_PIECE_REFLECT_W : SE_OJ_STAR_PIECE_REFLECT, &s->pos.x);
             else { if (hit) se_start(SE_OJ_STAR_PIECE_HIT_ENEMY, &s->pos.x); piece_break(s->pos); }
@@ -55242,7 +55347,8 @@ int game_time_left(void) { return time_limit ? menu_time_limit_left() : -1; }
  * the PowerStar's declarer, slice.py STAR_DECLARERS), 1 LuigiTalkAfterRescued on; branchFunc: !isNearPlayer.
  * OnTree: put on the tree 16 short of the first face 500 ahead (initAfterPlacement); Mario's touch TreeTouch, his spin
  * / trample / hip drop TreeFall (back 4, up 20, gravity 1 a frame) to TreeLand, then Wait. Arrested: SW_A -> Leave.
- * ponytail: no reactions (trampled / spin / pointing / star piece: tryStartReactionAndPushNerve), no Teresa mode
+ * Wait: NPCActor's reactions (npc_reaction: trampled, spin, pointing, a star piece reflected on his body 50 at 50 up).
+ * ponytail: in his other nerves his body sensor is not listed, so a star piece flies through it (NPCActor's reflect), no Teresa mode
  * (AfraidSquat / Rise never), no message area, his star comes out of the declarer (star_pos) once the talk is over and
  * he is gone (makeActorDead), not the PowerStar demo model in his hands until the star is got (receiveOtherMsg), no shadow,
  * no Turn actions, no demo casts (tryRegisterDemoForLuigiAndKinopio: the DEMO chunk's casts by DemoGroupId) */
@@ -58629,8 +58735,15 @@ static void rr_update(GwRabbit *r, int i)
 }
 /* RunawayRabbit::receiveMsgPlayerAttack: a star piece (isMsgStarPieceAttack) on its Body (70 at Spine) while it runs
  * away (isEnableBlow): setVelocitySeparateHV away from the piece (sStarPieceHitAccelH / V 20), limitedStarPieceHitSound
- * (update_shots), its two sounds, BlowDamage. ponytail: no isMsgLockOnStarPieceShoot (the shot is not drawn to it), no
- * isMsgToEnemyAttackBlow / receiveMsgPush from other actors */
+ * (update_shots), its two sounds, BlowDamage. isMsgLockOnStarPieceShoot in any nerve: a shot with the pointer on its
+ * Body flies at it (gw_lock_on). ponytail: no isMsgToEnemyAttackBlow / receiveMsgPush from other actors */
+static void gw_lock_on(V3 o, V3 d, V3 *aim, float *best)
+{
+    for (int i = 0; gw.on && i < gw.nrr; i++) { /* its sensors valid from startRunnaway (Appear) until Stop's kill */
+        const GwRabbit *r = &gw.rr[i];
+        if (r->k.nrv != RR_NOACTIVE && r->k.nrv != RR_HIDE && r->k.nrv != RR_STOP) lock_on(o, d, vadd(r->k.pos, vmul(r->k.qy, 50.0f)), 70.0f, aim, best);
+    }
+}
 static int gw_shot(V3 p)
 {
     if (!gw.on) return 0;
