@@ -24,5 +24,7 @@ extern const unsigned char *gravity_off;
 int gravity_at(const Gravity *g, int n, const float p[3], float out[3]);
 /* Forget the bounding spheres gravity_at keeps for the last gravity array (a new scene) */
 void gravity_reset(void);
+/* Its bounds and grid tables from the arena (mem_alloc) for a scene's gravities: once, from game_init (none: walk over all) */
+void gravity_alloc(const Gravity *g, int n);
 
 #endif
