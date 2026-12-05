@@ -10592,6 +10592,7 @@ static void gcap_release(Player *m)
 }
 
 /* returns 1 while the capture holds Mario */
+static V3 m_center_pos(void);
 static int gcap_update(Player *m)
 {
     static int prev_a;
@@ -10628,12 +10629,15 @@ static int gcap_update(Player *m)
     }
     if (gcap.phase == 1) { /* the ribbon on its way: Mario still free */
         float range = in->gcap > 1 ? 3400.0f : r->arg[1] > 0 ? (float)r->arg[1] : 2500.0f; /* getPointableRange */
-        if ((!a && gcap.t > 30) || vlen(vsub(tp, vadd(m->pos, vmul(m->up, BODY_RADIUS)))) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
-        if (gcap.t >= 30 && in->gcap == 4) { gcap.phase = 0; dome_bind(); return 0; } /* AstroDomeBlueStar: its own bind */
-        if (gcap.t >= 30) { /* requestBind: zeroVelocity; _E4 Mario's place off its own (his center), _124 1, _BC his base
+        /* exeCapture: GCapture at getPlayerCenterPos (_2A0); tryCancelCapture past step 40, or A let go past step 30, or
+         * the target out of its range; the bind sensor valid from step 30, where Mario's auto rush binds (requestBind) */
+        int cstep = gcap.t - 1;
+        if (cstep > 40 || (!a && cstep > 30) || vlen(vsub(tp, m_center_pos())) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
+        if (cstep >= 30 && in->gcap == 4) { gcap.phase = 0; dome_bind(); return 0; } /* AstroDomeBlueStar: its own bind */
+        if (cstep >= 30) { /* requestBind: zeroVelocity; _E4 Mario's place off its own (his center), _124 1, _BC his base
                               * matrix's quat, _F0 zero */
             gcap.phase = 2; gcap.t = 0; gcap.vel = v3(0, 0, 0); m->hip = 0;
-            gcap.pos = vadd(m->pos, vmul(m->up, BODY_RADIUS));
+            gcap.pos = m_center_pos();
             gcap.e4 = vsub(m->pos, gcap.pos); gcap.gap = 1.0f;
             gcap.bc = q_from_axes(vnorm(vcross(m->up, m->face)), m->up, m->face); gcap.f0 = v3(0, 0, 0);
         }
@@ -10688,11 +10692,17 @@ static int gcap_update(Player *m)
             gcap.vel = vmul(gcap.vel, 0.99f);
         }
         if (gcap.phase != 3 || gcap.t) { /* (the hold's switch above starts its nerve next frame) */
-            if (recap >= 0) { /* tryRecapture: decideTractTarget */
+            /* tryBreak: the swing, Z, isReleaseForce (GCaptureTarget: dead), releaseDistance; exeTraction tries it before
+             * tryRecapture, exeHold / exeRecapture after */
+            int brk_now = brk || (in->gcap == 1 && !row_shown(in->row)) || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, c)) <= r->arg[0]);
+            if (gcap.phase == 2 && brk_now) {
+                if (brk && mario_anim) mario_play(brk, 1.0f, 0);
+                gcap.phase = 5; gcap.t = 0;
+            } else if (recap >= 0) { /* tryRecapture: decideTractTarget */
                 if (recap != gcap.target) se_start(SE_OJ_MAGIC_PNT_G_ON, &insts[recap].m[12]);
                 gcap.target = recap; gcap.phase = 4; gcap.t = 0;
             } else if (gcap.phase == 4 && step > 15) { gcap.phase = 2; gcap.t = 0; } /* tryRetraction */
-            else if (brk || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, c)) <= r->arg[0])) { /* tryBreak (releaseDistance) */
+            else if (brk_now) {
                 if (brk && mario_anim) mario_play(brk, 1.0f, 0);
                 gcap.phase = 5; gcap.t = 0;
             }
@@ -21328,6 +21338,7 @@ static V3 m_wall_pos(const Player *m) /* getWallPos */
     return mw.c;
 }
 static int m_front_wall_on(void) { return mw.w8; }  /* mMovementStates._8 */
+static V3 m_center_pos(void) { return mw.c; }       /* MR::getPlayerCenterPos (_2A0) */
 static int m_shadow_on(void) { return mw.s2; }      /* _45C->isValid() */
 static int m_shadow_wall_code(int code) { return mw.s2 && m_wall_code_is(&mw.shadow, code); } /* getWallCodeString(_45C) == */
 static int m_ground_wall_code(int code) { return m_wall_code_is(&m_gtri, code); }            /* (mGroundPolygon) */
