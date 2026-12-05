@@ -51,6 +51,16 @@ int main(void)
     gd_set_star("TestAGalaxy", 1); gd_set_star("TestBGalaxy", 1); /* 7 stars: EventKinopioExplorerOrganize */
     assert(gd_star_num() == 7 && gd_astro_result(1) && !gd_astro_result(3) && !gd_astro_result(11));
 
+    /* MessageAlreadyRead: a message's bit on, saved with the game data */
+    assert(!gd_message_read(2));
+    gd_message_read_on(2); gd_message_read_on(3);
+    assert(gd_message_read(2) && gd_message_read(3) && !gd_message_read(1) && gd_value("MessageAlreadyRead") == 0xC);
+    static u8 buf[1 << 16];
+    int n = gd_serialize(buf, sizeof buf);
+    assert(n > 0);
+    gd_reset();
+    assert(!gd_message_read(2));
+    assert(gd_deserialize(buf, n) && gd_message_read(2) && gd_message_read(3) && !gd_message_read(0));
     printf("gamedata: ok\n");
     return 0;
 }

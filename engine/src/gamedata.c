@@ -617,6 +617,9 @@ int gd_astro_result(int i)
     }
     return i >= 0 && i < 28 && flag[i] && gd_flag_is_on(flag[i]); /* 11 isKinopioExplorerCompleteTrickComet: false */
 }
+/* EventUtil.cpp: the MessageAlreadyRead value's bits (a message's _B) */
+void gd_message_read_on(int bit) { gd_set_value("MessageAlreadyRead", gd_value("MessageAlreadyRead") | 1 << bit); } /* onMessageAlreadyRead */
+int gd_message_read(int bit) { return (gd_value("MessageAlreadyRead") & 1 << bit) != 0; }                         /* isOnMessageAlreadyRead */
 
 int gd_luigi_hiding_galaxy_scenario(const char *g, int scen) /* MR::isLuigiHidingGalaxyAndScenario */
 {

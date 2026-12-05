@@ -14027,9 +14027,11 @@ static void tk_update_message(Talker *t)
             t->node_data = nx && nx->type == 2 ? nx->index : -1;
         }
     }
-    if (t->talk == 2)
+    if (t->talk == 2) {
         for (int i = 0; i < t->nhist; i++)
             if (t->hist[i] == t->msg_idx) t->talk = 0;
+        if (t->b_flag != -1 && gd_message_read(t->b_flag)) t->talk = 0; /* isOnMessageAlreadyRead(_B) */
+    }
 }
 static int tk_next_node(const Talker *t) /* getNextNode */
 {
@@ -14171,7 +14173,9 @@ static void tk_root_pre(Talker *t, int arg) /* rootNodePre: branches taken by th
                    n->next == 18 ? gd_any_left_supply() : n->next < 28 && tk_astro[n->next];
             break;
         }
-        default: cond = 0; /* Boo, star appeared, time-keep demo, already read, LED */
+        case 13: cond = gd_message_read((s8)n->next); break; /* MR::isOnMessageAlreadyRead(mNextIdx) (the US data's 13:
+                                                              * the mailtoad's Kinopio095, its bit 1) */
+        default: cond = 0; /* Boo, star appeared, time-keep demo, LED */
         }
         tk_branch(t, cond);
     }
@@ -14208,6 +14212,7 @@ static void tk_read(Talker *t) /* readMessage */
         if (!seen && t->nhist < 16) t->hist[t->nhist++] = (u16)t->msg_idx;
         t->talk = 0;
     }
+    if (t->b_flag != -1) gd_message_read_on(t->b_flag); /* TalkNodeCtrl::readMessage: onMessageAlreadyRead(_B) */
 }
 static int tk_select(const Talker *t) { return t->node_data == 0; }
 static const u16 *tk_message(const Talker *t) { return t->msg >= 0 ? tk_text + tk_msg[t->msg].off : NULL; }
