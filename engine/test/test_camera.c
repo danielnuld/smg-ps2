@@ -153,6 +153,17 @@ int main(void)
         camera_reset_held = 0;
         assert(near_v(e, vadd(w, TB_R(TB_P(0.5f - 1.5707963f))), 0.5f));
     }
+    { /* CAM_TRIPOD_PLANET: Mario on top of a planet at the origin, the axis Z: the eye on the -Z side, angleA up */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_TRIPOD_PLANET; c.dist = 1500; c.angle_a = 0.3f; c.flags = 12; c.axis[2] = 2; c.fovy = 45;
+        CamTarget t = {v3(0, 1000, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        V3 e, w, u;
+        cam_run(&c, &t, 1, 3, &e, &w, &u);
+        assert(near_v(w, t.pos, 0.5f));
+        assert(near_v(e, vadd(t.pos, v3(0, 1500 * sinf(0.3f), -1500 * cosf(0.3f))), 0.5f));
+        assert(near_v(u, v3(0, cosf(0.3f), sinf(0.3f)), 1e-3f));
+    }
     camera_tripod_joint = NULL;
     printf("test_camera ok\n");
     return 0;

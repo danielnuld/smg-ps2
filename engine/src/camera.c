@@ -806,6 +806,22 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = pose_m ? to_local(pose_m, u, 0) : u;
         break;
     }
+    case CAM_TRIPOD_PLANET: { /* CameraTripodPlanet.cpp calc, in the zone frame (CamTranslatorTripodPlanet: wpoint the
+                               * planet's centre, axis (unit; zero: Y) the side the camera looks from, angleA / angleB
+                               * the turn about X / Y, dist). The frame (side, up from the centre to Mario, front against
+                               * the axis) at the watch point x RotY(angleB) x RotX(-angleA): the eye dist along its Z */
+        V3 ru = vsub(t->pos, vec(p->wpoint));
+        if (near_zero(ru)) { *eye = type_eye; *up = type_up; break; } /* returns nullptr: the pose kept */
+        ru = vnorm(ru);
+        V3 rf = vmul(near_zero(vec(p->axis)) ? Y : vnorm(vec(p->axis)), -1.0f);
+        V3 rs = vnorm(vcross(ru, rf));
+        rf = vcross(rs, ru);
+        V3 z = rot_axis(rot_axis(v3(0, 0, 1), v3(1, 0, 0), -p->angle_a), Y, p->angle_b);
+        V3 y = rot_axis(rot_axis(Y, v3(1, 0, 0), -p->angle_a), Y, p->angle_b);
+        *eye = vadd(w, vmul(vadd(vadd(vmul(rs, z.x), vmul(ru, z.y)), vmul(rf, z.z)), p->dist));
+        *up = vadd(vadd(vmul(rs, y.x), vmul(ru, y.y)), vmul(rf, y.z));
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
