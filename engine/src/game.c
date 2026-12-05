@@ -2919,6 +2919,7 @@ static void area_types_reset(void);
 static u32 scene_seq; /* game_init counts the scenes (row_list) */
 static int swing_perm; /* (MarioActor::_EEB: its section) */
 static void msnow_init(void);
+static void wsh_init(void);
 /* FurDrawer::createFurMap's draws on its 32 x 32 map: per layer type, while i < height x width x mDensity (0.8, 0.6,
  * 0.3, 0.09: 820 + 615 + 308 + 93 hairs), getRandom(0, 1) for y, then for x */
 static void fur_map_draws(void)
@@ -2934,6 +2935,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     sc = s;
     mr_random_seed_stage(game_stage_name); /* GameSystemSceneController::initializeScene, before the scene is made */
     msnow_init(); /* StageDataHolder::initPlacement: the player first (initPlacementMario), its MarineSnow's 48 draws */
+    wsh_init(); /* then MarioActor::init2's initDrawAndModel: its random masks' 128 */
     area_types_reset();
     scene_seq++;
     cube_bgm_invalid = 0; /* AudSceneMgr::startScene */
@@ -55681,6 +55683,24 @@ static float wsh_cylinder(const Row *r, V3 *dir) /* calcCylinderToCenter */
     *dir = vnorm(v);
     return (float)r->arg[0];
 }
+static void wsh_random_tex(float d) /* updateRandomTexture: the other mask, each texel up 4 with the chance 1 - d / 1000, else down 1 */
+{
+    wsh.cur = 1 - wsh.cur;
+    float prob = 1.0f - d / 1000.0f;
+    prob = prob < 0.0f ? 0.0f : prob > 1.0f ? 1.0f : prob;
+    for (int k = 0; k < 64; k++) {
+        int al = (wsh.mask[wsh.cur][k] >> 4) + (mr_random() < prob ? 4 : -1);
+        wsh.mask[wsh.cur][k] = (unsigned char)((al < 0 ? 0 : al > 15 ? 15 : al) << 4);
+    }
+}
+static void wsh_init(void) /* MarioActor::initDrawAndModel (MarioActorDraw.cpp:137): new masks, _B88 0, updateRandomTexture(1000)
+                            * twice: 128 draws of the scene's stream right after MarineSnow's 48 (random parity) */
+{
+    memset(wsh.mask, 0, sizeof wsh.mask);
+    wsh.cur = 0;
+    wsh_random_tex(1000.0f);
+    wsh_random_tex(1000.0f);
+}
 static void wall_shade_calc(void)
 {
     static u32 at;
@@ -55710,13 +55730,7 @@ static void wall_shade_calc(void)
     }
     wsh.pos = hp; wsh.n = n;
     if (!fading) wsh.d = 0.9f * wsh.d + 0.1f * vlen(vsub(hp, mw.c));
-    wsh.cur = 1 - wsh.cur; /* updateRandomTexture */
-    float prob = 1.0f - wsh.d / 1000.0f;
-    prob = prob < 0.0f ? 0.0f : prob > 1.0f ? 1.0f : prob;
-    for (int k = 0; k < 64; k++) {
-        int al = (wsh.mask[wsh.cur][k] >> 4) + (frand(0.0f, 1.0f) < prob ? 4 : -1);
-        wsh.mask[wsh.cur][k] = (unsigned char)((al < 0 ? 0 : al > 15 ? 15 : al) << 4);
-    }
+    wsh_random_tex(wsh.d);
     wsh.on = 1;
 #ifdef PUT_TEST
     { static int t; if (t++ % 60 == 0) printf("wall shade: row %d cyl %d fading %d dist %d at %d %d %d" "\n", wsh.row, wsh.cyl, fading, (int)wsh.d, (int)hp.x, (int)hp.y, (int)hp.z); }
