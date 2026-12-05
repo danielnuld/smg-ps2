@@ -219,6 +219,8 @@ typedef struct {
     int jump_kind;      /* _430: 0-2 jump / 2nd / 3rd, 4 turn, 5 long jump, 6 back flip, 7 wall, 8 spin, 13 launched */
     int land_timer;     /* _3CE: frames on the ground since landing */
     int land_type;      /* _3E: 2 after the ScenarioStarter's flight (ステージインB landing) */
+    int f10_23;         /* _10._23: set by tryJump, cleared by tryDrop and a rush's resetCondition (the binder offset's
+                         * air ease) */
     int air_timer;      /* _3BC: frames since take-off */
     int squat, wall;    /* mMovementStates._A; touching a wall this frame (wall_n valid) */
     int slip_keep;      /* _41C: frames Mario may still stand on a 60-85 degree slope before it slips (15 only after a
@@ -312,6 +314,8 @@ static void mario_trample_auto(void); /* doTrampleJump on an ATYPE_PLAYER_AUTO_J
  * SpinDriverPathDrawer (SpinDriverPathDrawer.cpp: a textured strip along the path, SpinDriverPath.arc's textures; the
  * renderer has no strip draw and the packs no such textures) */
 typedef struct { float x, y, z, w; } Quat; /* JGeometry TQuat4f (q_* below) */
+typedef struct { V3 s, d1, d2, d3; float len; int lin; } RPart; /* RailPart: LinearRailPart (mStart, mCtrlDegree1) or
+                                                                * BezierRailPart (mStart, mCtrlDegree1-3), mLength */
 typedef struct {
     V3 pos;
     int flight, cool;
@@ -319,6 +323,9 @@ typedef struct {
     int start;        /* ShootStart frames: 45 SuperSpinDriver, 20 SpinDriver */
     const float *pts; /* NULL: no rail, Mario leaves with `kick` */
     u32 npts;
+    RPart *rp;        /* its BezierRail's parts (NULL: the polyline pts), rc their end coords (mPointCoords) */
+    float *rc;
+    int nrp;
     int parab;
     V3 py, pz, off;   /* parabola axes / rail start offset */
     float pa, pv, plen, len;
@@ -349,6 +356,7 @@ static void init_launch(Launch *L, const Row *r, const float *pts, u32 np, int p
 static void launch_init_pose(const Launch *L, V3 *u, V3 *f, V3 *sd);
 static void launch_play(const Launch *L, const char *clip);
 static V3 launch_pos(const Launch *L, float t);
+static int launch_brail(Launch *L, const float *pts, u32 np, const float *raw, u32 nraw);
 
 /* Mario constants: MC (Petari MarioConst.cpp gMarioConstDefault, tools/mario_const.py) */
 #define SPIN_TIME 25              /* setPunchHitTimer(0x19): the spin's hit frames */
@@ -2808,6 +2816,12 @@ static int m_rush_end; /* the frame a ScenarioStarter's rush ended: endRush set 
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
 static int near0(V3 v);
 static int v_near0(V3 v, float t);
+static Tri m_gtri;
+static const char *m_rush_host(void);
+static int m_ground0; /* mMovementStates._1 and _368 as the frame starts (update_mario_): updateGravityVec runs in
+                       * updateBehavior before Mario::update's checkGround, so the take-off's and the landing's frames
+                       * keep the offset of the frame before */
+static V3 m_gn0;
 static void m_upd_2C4(const Player *m)
 {
     V3 old = m_2C4;
@@ -2833,12 +2847,17 @@ static void m_upd_2C4(const Player *m)
     /* updateGravityVec: on the ground x 70 along mHeadVec blended by _984 to the ground's normal (_368), or by half of
      * it to _380 when last frame's checkAllWall met another slope (mDrawStates._F): Mario's head, not the gravity (after
      * a flight it leans with his pose, smg-native g 1 _2C4 (33, 50, 36)) */
-    if (m->grounded) {
+    if (m_ground0) {
         V3 up;
-        if (!blend_sphere(m_headv, m_dF ? m_380 : m->ground_n, &up, m_dF ? 0.5f * m_984 : m_984)) up = m_headv;
+        if (!blend_sphere(m_headv, m_dF ? m_380 : m_gn0, &up, m_dF ? 0.5f * m_984 : m_984)) up = m_headv;
         m_2C4 = vmul(vlen(up) > 1e-3f ? vnorm(up) : m->up, m->squat ? 50.0f : 70.0f);
     }
-    else m_2C4 = vadd(vmul(m_2C4, 0.9f), vmul(m->up, 7.0f));
+    else { /* off the ground eased to -gravity x 70: by 0.5 a frame after tryJump (_10._23) or in a rush (_934), unless
+            * the gravity is held (_334) or his ground polygon is 59 degrees or steeper; else by 0.1 */
+        V3 gp = tri_n(&m_gtri);
+        float k = (m->f10_23 || m_rush_host()[0] != '-') && !m_334 && (near0(gp) || angle_d(m, gp) < 59.0f) ? 0.5f : 0.1f;
+        m_2C4 = vadd(vmul(m_2C4, 1.0f - k), vmul(m->up, 70.0f * k));
+    }
     if (m_3AA) { /* the new offset eased in from the old one over 15 frames */
         m_3AA--;
         float rate = (float)m_3AA / 15.0f;
@@ -3400,9 +3419,11 @@ void game_init(const Scene *s, const unsigned char *blob)
         const float *pts = r->path >= 0 ? find_rail(blob, r->zone, r->path, &np, &closed) : NULL;
         Launch *L = &launches[nlaunches];
         u32 nraw = 0;
-        if (pts) find_rail_of(blob, r->zone, r->path, &nraw, &closed, 1);
+        const float *raw = pts ? find_rail_of(blob, r->zone, r->path, &nraw, &closed, 1) : NULL;
         if (pts && np >= 2) {
             init_launch(L, r, pts, np, nraw <= 2 && r->type != t_starter); /* ScenarioStarter: SpinDriverShootPath::init, never parabolic */
+            L->rp = NULL; L->rc = NULL; L->nrp = 0;
+            if (!L->parab && !closed) launch_brail(L, pts, np, raw, nraw); /* (its RailRider's BezierRail) */
             if (r->type == t_starter) { /* ScenarioStarter: its rail as it is (mPosition = the rail's start), from the start */
                 L->pos = v3(pts[0], pts[1], pts[2]); L->off = v3(0, 0, 0);
                 L->starter = 1; L->initrot = r->arg[5] != -1 ? (float)r->arg[5] : 0.0f; /* arg5 mInitalPlayerRotation */
@@ -9782,13 +9803,104 @@ static V3 rail_at(const float *p, u32 n, float d)
     return v3(p[0], p[1], p[2]);
 }
 
-/* SpinDriverShootPath::calcPosition at t in 0..1 */
+/* BezierRail / RailPart (Map/BezierRail.cpp, RailPart.cpp): part i from pnt0[i] (control pnt2[i]) to pnt0[i + 1]
+ * (control pnt1[i + 1]), straight (LinearRailPart) when both controls sit on its ends; a position by coord
+ * (RailRider::calcPosAtCoord -> BezierRail::calcPos: getIncludedSection, then the part at getParam of the length into
+ * it). getLength is Simpson's rule over 10 pairs, floored to 1/1024; getParam five Newton steps to within 0.01. The
+ * packs keep pnt0 and slice.py's polyline (a curved part as 8 points, at t = k / 8): each curved part's controls are
+ * solved back from its points at 3 / 8 and 5 / 8. A part slice.py made straight (controls within 1 of its ends; the
+ * original's test is 0.1 a component) stays straight */
+static float clamp01(float f);
+static float rp_vel_len(const RPart *p, float t) /* getVelocityLength: |calcVelocity| */
+{
+    if (p->lin) return vlen(p->d1);
+    return vlen(vmul(vadd(vadd(p->d1, vmul(p->d2, 2.0f * t)), vmul(p->d3, t * t)), 3.0f));
+}
+static float rp_length(const RPart *p, float t1, float t2) /* BezierRailPart::getLength(t1, t2, 10) */
+{
+    const int k = 10;
+    float m3 = 0.5f * (rp_vel_len(p, t1) + rp_vel_len(p, t2)), delta = (float)((t2 - t1) * (1.0 / (k * 2.0)));
+    float l1 = 0.0f, l2 = 0.0f;
+    for (int seg = 1; seg <= k; seg++) {
+        l1 += rp_vel_len(p, t1 + delta * (float)(seg * 2 - 1));
+        if (seg != k) l2 += rp_vel_len(p, t1 + delta * (float)(seg * 2));
+    }
+    float x = (float)((1.0 / 3.0) * delta * (l1 * 4.0f + (m3 + l2 * 2.0f)));
+    return (float)floor(1024.0f * x) * (1.0f / 1024.0f);
+}
+static float rp_param(const RPart *p, float t) /* RailPart::getParam */
+{
+    if (p->lin) return t / p->len;
+    float param = t / p->len, length = rp_length(p, 0.0f, param);
+    if (fabsf(t - length) <= 0.01f) return param;
+    for (int i = 0; i < 5; i++) {
+        param = clamp01(param + (t - length) / rp_vel_len(p, param));
+        length = rp_length(p, 0.0f, param);
+        if (fabsf(t - length) <= 0.01f) return param;
+    }
+    return clamp01(param);
+}
+static V3 rp_pos(const RPart *p, float t) /* RailPart::calcPos */
+{
+    if (p->lin) return vadd(vmul(p->d1, t), p->s);
+    return vadd(vadd(vadd(p->s, vmul(p->d1, 3.0f * t)), vmul(p->d2, 3.0f * t * t)), vmul(p->d3, t * t * t));
+}
+static V3 brail_pos(const Launch *L, float c) /* BezierRail::calcPos (open: normalizePos clamps to its length) */
+{
+    float pos = c < 0.0f ? 0.0f : c > L->rc[L->nrp - 1] ? L->rc[L->nrp - 1] : c, at = pos;
+    int i = 0;
+    while (i < L->nrp - 1 && L->rc[i] <= pos) i++; /* getIncludedSection: the first part ending past it, or the last */
+    if (i) at = pos - L->rc[i - 1];
+    const RPart *pt = &L->rp[i];
+    at = at < 0.0f ? 0.0f : at > pt->len ? pt->len : at;
+    return rp_pos(pt, rp_param(pt, at));
+}
+static void rp_set(RPart *p, V3 a, V3 b, V3 c, V3 d) /* RailPart::init: straight or BezierRailPart::set */
+{
+    V3 v21 = vsub(b, a), v20 = vsub(c, b), v19 = vsub(d, c), v18 = vsub(v20, v21), v17 = vsub(v19, v20);
+    p->lin = 0; p->s = a; p->d1 = v21; p->d2 = v18; p->d3 = vsub(v17, v18);
+    p->len = rp_length(p, 0.0f, 1.0f);
+}
+static int launch_brail(Launch *L, const float *pts, u32 np, const float *raw, u32 nraw) /* its BezierRail (1: made) */
+{
+    if (nraw < 2) return 0;
+    RPart *rp = mem_alloc(MEM_OBJECTS, (nraw - 1) * sizeof(RPart));
+    float *rc = mem_alloc(MEM_OBJECTS, (nraw - 1) * sizeof(float)), coord = 0.0f;
+    u32 k = 0;
+#define RP_V(q, i) v3((q)[3 * (i)], (q)[3 * (i) + 1], (q)[3 * (i) + 2])
+    for (u32 i = 0; i + 1 < nraw; i++) {
+        V3 a = RP_V(raw, i), d = RP_V(raw, i + 1);
+        if (k + 1 < np && vlen(vsub(RP_V(pts, k + 1), d)) < 0.01f) { /* straight */
+            rp[i].lin = 1; rp[i].s = a; rp[i].d1 = vsub(d, a); rp[i].len = vlen(rp[i].d1);
+            k++;
+        } else if (k + 8 < np && vlen(vsub(RP_V(pts, k + 8), d)) < 0.01f) { /* curved: b, c from B(3 / 8), B(5 / 8) */
+            float t1 = 0.375f, t2 = 0.625f, u1 = 1.0f - t1, u2 = 1.0f - t2;
+            float w1a = 3.0f * t1 * u1 * u1, w2a = 3.0f * t1 * t1 * u1, w1b = 3.0f * t2 * u2 * u2, w2b = 3.0f * t2 * t2 * u2;
+            V3 r1 = vsub(RP_V(pts, k + 3), vadd(vmul(a, u1 * u1 * u1), vmul(d, t1 * t1 * t1)));
+            V3 r2 = vsub(RP_V(pts, k + 5), vadd(vmul(a, u2 * u2 * u2), vmul(d, t2 * t2 * t2)));
+            float det = w1a * w2b - w2a * w1b;
+            V3 b = vmul(vsub(vmul(r1, w2b), vmul(r2, w2a)), 1.0f / det), c = vmul(vsub(vmul(r2, w1a), vmul(r1, w1b)), 1.0f / det);
+            rp_set(&rp[i], a, b, c, d);
+            k += 8;
+        } else return 0; /* (the polyline is not slice.py's of these points) */
+        coord += rp[i].len;
+        rc[i] = coord;
+    }
+#undef RP_V
+    L->rp = rp; L->rc = rc; L->nrp = (int)nraw - 1;
+    L->len = coord; /* BezierRail::getTotalLength: mPointCoords' last */
+    return 1;
+}
+
+/* SpinDriverShootPath::calcPosition at t in 0..1: RailRider::calcPosAtCoord(t x its total length), plus the start
+ * offset eased out (getEaseOutValue(normalize(t, 0, 0.5), 1, 0, 1)) */
 static V3 launch_pos(const Launch *L, float t)
 {
     if (L->parab)
         return vadd(L->pos, vadd(vmul(L->py, t * (L->pv + L->pa * t)), vmul(L->pz, L->plen * t)));
     float h = t < 0.5f ? t / 0.5f : 1.0f;
-    return vadd(rail_at(L->pts, L->npts, t * L->len), vmul(L->off, 1.0f - sinf(h * 1.5707963f)));
+    V3 r = L->rp ? brail_pos(L, t * L->len) : rail_at(L->pts, L->npts, t * L->len);
+    return vadd(r, vmul(L->off, 1.0f - sinf(h * 1.5707963f)));
 }
 
 static void init_launch(Launch *L, const Row *r, const float *pts, u32 np, int parab)
@@ -9948,6 +10060,7 @@ static void m_end_bind_jump(Player *m, int mode, V3 v, u32 flags);
 static void m_force_power_jump(Player *m, V3 v, int a2);
 static void mario_away_jump(void);
 static void m_force_free_jump(Player *m, V3 v);
+static V3 m_jv(const Player *m);
 
 /* Test builds: Mario put `d` from the first shown SpinDriver (small) / SuperSpinDriver (its Capture within 240), no spin */
 int game_test_capture(int small, float d)
@@ -10159,6 +10272,17 @@ static int update_launch(Player *m)
      * zeroed and a start 100 up, from a Dolphin reading, left him 6 off). (#832: HeavenlyBeach 2 / TamakoroExLv2, where
      * the path ends under a raised ground, not run again) */
     m_power_jump(m, step);
+    /* The original's frame order: the ScenarioStarter's last RailMove step ends the bind before MarioActor's movement,
+     * so that frame is a free one (Mario::mVelocity the power jump's _9C, his place the path's end: smg-native's frame
+     * before g 0) and he lands the next (g 0). Here that free frame and the landing are one (Mario's update runs on
+     * after this): his velocity is left as the carried step, read as the landing frame's _16C (updateAndClearStride
+     * Parameter), whose checkHeadPoint ball (_3E: at his cap + 2 x _16C) pushes his velocity off the slope ahead, the
+     * gravity part cut by checkForceGrounding: the original's (1.42, 0, 0.53) at g 0 */
+    if (L->starter) { /* (the free frame: from the step before the end, its move tryForcePowerJump's procJump left as
+                       * mVelocity: _9C less a frame of gravity, 0.9 under the path's end) */
+        m->vel = m_jv(m);
+        m->pos = vadd(m->pos, vsub(m->vel, step));
+    }
     if (L->starter) m->land_type = 2; /* MarioActor::endRush: ATYPE_SCENARIO_STARTER_BIND */
     else if (L->start >= 45) { m->land_type = 1; m_land_head = vlen(m_headv) > 0.5f ? m_headv : m->up; } /* SuperSpinDriver's
                               * ATYPE_SPIN_CANNON_BIND, a land-effect rush sensor, flags 0xC0000000: _3E 1 */
@@ -19121,6 +19245,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     mario_smoke(SMOKE_JUMP); /* 共通跳躍 (water only) */
     int squat = m_check_squat(m, 1);
     m->squat_lock = 1; m->slip_up_fwd = 0; /* _21, _29 */
+    m->f10_23 = 1;
     if (m->land_timer > MC.mJumpConnectTime || !m->connect) m->jump_kind = 0;
     else m->jump_kind = m->jump_kind + 1;
     if (m->jump_kind > 2) m->jump_kind = 0;
@@ -19295,6 +19420,14 @@ static void m_force_power_jump(Player *m, V3 v, int a2)
     m->spin_lock = 0;
     m->drop_free = vdot(v, m->up) < 0; /* _20: no drop speed cap */
     m_reset_tornado(m); /* (tryForceJump) */
+    { /* tryForceJump's procJump(false), _2F on through it: the jump's first frame at once (mVelocity the vector, then
+       * its gravity); tryForcePowerJump then zeroes _3BC again */
+        int nw = m->no_air_walk;
+        m->no_air_walk = 1;
+        m_proc_jump(m, 0);
+        m->no_air_walk = nw;
+        m->air_timer = 0;
+    }
     if (m->rabbit) { m->rb26 = 1; if (m->jump_kind != 12) m->rb68 = 1; } /* mRabbit->forceJump */
 }
 /* MarioActor::endRush's jumps (MarioActorRush.cpp), by RushEndInfo's mode and _20 flags (PlayerUtil.cpp's
@@ -19338,6 +19471,8 @@ static void m_force_free_jump(Player *m, V3 v)
     m->jump_from = m->pos;
     m->s42C = 0; m->s76C = 0;
     m_reset_tornado(m); /* (tryForceJump) */
+    m_proc_jump(m, 0); /* tryForceJump's procJump(false); tryForceFreeJump then zeroes _3BC again */
+    m->air_timer = 0;
     m->air_spin = MC.mAirWalkTime;
     if (player_mode == PM_BEE) mario_sound("ハチ体力完全回復");
     if (m->rabbit) m->rb26 = 1; /* mRabbit->forceJump (kind 12: _68 kept) */
@@ -22270,7 +22405,7 @@ static void m_try_drop(Player *m)
     }
     m->jump_kind = 0;
     m_proc_jump(m, 1);
-    m->jumping = 1; m->connect = 0; m->digital = 1; m->hip = 0;
+    m->jumping = 1; m->connect = 0; m->digital = 1; m->hip = 0; m->f10_23 = 0;
     if (m_anim_on("坂すべり上向きうつぶせ") || m_anim_on("坂すべり下向きあおむけ")) m->air_lock = 0xF; /* _428 */
     if (player_mode == PM_BEE) { m->s408 = MC.mBeeGravityPowerTimeD; m->air_timer = MC.mBeeAirWalkInhibitTimeD - 5; }
     if (m_anim_on("ショート着地")) m->s23 = 1;
@@ -22383,6 +22518,7 @@ static void m_decide_slip_up(Player *m)
  * itself is in (not a floor nor ceiling) is the wall of its side (0.707 either way). _400 (each frame a front wall
  * while counted down) has no setter in Petari (Mario.cpp only clears it): not kept. ponytail: _F44 (the binder off
  * while through or as Teresa) not kept */
+static int m_front_met; /* checkAllWall met a front face this frame (mFrontWallTriangle set: the MLOG wall column) */
 static V3 m_front_tri_n; /* mFrontWallTriangle's normal, kept when no front wall is met (Mario::checkStep reads it bare) */
 static void m_check_all_wall(Player *m)
 {
@@ -22447,6 +22583,7 @@ static void m_check_all_wall(Player *m)
         walls[facing >= 0.707f ? 2 : facing <= -0.707f ? 0 : 1] = 16;
     }
     mw.w8 = mw.w19 = mw.w1A = mw.w32 = mw.w33 = 0;
+    m_front_met = walls[0] >= 0;
     if (fwd) walls[1] = walls[2] = -1; /* (forwardCheck) */
     if (teresa) /* isPlayerModeTeresa: not from the far side */
         for (int k = 1; k < 3; k++)
@@ -25772,6 +25909,8 @@ static void update_mario(void)
     if (hg.timer) hg.timer--; /* mHangTimer */
     if (swing_inhibit) swing_inhibit--; /* MarioActor::movement: _EF6 */
     update_mario_();
+    if (m_rush_host()[0] != '-') mario->f10_23 = 0; /* beginRush's resetCondition clears _10 (tryJump sets _10._23
+                                                    * again, not in a rush) */
     update_tornado_mario(mario);
     mario_sensor_update(mario); /* SensorHitChecker: his sensors after his move */
     carry_inst = -1; carry_d = v3(0, 0, 0);
@@ -26150,6 +26289,7 @@ static void update_mario_(void)
     }
     Player *m = mario;
     V3 up0 = m->up;
+    m_ground0 = m->grounded; m_gn0 = m->ground_n;
     /* updateGravityVec with no gravity at him (_24C zero: MysteryGravityRoomPlanet, whose cube gravity is its shadows'
      * only): on the ground his gravity is the ground's normal turned over (-_368), in the air the last one (_240) */
     static int zero_prev;
@@ -26650,9 +26790,9 @@ static void update_mario_(void)
                       * past MR::diffAngleAbs(_368, n) > 30.0 (radians, at most pi; the same in the US main.dol, 802D05B8): not ported */
 
     /* MarioActor's Binder (initBinder 60, setBinderOffsetVec _2C4): radius 60 round his place + _2C4, up x 70 on the
-     * ground (50 squatting), eased 0.1 a frame to -gravity x 70 off it; checkGround keeps him on the ground. Hanging his
-     * binder is off (MarioHang _F44). As Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
-     * _984), the 0.5 ease on _10._23 / _934 not kept */
+     * ground (50 squatting), eased 0.1 (0.5 after a jump or in a rush) a frame to -gravity x 70 off it (m_upd_2C4);
+     * checkGround keeps him on the ground. Hanging his binder is off (MarioHang _F44). As Teresa he keeps one 50 sphere
+     * 50 up */
     if (m2.on || m2.circ) { /* writeBackPhyisicalVector in 2D: his place on the plane through _688, eased to the centre */
         V3 d = vsub(m->pos, m2.v688);
         m->pos = vadd(m2.v688, vsub(d, vmul(m2.v6A0, vdot(d, m2.v6A0))));
@@ -62995,7 +63135,9 @@ void game_update(void)
             if (m_group_on(mario_anim_groups[i].jp)) xan = mario_anim_groups[i].jp;
         printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f wn %.4f %.4f %.4f F%d pm %d jk %d rh %s ho %s %08x\n",
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
-               (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
+               (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping,
+               mw.w8 || mw.w19 || mw.w1A || m_front_met, /* the oracle's wall: Mario::getWallPolygon valid (_8, _19, _1A's
+                                                          * triangle, else mFrontWallTriangle), not the binder's */
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
                mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mario->jump_kind, m_rush_host(), mlog_held(), mr_seed);
     }
