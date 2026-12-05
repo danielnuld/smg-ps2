@@ -36358,8 +36358,8 @@ static void tw_update(Kuribo *k)
     if (vlen(k->qz) < 1e-3f) k->qz = k->front;
     if (k->nrv == TW_HIT) return;
     if (mario_touch(k->pos, 60.0f)) { /* attackSensor */
-        if (!mario->hurt_timer) { mario_attack(ATK_STRONG, k->pos); w_nrv(k, TW_HIT); }
-        else { V3 d = vtangent(vsub(mario->pos, k->pos), mario->up); if (vlen(d) > 1e-3f) mario->pos = vadd(mario->pos, vmul(vnorm(d), 5.0f)); } /* sendMsgPush */
+        if (!mario->hurt_timer && mario_attack(ATK_STRONG, k->pos)) w_nrv(k, TW_HIT); /* sendMsgEnemyAttackStrong */
+        else mario_push_out(k->pos, 60.0f); /* else sendMsgPush */
     }
 }
 
