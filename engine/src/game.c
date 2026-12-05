@@ -37062,8 +37062,9 @@ static void draw_shadow(V3 pos, V3 up, V3 front, float rs, float rf, float off, 
  * Its eyes' BTPs as each nerve starts them (Open, Blink every 60 in Wait / Walk, Search, Blink in Pursue, Cry, Angry,
  * BlinkTwice when pushed or recovering; again as its no-push time _E4 runs out), pushed its AnimScaleController
  * squashes it (startAndAddScaleVelocityY 0.15 from Mario, 0.1 from an enemy).
- * ponytail: no star pointer bind (WalkerStateBindStarPointer), no PressDown (the binder has no roof), no move
- * limit collision; an explosion punches it as a shell does; the ink's Wait clip is not played */
+ * Pressed between a roof and the ground (tryPressed): PressDown (HipDropDown, Cry, STOMPED_L; 180), a coin.
+ * ponytail: no star pointer bind (WalkerStateBindStarPointer), no move limit collision; an explosion punches it as a
+ * shell does; the ink's Wait clip is not played */
 #define TAKO_INKS 16
 static struct { V3 pos, vel; int t, on, bound; } tinks[TAKO_INKS];
 enum { TH_NONACTIVE, TH_WAIT, TH_WALK, TH_FINDTURN, TH_FIND, TH_PURSUE, TH_COOLDOWN, TH_ATTACKSIGN, TH_ATTACK, TH_ATTACKSUCCESS,
@@ -37284,6 +37285,9 @@ static void takohei_update(Kuribo *k)
         asc_update(k, kr_asc); /* _8C->updateNerve (AnimScaleController(nullptr)'s defaults) */
         if (k->jc > 0) k->jc--;
         w_blend_quat(k, k->on_ground ? k->gn : vmul(k->grav, -1.0f), k->front, 0.1f, 0.2f); /* updatePose */
+        if (k->pressed && !th_down(k)) { /* tryPressed: isPressedRoofAndGround, requestPressDown (_E0 1: a coin), zeroVelocity, offBind */
+            w_nrv(k, TH_PRESSDOWN); k->step = 0; k->item = 1; k->vel = v3(0, 0, 0); k->bind_off = 1;
+        }
     }
     w_bind(k, 90.0f * s);
     k->up = k->qy;
