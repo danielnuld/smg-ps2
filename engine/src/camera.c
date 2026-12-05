@@ -829,6 +829,35 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = w2l(rotate_between(f, wf, vadd(vmul(u, c), vmul(f, sn))), 0);
         break;
     }
+    case CAM_MEDIAN_PLANET: { /* CameraMedianPlanet.cpp (CamTranslatorMedianPlanet: the register, axis.x / axis.y the least
+                               * / most distance (by how far the register's up is turned from the target's), angleA the
+                               * least pitch over the target, axis.z its rate, angleB the peep angle within dist of the
+                               * register, wpoint.x the watch point's share of the register); from the last view */
+        V3 reg = reg_vec(p), vpos = w2l(f_eye, 1), vup = w2l(f_up, 0), vf = vnorm(w2l(vsub(f_watch, f_eye), 0));
+        V3 x = vcross(t->up, t->front), y = t->up, z = t->front, pf = vsub(t->pos, reg); /* makeTargetMtx, peepMtx */
+        float pd = vlen(pf);
+        if (!near_zero(pf) && pd < p->dist && !near_zero(vcross(y, pf))) {
+            V3 ps = vnorm(vcross(y, pf));
+            float a = p->angle_b * (p->dist - pd) / p->dist;
+            x = rot_axis(x, ps, a); y = rot_axis(y, ps, a); z = rot_axis(z, ps, a);
+        }
+        V3 d = vsub(vpos, t->pos), l = v3(vdot(d, x), vdot(d, y), vdot(d, z)); /* constrainDipAngle */
+        float ax = atan2f(l.y, sqrtf(l.x * l.x + l.z * l.z));
+        if (ax < p->angle_a) /* isForceCameraChange (a change with no blend): at once */
+            l = polar(vlen(l), ax + (p->angle_a - ax) * (fresh && camint == 0 ? 1.0f : p->axis[2]), atan2f(l.x, l.z));
+        V3 pos = vadd(t->pos, basis(x, y, z, l)), gu = v3(0, 0, 0);
+        if (camera_gravity) camera_gravity(l2w(reg, 1), &gu); /* constrainLength: getRegisterUpVec, getMaxRate */
+        gu = vmul(w2l(gu, 0), -1.0f);
+        if (near_zero(gu)) gu = t->up;
+        float rate = clampf(vangle(gu, t->up) / PI, 0.0f, 1.0f);
+        pos = vadd(t->pos, set_len(vsub(pos, t->pos), p->axis[0] * (1.0f - rate) + p->axis[1] * rate));
+        *watch = vadd(vadd(vmul(t->pos, 1.0f - p->wpoint[0]), vmul(reg, p->wpoint[0])), vsub(w, t->pos));
+        V3 nf = vsub(*watch, pos); /* calcUpVec: the view's up turned as its front */
+        if (near_zero(nf)) { *eye = type_eye; *up = type_up; break; }
+        *eye = pos;
+        *up = rotate_between(vf, vnorm(nf), vup);
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
