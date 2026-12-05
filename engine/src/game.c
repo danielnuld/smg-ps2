@@ -6612,7 +6612,7 @@ static void class_make(ClassInfo *ci, const char *name)
     ci->kstair = strncmp(name, "KoopaBattleMapStair", 19) == 0 && strcmp(name, "KoopaBattleMapStairTurnAppear") != 0;
     ci->trapeze = strcmp(name, "Trapeze") == 0;
     ci->lavarock = strcmp(name, "LavaStrangeRock") == 0 ? 1 : strcmp(name, "LavaStrangeRockL") == 0 ? 2 : strcmp(name, "LavaStrangeRockTable") == 0 ? 3 : 0;
-    ci->talkcls = strcmp(name, "SignBoard") == 0 ? 1 : strcmp(name, "Tico") == 0 ? 2 : strcmp(name, "Kinopio") == 0 || strcmp(name, "KinopioAstro") == 0 ? 3 :
+    ci->talkcls = strcmp(name, "SignBoard") == 0 ? 1 : strcmp(name, "Tico") == 0 || strcmp(name, "TicoAstro") == 0 ? 2 : strcmp(name, "Kinopio") == 0 || strcmp(name, "KinopioAstro") == 0 ? 3 :
                   strcmp(name, "ButlerMap") == 0 ? 4 : strcmp(name, "Butler") == 0 ? 5 : lg_cls(name) ? 6 : strcmp(name, "TicoStarRing") == 0 ? 7 : strcmp(name, "TicoComet") == 0 ? 8 : strcmp(name, "HoneyBee") == 0 ? 10 : strcmp(name, "TicoShop") == 0 ? 11 :
                   strcmp(name, "Penguin") == 0 || strcmp(name, "PenguinCoach") == 0 || strcmp(name, "PenguinStudent") == 0 ? 12 :
                   strcmp(name, "PenguinMaster") == 0 ? 13 : strcmp(name, "Caretaker") == 0 ? 14 : 0;
@@ -6621,7 +6621,7 @@ static void class_make(ClassInfo *ci, const char *name)
                strcmp(name, "HomeAir") == 0 || strcmp(name, "SphereAir") == 0 || strcmp(name, "SunsetAir") == 0 ||
                strcmp(name, "FineAir") == 0 ? 3 : 0;
     ci->gap = gap_class(name);
-    ci->clipcls = strcmp(name, "Tico") == 0 || strcmp(name, "TicoBaby") == 0 || lg_cls(name) ? 1 : /* NameObjFactory: Tico, LuigiNPC */
+    ci->clipcls = strcmp(name, "Tico") == 0 || strcmp(name, "TicoAstro") == 0 || strcmp(name, "TicoBaby") == 0 || lg_cls(name) ? 1 : /* NameObjFactory: Tico, LuigiNPC */
                   strcmp(name, "SuperSpinDriver") == 0 || strcmp(name, "SuperSpinDriverPink") == 0 || strcmp(name, "SuperSpinDriverGreen") == 0 ? 2 :
                   ci->bigfan ? 4 : /* BigFan::init's sphere (obj_clipped) */
                   strncmp(name, "MorphItemNeo", 12) == 0 ? 5 :
