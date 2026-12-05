@@ -33587,7 +33587,9 @@ static void mogucchi_update(Kuribo *k)
             pop_coins(k->pos, vmul(k->grav, -1.0f), 1); w_se(k, SE_EM_EXPLODE_S);
             float m[16];
             basis_matrix(m, k->pos, vmul(k->grav, -1.0f), k->front, 0);
-            fx_named("Mogucchi", "Death", m, NULL, NULL);
+            fx_named("Mogucchi", "Death", m, NULL, NULL); /* (hideModel: it and its hole) */
+        }
+        if (st >= 60) { /* kill: onSwitchDead */
             if (r->sw[SW_DEAD] >= 0) sw_set((Row *)r, SW_DEAD, 1);
             k->state = KURIBO_DEAD;
         }
@@ -33612,9 +33614,10 @@ static void mogucchi_update(Kuribo *k)
         }
         if (down && !early) { m_punch(k, spin ? md0 : bm == MSG_HITALL ? body : head, 0); scene_stop = 8; k->ttarget = vsub(k->pos, mario->pos); w_nrv(k, MC_SCATTER); return; } /* calcScatterVec */
     }
-    if (bm == MSG_TRAMPLE || bm == MSG_HIPDROP || hm == MSG_TRAMPLE) {
-        if (down && !early) { w_act(k, "Bounce"); mario_trample(); return; }
-        if (k->nrv == MC_STROLL && (bm == MSG_TRAMPLE || hm == MSG_TRAMPLE)) w_se(k, SE_EM_MOGUCCHI_REFRECT);
+    if (bm == MSG_TRAMPLE || bm == MSG_HIPDROP || hm == MSG_TRAMPLE || hm == MSG_HIPDROP) {
+        int tr = bm == MSG_TRAMPLE || hm == MSG_TRAMPLE;
+        if (down && !early) { w_act(k, "Bounce"); if (tr) mario_trample(); return; } /* (taken: a trample bounces him) */
+        if (k->nrv == MC_STROLL && tr) { w_se(k, SE_EM_MOGUCCHI_REFRECT); mario_trample(); return; } /* not down: a trample taken (REFRECT) */
     }
     int touch = vlen(vsub(mc, body)) < 120.0f + HIT_BODY_R || vlen(vsub(mc, head)) < 83.0f + HIT_BODY_R;
     if (!touch) return;
@@ -33632,7 +33635,7 @@ static void draw_mogucchi_extras(void) /* its hole (MogucchiHole, its clip the m
         Kuribo *k = &kuribo[i];
         if (k->kind != WALK_MOGUCCHI || k->state == KURIBO_DEAD || !row_shown(k->row)) continue;
         float m[16];
-        if (m_mhole && m_mhole->skin && k->act[0]) {
+        if (m_mhole && m_mhole->skin && k->act[0] && k->nrv != MC_DIE) { /* (exeDie: hideModel(mHole)) */
             Anim *a = obj_anim(2 * (int)sc->nobjs + k->row, m_mhole, "MogucchiHole");
             if (a) {
                 char n[48];
@@ -38387,6 +38390,7 @@ static int w_noclip_b(const Kuribo *k) /* the walkers' invalidateClipping nerves
     if (k->kind == WALK_KANINA) return k->nrv == KA_DAMAGEFB; /* exeDamageFireBall */
     if (k->kind == WALK_STRSPIDER) return k->nrv != SR_WAIT; /* endWait: invalidateClipping (validated again in Wait) */
     if (k->kind == WALK_JELLYFISH) return k->nrv == JF_DEATH; /* exeDeath */
+    if (k->kind == WALK_MOGUCCHI) return k->nrv == MC_SCATTER || k->nrv == MC_DIE; /* exeScatter: invalidateClipping */
     return 0;
 }
 static int kr_jet(Kuribo *k) /* isMsgJetTurtleAttack: startBlowHitSound, Broken */
@@ -65041,6 +65045,7 @@ void game_draw(void)
         if (kuribo[i].kind == WALK_SNAKEHEAD && kuribo[i].phase) continue; /* Waylay: hideModel */
         if (kuribo[i].kind == WALK_KAMECK && kuribo[i].phase) continue; /* Kameck: hideModel(AndOnCalcAnim) */
         if (kuribo[i].kind == WALK_NOKO && kuribo[i].phase) continue; /* hideModel */
+        if (kuribo[i].kind == WALK_MOGUCCHI && kuribo[i].nrv == MC_DIE) continue; /* exeDie: hideModel */
         if (kuribo[i].kind == WALK_BOMBTERESA && kuribo[i].lvt[0]) continue; /* hideModel */
         if (kuribo[i].kind == WALK_BEGOLAUNCH && kuribo[i].phase) continue; /* hideModel */
         if (kuribo[i].kind == WALK_BOMBHEI && (kuribo[i].nrv == BH_GONE || kuribo[i].nrv == BH_EXPLODE)) continue; /* a launcher's bomb not out; exeExplode: hideModel */
