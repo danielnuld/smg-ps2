@@ -40901,6 +40901,7 @@ static int enemy_attack_breaks(int i, int dry)
     if (row_dead[in->row]) return 1;
     const char *cls = sc->types + 32 * sc->objs[in->row].type;
     if (!strcmp(cls, "SpiderMapBlock")) { if (!dry) break_inst(in, 1); return 1; } /* SpiderMapBlock::receiveMsgEnemyAttack: any, kill */
+    if (in->breaks == 5 && !strncmp(cls, "Breakable", 9)) { if (!dry) break_inst(in, 1); return 1; } /* BreakableCage::receiveMsgEnemyAttack: any but fire, tryBreak */
     if (in->breaks != 1 || (strcmp(cls, "WoodBox") && strcmp(cls, "PunchBox") && (strncmp(cls, "CrystalCage", 11) || cls[11] == 'L'))) return 0;
     if (!dry) break_inst(in, 1);
     return 1;
