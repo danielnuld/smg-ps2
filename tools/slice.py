@@ -479,6 +479,24 @@ def ddm_arcs(o):
     return (DDM[k],) if k in DDM else ()
 
 
+# NPCData.arc KinopioItem.bcsv by mGoodsIndex (arg7): (goods, joint) x 2 (NPCActor::equipment: createNPCGoods)
+KINOPIO_ITEM = ((("KinopioGoodsRucksack", "body"), ("KinopioGoodsLight", "head")), (("KinopioGoodsSnorkel", "head"),),
+                (("KinopioGoodsPickel", "ArmL"),), (("KinopioGoodsMailBag", "body"),), (("KinopioGoodsWeapon", "body"),),
+                (("KinopioGoodsGlasses", "head"),), (("KinopioGoodsStarPiece", "ArmL"),))
+
+
+def kinopio_goods(o):
+    """A Kinopio / KinopioAstro row's goods (Kinopio::init equipment(getNPCItemData(arg7)); the messenger KinopioAstro,
+    arg1 2, item 3 as well)."""
+    if o["name"] not in ("Kinopio", "KinopioAstro"):
+        return ()
+    g = s32(o["args"][7])
+    out = [m for m, _ in KINOPIO_ITEM[g]] if 0 <= g < len(KINOPIO_ITEM) else []
+    if o["name"] == "KinopioAstro" and s32(o["args"][1]) == 2 and g != 3:
+        out += [m for m, _ in KINOPIO_ITEM[3]]
+    return tuple(out)
+
+
 def morph_arcs(o):
     """The extra models a placed MorphItemObjNeo / BenefitItemInvincible row loads (makeArchiveList), or its KINOKO;
     a cage's DummyDisplayModel (ddm_arcs)."""
@@ -488,7 +506,9 @@ def morph_arcs(o):
         a = [s32(v) for v in o["args"]]
         return () if o["name"] == "WoodBox" and a[4] in (0, -1) or o["name"] == "KoopaStatue" and a[3] != 1 else (KINOKO[o["name"]],)
     if o["name"] == "Kinopio" and s32(o["args"][2]) == 8:  # mIsSpawnPowerStarMode: its TakeOutStar's star model (game.c kinopio_nerve)
-        return ("PStar",)
+        return ("PStar",) + kinopio_goods(o)
+    if kinopio_goods(o):
+        return kinopio_goods(o)
     if o["name"] == "Caretaker" and s32(o["args"][0]) not in (-1, 1):  # the tidy-up mission's TakeOutStar (game.c care_takeout)
         return ("PStar",)
     if o["name"] not in MORPH_ARCS:

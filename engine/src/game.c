@@ -65020,6 +65020,28 @@ static const char *walker_clip(const Kuribo *k, int *loop)
 
 static const Model *fat_model(const Inst *in);
 static void fat_goods_draw(const Inst *in, const float m[16]);
+/* Kinopio's goods (Kinopio::init equipment(getNPCItemData KinopioItem, mGoodsIndex arg7); the messenger KinopioAstro
+ * the mail bag too): PartsModels fixed to its joints body (1), ArmL (5), head (8) (slice.py KINOPIO_ITEM) */
+static void kino_goods_draw(const Inst *in, const float m[16])
+{
+    static const char *const goods[7][2] = {{"KinopioGoodsRucksack", "KinopioGoodsLight"}, {"KinopioGoodsSnorkel"}, {"KinopioGoodsPickel"},
+                                            {"KinopioGoodsMailBag"}, {"KinopioGoodsWeapon"}, {"KinopioGoodsGlasses"}, {"KinopioGoodsStarPiece"}};
+    static const u8 joint[7][2] = {{1, 8}, {8}, {5}, {1}, {1}, {8}, {5}};
+    const Row *r = &sc->objs[in->row];
+    if (!in->anim || in->anim->skin->njoints < 9) return;
+    int g = r->arg[7];
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) { if (r->arg[1] != 2 || g == 3 || strcmp(sc->types + 32 * r->type, "KinopioAstro")) break; g = 3; }
+        if (g < 0 || g > 6) continue;
+        for (int k = 0; k < 2 && goods[g][k]; k++) {
+            const Model *gm = scene_model(sc, goods[g][k]);
+            if (!gm) continue;
+            float w[16];
+            mat_mul(w, m, in->anim->world[joint[g][k]]);
+            render_model(gm, w, 0x80, 0x80, 0x80);
+        }
+    }
+}
 /* TicoShop's goods (equipment TicoShopItem): TicoShopGoodsOneUp at StarPieceR (8), ..LifeUp at StarPieceL (5), Shake */
 static void shop_goods_draw(const Inst *in, const float m[16])
 {
@@ -65057,7 +65079,7 @@ static void inst_draw(const Inst *in, const Model *md, const float m[16])
     }
     sy_bva(in, &bva_key, &bva_frame); /* Syati's eyes (startBva Open / Blink) */
     tsuki_bva(in, &bva_key, &bva_frame); /* Tsukidashikun's faces */
-    if (md->skin) { if (in->anim && md == in->md) { draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); } }
+    if (md->skin) { if (in->anim && md == in->md) { draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); if (in->talkcls == 3) kino_goods_draw(in, m); } }
     else render_model(md, m, 0x70, 0xB0, 0x60);
 }
 
