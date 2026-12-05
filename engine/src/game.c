@@ -1052,6 +1052,7 @@ static struct {
     struct { V3 pos, vel, up; int alive; } fire[OTA_FIRES];                     /* FireBall (Throw) */
     struct { V3 pos, vel, front; int state, t, act, chase; } bub[OTA_BUBBLES];  /* FireBubble: 0 dead, 1 Appear, 2
                                       * Wait, 3 Chase, 4 Down */
+    int ascn[5], asct[5]; float ascy[5], ascv[5]; /* mScaleController of it [0] and of mLongFeet [1..4] (defaults) */
 } ota = {.row = -1};
 enum { OTA_WAITONSWITCH, OTA_APPEARDEMO, OTA_WAIT, OTA_THROWCOCOWAIT, OTA_THROWCOCO, OTA_THROWFIREWAIT, OTA_THROWFIRE,
        OTA_DAMAGE, OTA_POWERUP, OTA_DOWN, OTA_DOWNDEMO, OTA_APPEARSTAR, OTA_DEAD, OTA_HITBACKSTART, OTA_HITBACK,
@@ -1108,7 +1109,7 @@ static void kp_init(const Scene *s, const unsigned char *blob), kp_rebind(const 
 static int kp_blow(V3 c, float r, V3 *at); /* koopa.inc: a blow (sendMsgToEnemyAttackBlow) on Koopa's sensors */
 static int kp_demo(void);
 static int kp_shot(V3 p); /* koopa.inc: a star piece on its push sensors (tryKoopaReflectStarPiece) */
-static int bk_shot(V3 p), tsp_shot(V3 p), sfk_shot(V3 p);
+static int bk_shot(V3 p), tsp_shot(V3 p), sfk_shot(V3 p), ota_shot(V3 p);
 static int bk_demo(void);
 enum { TN_WAITPLAYER, TN_GATEOPEN, TN_COCOON, TN_COCOONBREAK, TN_1STSTART, TN_1STJUMP, TN_ACTION1ST, TN_1STEND, TN_2NDSTART,
        TN_ACTION2ND, TN_DEATH, TN_WAITDEMO, TN_END };
@@ -13193,6 +13194,41 @@ static void update_orocks(void)
 }
 
 static void ota_pose(void);
+/* OtaKingLongFoot's sensors Foot14 / 12 / 10 / 08 / 06 / 05 (cFoot14SensorRadius.. and offsets) at their joints */
+static const int ota_lsj[6] = {12, 10, 8, 6, 4, 3};
+static const float ota_lsr[6] = {50, 90, 110, 150, 150, 150}, ota_lso[6][3] = {{50, 0, 20}, {75, 0, 20}, {125, 0, 0}, {125, 0, -40}, {100, 0, -30}, {80, 0, -40}};
+static V3 ota_lfoot_sp(int k, int q)
+{
+    float fm[16], jm[16];
+    ota_lfoot_mtx(k, fm);
+    mat_mul(jm, fm, ota.lfoot[k]->world[ota_lsj[q]]);
+    return v3(jm[12] + jm[0] * ota_lso[q][0] + jm[4] * ota_lso[q][1] + jm[8] * ota_lso[q][2],
+              jm[13] + jm[1] * ota_lso[q][0] + jm[5] * ota_lso[q][1] + jm[9] * ota_lso[q][2],
+              jm[14] + jm[2] * ota_lso[q][0] + jm[6] * ota_lso[q][1] + jm[10] * ota_lso[q][2]);
+}
+/* a star piece (30): OtaKing::receiveMsgPlayerAttack on its body / face (400; isSensorBodyOrFace) and
+ * OtaKingLongFoot::receiveMsgPlayerAttack on a shown foot's sensors reflect it and start that one's scale controller's
+ * hit reaction (isMsgStarPieceReflect: startHitReaction): 1 reflected */
+static int ota_shot(V3 p)
+{
+    if (ota.row < 0 || ota.nrv == OTA_WAITONSWITCH || ota.nrv == OTA_APPEARSTAR || ota.nrv == OTA_DEAD) return 0;
+    if (vlen(vsub(p, vadd(ota.pos, vmul(ota.up, 150.0f)))) <= 400.0f + 30.0f || vlen(vsub(p, ota_joint(4, v3(0, 0, 0)))) <= 400.0f + 30.0f) {
+        ota.ascn[0] = ASC_HIT; ota.asct[0] = -1;
+        return 1;
+    }
+    for (int k = 0; k < 4; k++) {
+        if (!ota.lnrv[k] || !m_otalfoot || !m_otalfoot->skin || !ota.lfoot[k] || ota.lfoot[k]->skin != m_otalfoot->skin) continue;
+        for (int q = 0; q < 6; q++)
+            if (vlen(vsub(p, ota_lfoot_sp(k, q))) <= ota_lsr[q] + 30.0f) { ota.ascn[1 + k] = ASC_HIT; ota.asct[1 + k] = -1; return 1; }
+    }
+    return 0;
+}
+static void ota_asc_scale(float m[16], int i) /* calcAndSetBaseMtx: setBaseScale(mScaleController->_C x mScale) */
+{
+    if (ota.ascn[i] == ASC_STOP || ota.ascy[i] <= 0.0f) return;
+    float sy = ota.ascy[i], sx = sqrtf(1.0f / sy);
+    for (int j = 0; j < 3; j++) { m[j] *= sx; m[4 + j] *= sy; m[8 + j] *= sx; }
+}
 static void update_ota(void)
 {
     if (ota.row < 0 || ota.nrv == OTA_DEAD) return;
@@ -13214,6 +13250,7 @@ static void update_ota(void)
             ota.turn = d > 0 ? fminf(ota.turn + 0.003f, 1.0f) : fmaxf(ota.turn - 0.003f, -1.0f);
         } else { ota.yaw = a; ota.turn = 0; }
     }
+    asc_core(&ota.ascn[0], &ota.asct[0], &ota.ascy[0], &ota.ascv[0], asc_def); /* control: mScaleController->updateNerve */
     ota.f = vnorm(ota_rot(ota.f0, ota.up, ota.yaw));
     V3 body = vadd(ota.pos, vmul(ota.up, 150.0f)), face = ota_joint(4, v3(0, 0, 0)); /* "body" cSensorOffset, "face" at Face */
     float throw_ang = ota.yaw - ota_player_angle();
@@ -13368,25 +13405,19 @@ static void update_ota(void)
     /* OtaKingLongFoot (mLongFeet, not Lv2): hidden until the appear demo (Appear held at 0 until its step 3 / 8 / 14 / 18,
      * then played), Wait (from a random frame), Damage when its foot sensors (Foot14 / 12 / 10 / 08 / 06 / 05, 50 to 150)
      * burn Mario (sendMsgEnemyAttackFire), Down at its step in the down demo, gone with the star */
-    static const int lstep[4] = {3, 8, 14, 18}, sj[6] = {12, 10, 8, 6, 4, 3};
-    static const float sr[6] = {50, 90, 110, 150, 150, 150}, so[6][3] = {{50, 0, 20}, {75, 0, 20}, {125, 0, 0}, {125, 0, -40}, {100, 0, -30}, {80, 0, -40}};
+    static const int lstep[4] = {3, 8, 14, 18};
     if (ota.nrv == OTA_WAITONSWITCH) for (int k = 0; k < 4; k++) if (ota.lnrv[k] != 0) ota_lfoot(k, 0, "appear");
     for (int k = 0; k < 4; k++) {
         ota.lt[k]++;
         if (ota.lnrv[k] == 2 && ota.lt[k] > 1 && ota.lfoot[k]->done) ota_lfoot(k, 1, "wait"); /* setNerveAtBckStopped */
         if (ota.lnrv[k] == 4 && ota.lt[k] == lstep[k] + 1) ota_lfoot(k, 4, "down");
         if (ota.lnrv[k] == 1 && m_otalfoot && m_otalfoot->skin && ota.lfoot[k]->skin == m_otalfoot->skin && !mario->hurt_timer) {
-            float fm[16];
-            ota_lfoot_mtx(k, fm);
             for (int q = 0; q < 6; q++) {
-                float jm[16];
-                mat_mul(jm, fm, ota.lfoot[k]->world[sj[q]]);
-                V3 sp = v3(jm[12] + jm[0] * so[q][0] + jm[4] * so[q][1] + jm[8] * so[q][2],
-                           jm[13] + jm[1] * so[q][0] + jm[5] * so[q][1] + jm[9] * so[q][2],
-                           jm[14] + jm[2] * so[q][0] + jm[6] * so[q][1] + jm[10] * so[q][2]);
-                if (vlen(vsub(c, sp)) < sr[q] + HIT_BODY_R) { mario_attack(ATK_FIRERUN, sp); ota_lfoot(k, 2, "damage"); break; }
+                V3 sp = ota_lfoot_sp(k, q);
+                if (vlen(vsub(c, sp)) < ota_lsr[q] + HIT_BODY_R) { mario_attack(ATK_FIRERUN, sp); ota_lfoot(k, 2, "damage"); break; }
             }
         }
+        asc_core(&ota.ascn[1 + k], &ota.asct[1 + k], &ota.ascy[1 + k], &ota.ascv[1 + k], asc_def); /* OtaKingLongFoot::control */
     }
     /* attackSensor: body / face touching Mario: NearAttack in the attacking nerves, else a push */
     float db = vlen(vsub(c, body)), df = vlen(vsub(c, face));
@@ -50814,6 +50845,7 @@ static void update_shots(void)
         if (!hit && bk_shot(s->pos)) hit = 2; /* BossKameck: isMsgStarPieceReflect */
         if (!hit && tsp_shot(s->pos)) hit = 2; /* TombSpider: isMsgStarPieceReflect */
         if (!hit && sfk_shot(s->pos)) hit = 2; /* SkeletalFishBoss (its head), SkeletalFishGuard: isMsgStarPieceReflect */
+        if (!hit && ota_shot(s->pos)) hit = 2; /* OtaKing, OtaKingLongFoot: isMsgStarPieceReflect */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
@@ -65276,6 +65308,7 @@ mario_model:
     tsp_draw();
     if (ota.row >= 0 && ota.nrv != OTA_WAITONSWITCH && ota.nrv != OTA_APPEARSTAR && ota.nrv != OTA_DEAD) { /* OtaKing, its feet */
         basis_matrix(m, ota.pos, ota.up, ota.f, 0);
+        ota_asc_scale(m, 0);
         if (m_ota && m_ota->skin && ota.anim->skin == m_ota->skin) draw_skin(m_ota, m, ota.anim);
         else if (m_ota) render_model(m_ota, m, 0x80, 0x80, 0x80);
         for (int k = 0; k < 2 && m_otafoot; k++)
@@ -65299,6 +65332,7 @@ mario_model:
         for (int k = 0; k < 4 && m_otalfoot && m_otalfoot->skin && ota.nrv != OTA_APPEARSTAR; k++) {
             if (!ota.lnrv[k] || !ota.lfoot[k] || ota.lfoot[k]->skin != m_otalfoot->skin) continue; /* hideModel */
             ota_lfoot_mtx(k, m);
+            ota_asc_scale(m, 1 + k);
             draw_skin(m_otalfoot, m, ota.lfoot[k]);
         }
     }
