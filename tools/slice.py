@@ -35,7 +35,7 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           tints, 6 multiplied by the texture alpha, 7 subtracted: render.c init_blend_states), u8 z_write, u8 alpha, u8 lit
           (1 lit, 2 environment-mapped: f32 env[12] after the header, 3 camera-lit alpha: f32 air[64] after it, air_table),
           u8 strip (strip_batches' formats), u8 share (a layer pass on the strips of the group that many back: per
-          batch only its UVs or normals), u8 proj (VU1AirProj), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
+          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k GX_LIGHTk out of its light mask), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
           nbatch × {u16 emitted, u16 unique} padded to 16, then per batch (index_batches): s16 pos[unique][4]
           (x, y, z in steps of qscale, w = 7 * matrix slot), s16 uv[unique][2] if textured, s8 normal[unique][4] if
           lit (x 127), u8 rgbi[emitted][4] (colour + unique index), each array padded to 16}}
@@ -983,6 +983,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             ps2, gains, ras_split, lay_cache, airt = {}, {}, {}, {}, {}
             stats.pop("_air", None)
             stats.pop("_cull", None)
+            stats.pop("_loff", None)
             sky = arc.stem in SKY_ARCS or arc.stem.endswith("Sky")  # 8-bit textures (tex.to_ps2 hi)
             lfiles = {k.lower().rsplit("/", 1)[-1]: v for k, v in files.items()}
             bp = brk or BRK_POSE.get(arc.stem)  # a BRK_ARG variant's (name, frame) first
@@ -1401,6 +1402,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                 if air_rows:  # its table by group (assets: lit byte 3); gain 2: colours stored x 1 as unlit (vu_groups)
                     stats.setdefault("_air", {})[len(groups)] = air_rows
                     gain = 2
+                lm = tex.light_mask(b, bl[b"MAT3"], mat) if mat is not None and nrm is not False else 3
+                if lm & 3 != 3:  # GX_LIGHT0 / 1 out of its light mask (RockBreak, SignBoard: light 0 only): header byte 14
+                    stats.setdefault("_loff", {})[len(groups)] = ~lm & 3
                 cm = tex.cull_mode(b, bl[b"MAT3"], mat) if mat is not None else 0
                 if cm in (1, 2):  # GX's cull (assets: header byte 15), kept for screen models only (the return)
                     stats.setdefault("_cull", {})[len(groups)] = cm
@@ -2536,8 +2540,10 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             # byte 14: VU1AirProj (PROJ_AIR), the texgen's columns x, y, z (in steps of qs) and its constant, 12 floats
             pj = tx.get("proj") if tx and air else None
             pjc = [pj[r * 4 + j] * (qs if j < 3 else 1.0) for j in range(4) for r in range(3)] if pj else []
+            # byte 14 of a lit 1 group: the lights (bit k: GX_LIGHTk) out of its channel's light mask (_loff)
+            b14 = (1 if pj else 0) if air else st.get("_loff", {}).get(gi, 0) if nb and not env else 0
             vg += struct.pack("<IHHBBBBBBBB", len(tris), ti, nbt, *bl, 2 if env else 3 if air else 1 if nb else 0,
-                              1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), 1 if pj else 0,
+                              1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), b14,
                               1 if cull else 0) + \
                 (struct.pack("<12f", *env) if env else b"") + struct.pack(f"<{len(pjc)}f", *pjc) + \
                 (struct.pack(f"<{len(air)}f", *air) if air else b"") + body

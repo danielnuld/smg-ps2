@@ -1038,18 +1038,22 @@ void render_light(const RenderLight *l) { light = l; }
 
 /* the light matrix of a matrix `w` (local -> world) at m[16..27]: per light the direction from the instance to the
  * light (world), into w's local space (w^T d, normalised: w is a rotation times a scale), x 1 / 127 (the normals'
- * scale); columns x, y, z of (light 0, light 1). ponytail: one direction per instance, not per vertex */
+ * scale); columns x, y, z of (light 0, light 1). `off`: bit k, GX_LIGHTk out of the channel's light mask (Model.lit
+ * bits 2, 3: its column left 0, so VU1's max(0, n . l) adds nothing). ponytail: one direction per instance, not per
+ * vertex */
 /* the light matrix cleared by stores (memset's call costs more for 12 floats) */
 static inline void zero12(float *m)
 {
     m[0] = m[1] = m[2] = m[3] = m[4] = m[5] = m[6] = m[7] = m[8] = m[9] = m[10] = m[11] = 0.0f;
 }
-static void light_matrix(float *m, const float w[16], const float at[3])
+static void light_matrix(float *m, const float w[16], const float at[3], int off)
 {
     zero12(m + 16);
     if (!light)
         return;
     for (int k = 0; k < 2; k++) {
+        if (off >> k & 1)
+            continue;
         float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]}, v[3];
         for (int i = 0; i < 3; i++)
             v[i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
@@ -1063,12 +1067,12 @@ static void light_matrix(float *m, const float w[16], const float at[3])
 }
 /* light_matrix of world x drw for the draw matrices of one skinned draw: (world drw)^T d = drw^T (world^T d), so the
  * lights' directions go into world's frame once (dl) and each draw matrix (affine) takes them on from there */
-static void light_dirs(float dl[2][3], const float w[16], const float at[3])
+static void light_dirs(float dl[2][3], const float w[16], const float at[3], int off)
 {
     for (int k = 0; k < 2; k++) {
         float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]};
         for (int i = 0; i < 3; i++)
-            dl[k][i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
+            dl[k][i] = off >> k & 1 ? 0.0f : w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
     }
 }
 static void light_matrix_drw(float *m, const float drw[16], const float dl[2][3])
@@ -1109,7 +1113,7 @@ static void air_matrix(float *m, const float w[16], float qs)
 static void model_light_matrix(const Model *md, float *m, const float w[16])
 {
     if (md->lit & 2) air_matrix(m, w, md->qscale);
-    else light_matrix(m, w, w + 12);
+    else light_matrix(m, w, w + 12, md->lit >> 2);
 }
 
 /* whether a model has a group showing the screen behind it (blend 3: slice.py's IndDummy, the frame buffer through a
@@ -1486,7 +1490,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
                 if (md->lit) {
                     if (!light) zero12(gm[i] + 16);
                     else {
-                        if (!have_dl) { light_dirs(dl, world, world + 12); have_dl = 1; }
+                        if (!have_dl) { light_dirs(dl, world, world + 12, md->lit >> 2); have_dl = 1; }
                         light_matrix_drw(gm[i], drw[di], (const float (*)[3])dl);
                     }
                 }

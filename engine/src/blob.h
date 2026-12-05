@@ -85,7 +85,8 @@ typedef struct {
     VuGroup *vu;
     float radius; /* bounding sphere around the origin, for culling */
     float qscale; /* position quantisation step, folded into the matrices */
-    int lit;      /* some group is lit (VuGroup.lit, bit 0) or camera-lit (bit 1): its matrices carry light matrices */
+    int lit;      /* some group is lit (VuGroup.lit, bit 0) or camera-lit (bit 1): its matrices carry light matrices;
+                   * bits 2, 3: GX_LIGHT0 / 1 out of every lit group's light mask (header byte 14, render.c light_matrix) */
     void *chain;  /* static models: prebuilt VIF chain of the opaque batches, ends with RET (render.c) */
     void *chain_xlu; /* the same for the alpha-blended batches, drawn after the opaque ones */
     int btp;      /* some group has BTP images (SWAP kind 0x80 | slot): game.c btp_apply */

@@ -82,6 +82,7 @@ int blob_add(Scene *s, const u8 *blob)
             md->qscale = *(const float *)(q + 36);
             md->vu = mem_alloc(MEM_RENDER, md->vu_ngroups * sizeof(VuGroup));
             q += 48;
+            int loff = 3; /* the lights every lit group leaves out (header byte 14 of a lit 1 group) */
             for (u32 g = 0; g < md->vu_ngroups; g++) {
                 VuGroup *vg = &md->vu[g];
                 vg->nverts = *(const u32 *)q;
@@ -96,6 +97,7 @@ int blob_add(Scene *s, const u8 *blob)
                 vg->cull = q[15];
                 vg->nswap = 0; vg->swap_kind = 0;
                 md->lit |= vg->lit == 1 ? 1 : vg->lit == 3 ? 2 : 0;
+                if (vg->lit == 1) loff &= q[14];
                 vg->env = vg->lit == 2 ? (const float *)(q + 16) : NULL;
                 if (vg->env) { /* its 12-float matrix after the header (tools/slice.py assets) */
                     q += 48;
@@ -136,6 +138,8 @@ int blob_add(Scene *s, const u8 *blob)
                 if (vg->tex != NO_TEX)
                     vg->tex += tex0;
             }
+            if (md->lit & 1)
+                md->lit |= loff << 2; /* bits 2, 3: GX_LIGHT0 / 1 out of the light mask (render.c light_matrix) */
         }
     }
     const u8 *bt = blob_chunk(blob, "BTK ", NULL);
