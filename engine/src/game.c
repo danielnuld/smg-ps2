@@ -2916,6 +2916,8 @@ static void fur_map_draws(void)
     for (int t = 0; t < 4; t++)
         for (u32 i = 0; (float)i < 32.0f * 32.0f * dens[t]; i++) { mr_random_f(0.0f, 1.0f); mr_random_f(0.0f, 1.0f); }
 }
+/* camera.h camera_ground: the target's getGroundPos (the Fluff's CameraTargetMtx: its position, else Mario's shadow) */
+static V3 cam_ground(void) { return flf.inst >= 0 ? insts[flf.inst].head : m_shadow_pos(); }
 void game_init(const Scene *s, const unsigned char *blob)
 {
     sc = s;
@@ -3741,7 +3743,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         cam_blob = blob;
         camera_rail = cam_rail;
         camera_gravity = cam_gravity; camera_map_poly = cam_map_poly; camera_map_ball = cam_map_ball;
-        camera_ground = m_shadow_pos;
+        camera_ground = cam_ground;
         camera_repulsion = cam_repulsion;
         camera_tripod_joint = tb_cam_joint;
         camera_vecreg = cam_vecreg; camera_mtxreg = cam_mtxreg;
@@ -4250,7 +4252,8 @@ static void update_tsuki(void)
  * then Wait / Stare (SW_B off); down, its body pushes Mario.
  * Its BCKs (Stop, Down / RailDown, RevivalStart / RailRevivalStart, Revival / RailRevival: ki_bck) play once its
  * model is packed skinned; Recover lasts the Revival clip's 18 frames.
- * ponytail: no eye BTPs, no BRKs, no SearchLight; no chain (KirairaChain), its shadow. KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
+ * SearchLight while its eyes are open; its shadow sphere 90 (50 from Dead to Recover) dropped 4000.
+ * ponytail: no eye BTPs, no BRKs (not packed); no chain (KirairaChain: its model and SwingRopePoint links). KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
  * turning back within 50 of an end (SE_OJ_LV_KIRAIRA_CHAIN), and stays where it is while down */
 #define KIRA_DOWN 480
 static void hurt_mario(V3 from, float speed);
@@ -4481,6 +4484,11 @@ static void update_kiraira(void)
         V3 up, p = kiraira_pos(in, &up), to = vsub(mario->pos, p);
         float dm = vlen(to);
         int drift = 0;
+        if (row_turn[row] & KI_EYES) { /* openEyes' emitEffect SearchLight, closeEyes' deleteEffect */
+            float em[16];
+            basis_matrix(em, p, up, v3(in->m[8], in->m[9], in->m[10]), 0);
+            fx_named("Kiraira", "SearchLight", em, NULL, in);
+        }
         switch (nrv) {
         case KI_WAIT:
             if (st == 0) { if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0); ki_close(in); }
@@ -5745,6 +5753,27 @@ static void coco_bound(const Inst *in, int lv, int wet)
     se_volpitch(se_start(wet ? SE_OJ_COCONUT_BOUND_WATER : SE_OJ_COCONUT_BOUND, &in->head.x), v > 1.0f ? 1.0f : v, 1.0f);
 }
 
+static int mario_touch(V3 c, float r);
+/* CocoNut::reviseFrontVec (after a spin): the first live CocoSambo's spine sensor (ATYPE_SAMBO_BODY, 80) its eye (2000 x
+ * scale) overlaps: _94 lerped 0.8 to the way to that CocoSambo across the gravity when within 15 degrees of it.
+ * ponytail: WaterBazookaCapsule (ATYPE_WATER_BAZOOKA_CAPSULE) is not looked for */
+static void coco_revise(Inst *in, V3 up)
+{
+    for (int k = 0; k < nsambos; k++) {
+        if (sambos[k].nrv == CS_DEAD) continue;
+        const Inst *bi = NULL;
+        for (int q = 0; q < ninsts; q++) if (insts[q].row == sambos[k].row) bi = &insts[q];
+        int seen = 0;
+        for (int j = 0; j < 3 && !seen; j++)
+            seen = vlen(vsub(in->head, sambo_joint(k, bi, j, v3(40.0f * sambos[k].s, 0, 0)))) < 2000.0f * in->s + 80.0f * sambos[k].s;
+        if (!seen) continue;
+        V3 d = vtangent(vsub(sambos[k].pos, in->head), up);
+        if (vlen(d) < 1e-3f) return; /* isSameDirection */
+        d = vnorm(d);
+        if (vdot(d, in->cfront) > 0.96592583f) in->cfront = vadd(vmul(in->cfront, 0.2f), vmul(d, 0.8f)); /* cosDegree(15), lerp */
+        return;
+    }
+}
 static void update_coconuts(void)
 {
     static const Scene *seen;
@@ -5774,6 +5803,7 @@ static void update_coconuts(void)
             if (mario->spin_timer > 0 && d < rad + 100.0f && (*ph == 0 || *t > SPIN_TIME)) { /* once a spin */ /* isMsgPlayerSpinAttack */
                 m_punch(in, in->head, 1); /* CocoNut takes HITMARK_EMIT */
                 coco_hit(in, to, 35.0f, -20.0f, up);
+                coco_revise(in, up);
                 in->cstrong = 1;
                 fx_at(FX_COCONUT_SPINHITMARK, in->head, up);
                 se_start(SE_PM_SPIN_HIT, &in->head.x); se_start(SE_OJ_COCONUT_LAUNCH, &in->head.x); /* receiveMsgPlayerAttack */
@@ -5783,6 +5813,16 @@ static void update_coconuts(void)
                 se_start(SE_OJ_COCONUT_FLIP_M, &in->head.x);
                 mario->hip = 0; mario->vup = 20.0f; mario->hvel = vmul(vnorm(vtangent(vmul(to, -1.0f), up)), 5.0f);
                 printf("coconut %d hip dropped" "\n", row);
+            } else if (player_mode == PM_INVINCIBLE && mario_touch(in->head, 65.0f * in->s)) { /* isMsgInvincibleAttack: 25, -15, FLIP_M */
+                m_invincible_hit(in->head);
+                coco_hit(in, to, 25.0f, -15.0f, up);
+                se_start(SE_OJ_COCONUT_FLIP_M, &in->head.x);
+                printf("coconut %d hit by the invincible Mario" "\n", row);
+            } else if (mario_offence(in, in->head, 65.0f * in->s, vmul(up, -1.0f)) == 1 /* MSG_TRAMPLE */) { /* the rest: 10, -5, FLIP_S */
+                coco_hit(in, to, 10.0f, -5.0f, up);
+                se_start(SE_OJ_COCONUT_FLIP_S, &in->head.x);
+                mario_trample(); /* (its message taken: doTrampleJump) */
+                printf("coconut %d trampled" "\n", row);
             } else if (d < rad + 35.0f) {
                 V3 mv = mario->hvel;
                 float ms = vlen(mv), along = ms > 1e-3f ? vdot(vnorm(to), vmul(mv, 1.0f / ms)) : 0;
@@ -5899,7 +5939,7 @@ static void update_coconuts(void)
         }
         if (in->cstrong) needle_attacked(in->head, rad); /* sendMsgToEnemyAttackBlow */
         float depth;
-        if (!broken && in_water(in->head, up, &depth)) { /* tryDisappear: exeInWater */
+        if (!broken && in_water(vadd(in->head, vmul(up, 100.0f)), up, &depth)) { /* tryDisappear: isInWater 100 up (-100 x gravity): exeInWater */
             se_start(SE_OJ_FALL_IN_WATER_M, &in->head.x);
             float wm[16];
             basis_matrix(wm, in->head, up, in->cfront, 0); /* makeMtxUpNoSupportPos(-gravity) */
@@ -11065,10 +11105,12 @@ static int jbranch_update(Player *m)
  * pitch 1 + t x t, volume 0.7 + 0.3 t x t, AudSoundObject::modifySe_Kawamura), updateHang's DRAG3 at 500 off / DRAG2
  * from 100, SE_PV_JUMP_JOY and SE_OJ_SPACE_COCOON_LAUNCH at BindAttack's first step, SE_OJ_SPACE_COCOON_BOUND at a
  * pointer touch. coc.phase 1 wait, 2 aim, 3 flight; coc.wait the FreeInvalid inst. ponytail: no stalk drawn (the cocoon
- * model only, tilted along it), no CocoonWait / Stretch / Fly animations, no breakables hit at the end
+ * model only, tilted along it; Mario's Cocoon* clips are his).
+ * tryAttackMap: past step 20, faces that all take its Attack sensor's enemy attack (WoodBox, PunchBox, CrystalCage
+ * S / M: enemy_attack_breaks) break and it flies on (BindAttackSuccess: stopScene(8) at its step 1, then BindAttack
+ * from its first step); any other face ends the flight
  * Its multi-actor cameras: ウェイト on the catch and back from a short aim, 狙い中 while aiming, 攻撃中 in the flight
- * (no target: its base), all ended at the release; AirRotation for Mario when mAttackTime runs out. ponytail: the
- * BindAttackSuccess stopScene(8) belongs to the breakables it would hit (not ported) */
+ * (no target: its base), all ended at the release; AirRotation for Mario when mAttackTime runs out */
 static void cocoon_cam(const Inst *in, const char *event) /* start(Multi)ActorCamera: its set, its base as the target */
 {
     camera_event_stop();
@@ -11158,6 +11200,7 @@ static void cocoon_release(Player *m, V3 v)
 }
 
 /* returns 1 while Mario hangs on or flies */
+static int enemy_attack_breaks(int i, int dry);
 static int cocoon_update(Player *m)
 {
     Inst *in = &insts[coc.inst];
@@ -11167,10 +11210,30 @@ static int cocoon_update(Player *m)
     if (coc.phase == 3) { /* BindAttack: Mario flies, the cocoon springs back */
         int time = r->arg[0] > 0 ? r->arg[0] : 60;
         if (coc.t >= time - 90) coc.vel = vmul(coc.vel, 0.98f);
-        V3 c = vadd(m->pos, coc.vel);
+        if (coc.t == -1) scene_stop = 8; /* exeBindAttackSuccess: stopScene(sStepStopScene 8) at sStepToStopScene 1 */
+        if (coc.t == 0) { /* then BindAttack again: its first step */
+            if (mario_anim) mario_play("cocoonfly", 1.0f, 1);
+            mario_se(SE_PV_JUMP_JOY); se_start(SE_OJ_SPACE_COCOON_LAUNCH, &in->head.x);
+        }
+        V3 c = vadd(m->pos, coc.vel), c0 = c;
         int wall = 0;
         V3 gn, wn;
         int hit = collide_n(&c, m->up, 50.0f, &gn, &wn, &wall) || wall;
+        if (hit && coc.t > 20) { /* tryAttackMap (not before sBindAttackInvalidTime 20): every face bound takes its Attack
+                                  * sensor's sendMsgEnemyAttack (or answers IS_BROKEN): BindAttackSuccess, it flies on */
+            Hit h[8];
+            int n = kcl_query(c0, 50.0f, h, 8), ok = n > 0;
+            for (int k = 0; k < n && ok; k++) ok = h[k].inst >= 0 && enemy_attack_breaks(h[k].inst, 1);
+            if (ok) {
+                for (int k = 0; k < n; k++) enemy_attack_breaks(h[k].inst, 0);
+                printf("space cocoon row %d: broke through at %d" "\n", in->row, coc.t);
+                game_rebind();
+                m->pos = c0;
+                coc.t = -2;
+                m->hvel = v3(0, 0, 0); m->vup = 0; m->grounded = 0;
+                return 1;
+            }
+        }
         m->pos = c;
         m->up = up_at(m->pos, m->up);
         if ((hit && coc.t > 20) || coc.t >= time) {
@@ -11255,8 +11318,9 @@ static int cocoon_update(Player *m)
  * (0.08) and its up leans into it (sBlendRateWindUp 0.5); within 300 it flies on the wind (RideFlyOnWind: HardWind,
  * the stick only across the wind; a spin within 30 frames of it lifts at 1.3). row_turn 0 on its leaf, 1 floating,
  * 2 gone; flf.phase 1 start, 2 fly, 3 spin up, 4 fly on the wind, 5 spin up on the wind; row_step its frames.
- * ponytail: no leaf model, no Bloom / Spin / Mario Fluff* animations (RideStart's FluffStart 40 frames, SpinUp's
- * Spin1st-3rd 90), the camera not on its CameraTargetMtx, its damage sensors (DamageMario / Middle / Head) not kept,
+ * While he rides the camera follows its CameraTargetMtx (the CamTarget built before camera_update, cam_ground).
+ * ponytail: no leaf model (FluffLeaf: Bloom / Wait / Spin), none of its own clips (WaitAir, Fly, Spin1st-3rd: not
+ * packed), its damage sensors (DamageMario / Middle / Head) not kept (the walkers' attacks reach Mario only),
  * Mario hangs 130 under it */
 /* JetTurtle.cpp (on land): a Koopa shell waiting at its home. Mario touching it takes it (TakenStart: held in front
  * of him); a spin throws it along his front (Throwing) at sThrowSpdStraight (30, arg1 0: 20) a frame; it blows away the
@@ -11279,10 +11343,12 @@ static void jet_place(Inst *in)
 }
 
 static int jet_gold(const Inst *in) { return !strcmp(sc->types + 32 * sc->objs[in->row].type, "GoldenTurtle"); }
+static struct { int row, t, d; } jpull = {.row = -1}; /* the shell Mario's spin pulls (_424): t its TakenReserve step, d TakenReserveD */
 static u32 jet_launch; /* its SE_OJ_TURTLE_JET_LAUNCH_W / L (reset: stopSound) */
 static void jet_reset(Inst *in, int reason) /* JetTurtle::reset */
 {
     if (jet_launch) { se_stop(jet_launch); jet_launch = 0; }
+    if (jpull.row == in->row) jpull.row = -1; /* (resetPosition: Mario's _424 lets go) */
     const Row *r = &sc->objs[in->row];
     V3 p = in->head;
     float dep;
@@ -16937,6 +17003,28 @@ static int jet_hit_walker(Kuribo *e, V3 p, const Inst *in)
     }
     return took;
 }
+static V3 jet_pull_trans(V3 p) /* MarioActor::tryPullTrans: the pulled sensor's velocity at p (not in a rush: no _934's 50) */
+{
+    /* ponytail: on land getGroundPos as his feet (the jump's _368 projection not kept) */
+    V3 cen = msens.c, gr = swimming ? vsub(cen, vmul(mario->up, 600.0f)) : mario->pos, ax = vsub(gr, cen);
+    float al = vlen(ax), proj = al > 1e-6f ? vdot(vsub(p, cen), ax) / (al * al) : 0.0f; /* getFootPoint */
+    V3 foot = vadd(cen, vmul(ax, proj)), in = vsub(foot, p);
+    float rad = vlen(in);
+    if (rad > 600.0f) rad = 600.0f;
+    float sy = 400000.0f / (10000.0f + rad * rad), h = fabsf(proj * al);
+    if (h < sy) sy = h;
+    if (proj < 0.0f) sy = -sy;
+    if (!swimming) sy *= 0.4f;
+    ax = al > 1e-6f ? vmul(ax, 1.0f / al) : ax;
+    in = vlen(in) > 1e-6f ? vnorm(in) : in;
+    V3 tn = vcross(ax, in);
+    float sz = (0.01f + 0.04f * (600.0f - rad) / 600.0f) * (2.0f * (3.14159265f * rad)) * MC.mCoinPullAngleSpeedRatio;
+    V3 pull = vsub(foot, vadd(p, vmul(tn, sz)));
+    float nr = vlen(pull), ps = rad / 25.0f * MC.mCoinPullDistSpeedRatio;
+    pull = nr > 1e-6f ? vmul(pull, 1.0f / nr) : pull;
+    if (rad < ps) ps = rad;
+    return vadd(vsub(vmul(pull, ps + (nr - rad)), vmul(ax, sy)), vmul(tn, sz));
+}
 static void update_jets(void)
 {
     V3 c = msens.c;
@@ -17135,6 +17223,46 @@ static void update_jets(void)
             jet_place(in);
             if (jet.oriented) for (int k = 0; k < 12; k++) if (k % 4 != 3) in->m[k] = jet.om[k]; /* (mRotation from its velocity) */
             jet.row = in->row; jet.head = in->head; jet.vel = in->hvel;
+            continue;
+        }
+        /* MarioActor::tryTornadoPull (ATYPE_JET_TURTLE / _SLOW, isActionOk カメ持ち: nothing carried): a spin's first 15
+         * frames (_3E5, _945 < 15) with the shell within mSensorRadiusSpinPull 450 asks IS_PULL_ENABLE (Wait); within
+         * 120 of him tryGetItem: TakenReserveD, else tryCoinPullOne: ITEM_PULL, YRotation, TakenReserve and _424 kept */
+        if (jet.inst < 0 && jpull.row < 0 && !mario->hurt_timer && mario->spin_timer > SPIN_TIME - 15 && vlen(vsub(in->head, c)) < 450.0f) {
+            jpull.row = in->row; jpull.t = 0; jpull.d = vlen(vsub(in->head, mario->pos)) < 120.0f;
+            if (!jpull.d) { in->hvel = jet_pull_trans(in->head); obj_play(in, "yrotation", 0, 0); }
+        }
+        if (jpull.row == in->row) {
+            int st = jpull.t++, take = 0;
+            V3 tp = vadd(vadd(mario->pos, vmul(mario->face, 70.0f)), vmul(mario->up, 60.0f)); /* getPlayerTakePos (as held) */
+            if (!jpull.d) { /* TakenReserve (exeWait): SpinBlur / SpinBlurRed / SpinBlurGold; from step 120 its velocity
+                             * turned to him by (step - 120) / 120; reset(0) at 300 */
+                static const char *const sb[3] = {"SpinBlur", "SpinBlurRed", "SpinBlurGold"};
+                int shell = jet_gold(in) ? 2 : in->jet == 1 ? (r->arg[0] >= 0 && r->arg[0] <= 2 ? r->arg[0] : 0) : in->jet == 2 && r->arg[0] == 1;
+                fx_named("JetTurtle", sb[shell], in->m, in->anim && in->anim->skin ? (const float (*)[16])in->anim->world : NULL, (const char *)in + 5);
+                if (st >= 120) {
+                    V3 to = vsub(c, in->head);
+                    float k = (st - 120) / 120.0f;
+                    if (vlen(to) > 1e-6f) blend_sphere(in->hvel, vmul(vnorm(to), vlen(in->hvel)), &in->hvel, k > 1.0f ? 1.0f : k);
+                }
+                if (st == 300) { jpull.row = -1; jet_reset(in, 0); continue; }
+                in->head = vadd(in->head, in->hvel);
+                if (!mario->hurt_timer && jet.inst < 0) { /* _424: tryTornadoPull each frame (isDamaging drops it) */
+                    if (vlen(vsub(in->head, mario->pos)) < 120.0f) { jpull.d = 1; jpull.t = 0; }
+                    else in->hvel = jet_pull_trans(in->head);
+                }
+            } else { /* TakenReserveD (exeTakenReserve): 0.5 of the way to his take place, TakenStart at step 2 */
+                in->hvel = v3(0, 0, 0);
+                in->head = vadd(vmul(in->head, 0.5f), vmul(tp, 0.5f));
+                take = st >= 2;
+            }
+            jet_place(in);
+            if (!take) continue;
+            jpull.row = -1;
+            int slow = in->jet == 1 ? !(r->arg[0] == 1 && !jet_gold(in)) : in->jet == 2 ? r->arg[0] != 1 : type == 1;
+            if (jet.inst >= 0 || (swimming && !sw_start_jet(mario, slow))) { jet_reset(in, 0); continue; } /* sendMsgTaken refused: reset(0) */
+            jet.inst = i; jet.phase = 1; jet.t = 0; jet.row = in->row; jet.head = in->head; jet.vel = v3(0, 0, 0); /* TakenStart */
+            printf("jet turtle row %d: pulled and taken" "\n", in->row);
             continue;
         }
         /* receiveMsgPlayerAttack: a trample plays SE_EM_TURTLE_SHELL_TRAMPLE and is taken: tryTrampleAttack's
@@ -28228,8 +28356,8 @@ static void m_punch(const void *id, V3 at, int how)
  * HangDown (back down at most 20, a spin climbs again at 10), at the top a jump along the tip's up at arg0 (30)
  * (endBindAndPlayerForceWeakGravityJump), at the foot he lets go; then it ignores him 60 frames or until he lands.
  * Leaves near him spring (0.02 x his speed). Taken while growing (no demo) he rides it up (HangWaitGrowUp /
- * HangUpGrowUp); its multi-actor cameras 掴まり and 出現デモ. ponytail: no rail clipping, no items taken by its
- * Ride sensor, no rush cancel; the stalk's three faces each one colour (the mean of their two vertex colours), drawn
+ * HangUpGrowUp); its multi-actor cameras 掴まり and 出現デモ. Its Ride sensor takes items (ride_item_touch), a RushCancel
+ * goes GrowthWaitInvalid (ride_rush_cancel). ponytail: no rail clipping (initAndSetRailClipping 100 / 500); the stalk's three faces each one colour (the mean of their two vertex colours), drawn
  * through render_strips one segment a strip */
 static float frand(float a, float b) { return a + (b - a) * mr_random(); }
 
@@ -40235,6 +40363,14 @@ static int explosion_breaks(V3 at, float rad)
 {
     st_sstep_blast(at, rad); /* SpaceShipStep: isMsgExplosionAttack (statics.inc) */
     st_ufo_blast(at, rad); /* UFOBreakable: isMsgExplosionAttack (statics.inc) */
+    FOR_KIND(i, jet) { /* JetTurtle::receiveMsgEnemyAttack (not in TakenReserve / D / TakenStart): JET_TURTLE_ATTACK back
+                        * from its eye, shakeCameraWeak, reset(0); its body 50 */
+        Inst *in = &insts[i];
+        if (in->jet != 1 || jet.inst == i || jpull.row == in->row || row_step[in->row] || row_dead[in->row] ||
+            vlen(vsub(at, in->head)) > rad + 50.0f) continue;
+        camera_shake(SHAKE_WEAK);
+        jet_reset(in, 0);
+    }
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (row_dead[in->row]) continue;
@@ -40247,6 +40383,19 @@ static int explosion_breaks(V3 at, float rad)
         return 1;
     }
     return 0;
+}
+/* a plain sendMsgEnemyAttack to the sensor of insts[i]'s collision (SpaceCocoon::tryAttackMap): taken by a WoodBox /
+ * PunchBox (receiveMsgEnemyAttack: any) and a CrystalCage S / M in Wait; KoopaStatue takes explosions only. dry: 1 it
+ * would be taken (or the thing is broken already: IS_BROKEN), nothing done */
+static int enemy_attack_breaks(int i, int dry)
+{
+    if (i < 0 || i >= ninsts) return 0;
+    const Inst *in = &insts[i];
+    if (row_dead[in->row]) return 1;
+    const char *cls = sc->types + 32 * sc->objs[in->row].type;
+    if (in->breaks != 1 || (strcmp(cls, "WoodBox") && strcmp(cls, "PunchBox") && (strncmp(cls, "CrystalCage", 11) || cls[11] == 'L'))) return 0;
+    if (!dry) break_inst(in, 1);
+    return 1;
 }
 static int explosion_breaks_inst(int i)
 {
@@ -44136,8 +44285,9 @@ static void rp_set_info(RopePt *p, V3 target, V3 vel, V3 anchor, float len) /* s
  * sliding 5 a frame to the bar), then he swings: the stick along / against its front pushes the hang point 0.5 a frame
  * (gravity 0.8, x 0.995), Swing(Front / Back)(Start / End) or their Slow forms below 80, SwingWait when still. A jumps
  * off along the swing (up 20-50, across at most 20, at least 15 his way with the stick: TrapezeFrontSpin / BackSpin),
- * FreeInvalid until he lands, 40 frames or 500 off. Its actor camera while held; wind and creak SEs. ponytail: the
- * rope a single strip a side (the three-sided prism not drawn), no shadow, no items taken by the body sensor */
+ * FreeInvalid until he lands, 40 frames or 500 off. Its actor camera while held; wind and creak SEs. Its body sensor
+ * takes items (ride_item_touch). ponytail: the rope a single strip a side (the three-sided prism not drawn), no shadow
+ * (initShadowFromCSV Shadow: its Trapeze.arc rows not read, dropped the rope's length + 1000) */
 #define MAX_TRAPEZES 16
 enum { TZ_STOP, TZ_FREE, TZ_FREEINVALID, TZ_WAIT, TZ_SLIDESTART, TZ_SLIDE, TZ_FSTART, TZ_FEND, TZ_BSTART, TZ_BEND,
        TZ_SFSTART, TZ_SFEND, TZ_SBSTART, TZ_SBEND };
@@ -64036,6 +64186,15 @@ void game_update(void)
     CamTarget t = {mario->pos, mario->face, mario->up, mario->walling || (mario->jumping && !mario->grounded),
                    mario->launch >= 0 && fly_on, fly_hy, line_hits,
                    fo.on || fo.sw ? fo.side : vcross(mario->up, mario->face)}; /* mSideVec (MarioFoo / MarioSwim: theirs) */
+    if (flf.inst >= 0) { /* Fluff: setGameCameraTarget(its CameraTargetMtx) while he rides; updateWind sets it to
+                          * makeMtxUpFrontPos(its base's Y, mWindDir in a wind else mFront, mPosition); not jumping */
+        const Inst *fi = &insts[flf.inst];
+        V3 fu = vnorm(v3(fi->m[4], fi->m[5], fi->m[6])), ff = vtangent(flf.wdist > 0.0f ? flf.wdir : flf.front, fu);
+        if (vlen(ff) > 1e-3f) {
+            ff = vnorm(ff);
+            t.pos = fi->head; t.up = fu; t.front = ff; t.side = vcross(fu, ff); t.jumping = 0;
+        }
+    }
     { /* the camera's pad (CameraLocalUtil): D-pad left / right round it, L2 is the Wii's C (reset); no rounds in a
        * demo (testCameraPadTriggerRoundLeft / Right); D-pad down always the NG sound (controlCameraSE) */
         int se = fp_on ? (pad_pressed(PAD_LEFT) || pad_pressed(PAD_RIGHT) ? CAMIN_NG : 0) /* the subjective camera's */
@@ -64870,6 +65029,9 @@ void game_draw(void)
             if ((row_turn[in->row] & 7) == 5 && !in->anim) continue; /* KI_DEAD without its Down BCK (a pack sliced before Kiraira was skinned): hidden */
             V3 up, p = kiraira_pos(in, &up), fwd = v3(in->m[8], in->m[9], in->m[10]);
             float cm[16];
+            /* initShadowVolumeSphere 90 (setShadowVolumeSphereRadius 50 from Dead until Recover), dropped 4000 */
+            int n = row_turn[in->row] & 7;
+            draw_shadow(p, up, fwd, n >= 5 && n <= 6 ? 50.0f : 90.0f, n >= 5 && n <= 6 ? 50.0f : 90.0f, 0.0f, 0.0f, 4000.0f);
             basis_matrix(cm, p, up, fwd, 0); /* calcMtxFromGravityAndZAxis(mFront) */
             for (int j = 0; j < 12; j++) if (j % 4 != 3) cm[j] *= in->s;
             inst_draw(in, in->md, cm);
