@@ -2809,6 +2809,10 @@ static int near0(V3 v);
 static int v_near0(V3 v, float t);
 static Tri m_gtri;
 static const char *m_rush_host(void);
+static int m_ground0; /* mMovementStates._1 and _368 as the frame starts (update_mario_): updateGravityVec runs in
+                       * updateBehavior before Mario::update's checkGround, so the take-off's and the landing's frames
+                       * keep the offset of the frame before */
+static V3 m_gn0;
 static void m_upd_2C4(const Player *m)
 {
     V3 old = m_2C4;
@@ -2834,9 +2838,9 @@ static void m_upd_2C4(const Player *m)
     /* updateGravityVec: on the ground x 70 along mHeadVec blended by _984 to the ground's normal (_368), or by half of
      * it to _380 when last frame's checkAllWall met another slope (mDrawStates._F): Mario's head, not the gravity (after
      * a flight it leans with his pose, smg-native g 1 _2C4 (33, 50, 36)) */
-    if (m->grounded) {
+    if (m_ground0) {
         V3 up;
-        if (!blend_sphere(m_headv, m_dF ? m_380 : m->ground_n, &up, m_dF ? 0.5f * m_984 : m_984)) up = m_headv;
+        if (!blend_sphere(m_headv, m_dF ? m_380 : m_gn0, &up, m_dF ? 0.5f * m_984 : m_984)) up = m_headv;
         m_2C4 = vmul(vlen(up) > 1e-3f ? vnorm(up) : m->up, m->squat ? 50.0f : 70.0f);
     }
     else { /* off the ground eased to -gravity x 70: by 0.5 a frame after tryJump (_10._23) or in a rush (_934), unless
@@ -26019,6 +26023,7 @@ static void update_mario_(void)
     }
     Player *m = mario;
     V3 up0 = m->up;
+    m_ground0 = m->grounded; m_gn0 = m->ground_n;
     /* updateGravityVec with no gravity at him (_24C zero: MysteryGravityRoomPlanet, whose cube gravity is its shadows'
      * only): on the ground his gravity is the ground's normal turned over (-_368), in the air the last one (_240) */
     static int zero_prev;
