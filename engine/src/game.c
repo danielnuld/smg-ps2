@@ -314,6 +314,8 @@ static void mario_trample_auto(void); /* doTrampleJump on an ATYPE_PLAYER_AUTO_J
  * SpinDriverPathDrawer (SpinDriverPathDrawer.cpp: a textured strip along the path, SpinDriverPath.arc's textures; the
  * renderer has no strip draw and the packs no such textures) */
 typedef struct { float x, y, z, w; } Quat; /* JGeometry TQuat4f (q_* below) */
+typedef struct { V3 s, d1, d2, d3; float len; int lin; } RPart; /* RailPart: LinearRailPart (mStart, mCtrlDegree1) or
+                                                                * BezierRailPart (mStart, mCtrlDegree1-3), mLength */
 typedef struct {
     V3 pos;
     int flight, cool;
@@ -321,6 +323,9 @@ typedef struct {
     int start;        /* ShootStart frames: 45 SuperSpinDriver, 20 SpinDriver */
     const float *pts; /* NULL: no rail, Mario leaves with `kick` */
     u32 npts;
+    RPart *rp;        /* its BezierRail's parts (NULL: the polyline pts), rc their end coords (mPointCoords) */
+    float *rc;
+    int nrp;
     int parab;
     V3 py, pz, off;   /* parabola axes / rail start offset */
     float pa, pv, plen, len;
@@ -351,6 +356,7 @@ static void init_launch(Launch *L, const Row *r, const float *pts, u32 np, int p
 static void launch_init_pose(const Launch *L, V3 *u, V3 *f, V3 *sd);
 static void launch_play(const Launch *L, const char *clip);
 static V3 launch_pos(const Launch *L, float t);
+static int launch_brail(Launch *L, const float *pts, u32 np, const float *raw, u32 nraw);
 
 /* Mario constants: MC (Petari MarioConst.cpp gMarioConstDefault, tools/mario_const.py) */
 #define SPIN_TIME 25              /* setPunchHitTimer(0x19): the spin's hit frames */
@@ -3380,9 +3386,11 @@ void game_init(const Scene *s, const unsigned char *blob)
         const float *pts = r->path >= 0 ? find_rail(blob, r->zone, r->path, &np, &closed) : NULL;
         Launch *L = &launches[nlaunches];
         u32 nraw = 0;
-        if (pts) find_rail_of(blob, r->zone, r->path, &nraw, &closed, 1);
+        const float *raw = pts ? find_rail_of(blob, r->zone, r->path, &nraw, &closed, 1) : NULL;
         if (pts && np >= 2) {
             init_launch(L, r, pts, np, nraw <= 2 && r->type != t_starter); /* ScenarioStarter: SpinDriverShootPath::init, never parabolic */
+            L->rp = NULL; L->rc = NULL; L->nrp = 0;
+            if (!L->parab && !closed) launch_brail(L, pts, np, raw, nraw); /* (its RailRider's BezierRail) */
             if (r->type == t_starter) { /* ScenarioStarter: its rail as it is (mPosition = the rail's start), from the start */
                 L->pos = v3(pts[0], pts[1], pts[2]); L->off = v3(0, 0, 0);
                 L->starter = 1; L->initrot = r->arg[5] != -1 ? (float)r->arg[5] : 0.0f; /* arg5 mInitalPlayerRotation */
@@ -9741,13 +9749,104 @@ static V3 rail_at(const float *p, u32 n, float d)
     return v3(p[0], p[1], p[2]);
 }
 
-/* SpinDriverShootPath::calcPosition at t in 0..1 */
+/* BezierRail / RailPart (Map/BezierRail.cpp, RailPart.cpp): part i from pnt0[i] (control pnt2[i]) to pnt0[i + 1]
+ * (control pnt1[i + 1]), straight (LinearRailPart) when both controls sit on its ends; a position by coord
+ * (RailRider::calcPosAtCoord -> BezierRail::calcPos: getIncludedSection, then the part at getParam of the length into
+ * it). getLength is Simpson's rule over 10 pairs, floored to 1/1024; getParam five Newton steps to within 0.01. The
+ * packs keep pnt0 and slice.py's polyline (a curved part as 8 points, at t = k / 8): each curved part's controls are
+ * solved back from its points at 3 / 8 and 5 / 8. A part slice.py made straight (controls within 1 of its ends; the
+ * original's test is 0.1 a component) stays straight */
+static float clamp01(float f);
+static float rp_vel_len(const RPart *p, float t) /* getVelocityLength: |calcVelocity| */
+{
+    if (p->lin) return vlen(p->d1);
+    return vlen(vmul(vadd(vadd(p->d1, vmul(p->d2, 2.0f * t)), vmul(p->d3, t * t)), 3.0f));
+}
+static float rp_length(const RPart *p, float t1, float t2) /* BezierRailPart::getLength(t1, t2, 10) */
+{
+    const int k = 10;
+    float m3 = 0.5f * (rp_vel_len(p, t1) + rp_vel_len(p, t2)), delta = (float)((t2 - t1) * (1.0 / (k * 2.0)));
+    float l1 = 0.0f, l2 = 0.0f;
+    for (int seg = 1; seg <= k; seg++) {
+        l1 += rp_vel_len(p, t1 + delta * (float)(seg * 2 - 1));
+        if (seg != k) l2 += rp_vel_len(p, t1 + delta * (float)(seg * 2));
+    }
+    float x = (float)((1.0 / 3.0) * delta * (l1 * 4.0f + (m3 + l2 * 2.0f)));
+    return (float)floor(1024.0f * x) * (1.0f / 1024.0f);
+}
+static float rp_param(const RPart *p, float t) /* RailPart::getParam */
+{
+    if (p->lin) return t / p->len;
+    float param = t / p->len, length = rp_length(p, 0.0f, param);
+    if (fabsf(t - length) <= 0.01f) return param;
+    for (int i = 0; i < 5; i++) {
+        param = clamp01(param + (t - length) / rp_vel_len(p, param));
+        length = rp_length(p, 0.0f, param);
+        if (fabsf(t - length) <= 0.01f) return param;
+    }
+    return clamp01(param);
+}
+static V3 rp_pos(const RPart *p, float t) /* RailPart::calcPos */
+{
+    if (p->lin) return vadd(vmul(p->d1, t), p->s);
+    return vadd(vadd(vadd(p->s, vmul(p->d1, 3.0f * t)), vmul(p->d2, 3.0f * t * t)), vmul(p->d3, t * t * t));
+}
+static V3 brail_pos(const Launch *L, float c) /* BezierRail::calcPos (open: normalizePos clamps to its length) */
+{
+    float pos = c < 0.0f ? 0.0f : c > L->rc[L->nrp - 1] ? L->rc[L->nrp - 1] : c, at = pos;
+    int i = 0;
+    while (i < L->nrp - 1 && L->rc[i] <= pos) i++; /* getIncludedSection: the first part ending past it, or the last */
+    if (i) at = pos - L->rc[i - 1];
+    const RPart *pt = &L->rp[i];
+    at = at < 0.0f ? 0.0f : at > pt->len ? pt->len : at;
+    return rp_pos(pt, rp_param(pt, at));
+}
+static void rp_set(RPart *p, V3 a, V3 b, V3 c, V3 d) /* RailPart::init: straight or BezierRailPart::set */
+{
+    V3 v21 = vsub(b, a), v20 = vsub(c, b), v19 = vsub(d, c), v18 = vsub(v20, v21), v17 = vsub(v19, v20);
+    p->lin = 0; p->s = a; p->d1 = v21; p->d2 = v18; p->d3 = vsub(v17, v18);
+    p->len = rp_length(p, 0.0f, 1.0f);
+}
+static int launch_brail(Launch *L, const float *pts, u32 np, const float *raw, u32 nraw) /* its BezierRail (1: made) */
+{
+    if (nraw < 2) return 0;
+    RPart *rp = mem_alloc(MEM_OBJECTS, (nraw - 1) * sizeof(RPart));
+    float *rc = mem_alloc(MEM_OBJECTS, (nraw - 1) * sizeof(float)), coord = 0.0f;
+    u32 k = 0;
+#define RP_V(q, i) v3((q)[3 * (i)], (q)[3 * (i) + 1], (q)[3 * (i) + 2])
+    for (u32 i = 0; i + 1 < nraw; i++) {
+        V3 a = RP_V(raw, i), d = RP_V(raw, i + 1);
+        if (k + 1 < np && vlen(vsub(RP_V(pts, k + 1), d)) < 0.01f) { /* straight */
+            rp[i].lin = 1; rp[i].s = a; rp[i].d1 = vsub(d, a); rp[i].len = vlen(rp[i].d1);
+            k++;
+        } else if (k + 8 < np && vlen(vsub(RP_V(pts, k + 8), d)) < 0.01f) { /* curved: b, c from B(3 / 8), B(5 / 8) */
+            float t1 = 0.375f, t2 = 0.625f, u1 = 1.0f - t1, u2 = 1.0f - t2;
+            float w1a = 3.0f * t1 * u1 * u1, w2a = 3.0f * t1 * t1 * u1, w1b = 3.0f * t2 * u2 * u2, w2b = 3.0f * t2 * t2 * u2;
+            V3 r1 = vsub(RP_V(pts, k + 3), vadd(vmul(a, u1 * u1 * u1), vmul(d, t1 * t1 * t1)));
+            V3 r2 = vsub(RP_V(pts, k + 5), vadd(vmul(a, u2 * u2 * u2), vmul(d, t2 * t2 * t2)));
+            float det = w1a * w2b - w2a * w1b;
+            V3 b = vmul(vsub(vmul(r1, w2b), vmul(r2, w2a)), 1.0f / det), c = vmul(vsub(vmul(r2, w1a), vmul(r1, w1b)), 1.0f / det);
+            rp_set(&rp[i], a, b, c, d);
+            k += 8;
+        } else return 0; /* (the polyline is not slice.py's of these points) */
+        coord += rp[i].len;
+        rc[i] = coord;
+    }
+#undef RP_V
+    L->rp = rp; L->rc = rc; L->nrp = (int)nraw - 1;
+    L->len = coord; /* BezierRail::getTotalLength: mPointCoords' last */
+    return 1;
+}
+
+/* SpinDriverShootPath::calcPosition at t in 0..1: RailRider::calcPosAtCoord(t x its total length), plus the start
+ * offset eased out (getEaseOutValue(normalize(t, 0, 0.5), 1, 0, 1)) */
 static V3 launch_pos(const Launch *L, float t)
 {
     if (L->parab)
         return vadd(L->pos, vadd(vmul(L->py, t * (L->pv + L->pa * t)), vmul(L->pz, L->plen * t)));
     float h = t < 0.5f ? t / 0.5f : 1.0f;
-    return vadd(rail_at(L->pts, L->npts, t * L->len), vmul(L->off, 1.0f - sinf(h * 1.5707963f)));
+    V3 r = L->rp ? brail_pos(L, t * L->len) : rail_at(L->pts, L->npts, t * L->len);
+    return vadd(r, vmul(L->off, 1.0f - sinf(h * 1.5707963f)));
 }
 
 static void init_launch(Launch *L, const Row *r, const float *pts, u32 np, int parab)
