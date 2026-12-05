@@ -56499,8 +56499,7 @@ static int kast_event(int t, u32 v)
  * AstroDomeCameraController and AstroDomeGalaxySelector after Petari (their layouts: menu.c menu_dome_*). The pointer
  * is the right stick, the pointer's A R2 at the blue star (gcap_pick, as GCaptureTarget) and X in the select (the
  * menus' decide; held with the pointer off the galaxies it drags the globe), B Circle / Triangle. ponytail: no
- * capture ribbon / effects, no BGM states / rumble, no shadows / star number plates, the select ring without its BRK
- * fade */
+ * capture ribbon */
 typedef struct { V3 x, y, z, p; } Mx; /* columns, translation */
 static V3 mx_rot(const Mx *m, V3 v) { return vadd(vadd(vmul(m->x, v.x), vmul(m->y, v.y)), vmul(m->z, v.z)); }
 static V3 mx_ap(const Mx *m, V3 v) { return vadd(mx_rot(m, v), m->p); }
@@ -56574,9 +56573,9 @@ static struct {
     Dn hd; V3 hpos, c0, dc, e8; float rot_y, speed, prev_y, xs, prev_x, vh[3][2], last_cx, last_cy; int idle, bgm_rot; Mx base;
     /* MiniatureGalaxy, AstroDomeOrbit */
     int ng;
-    struct { int row, type, state, idx, zoom_out, level; float scale, rot_y, radius, angle; V3 orbit_rot, pos; Dn n;
-             char name[32]; const Model *md, *unknown, *unknown_new, *koopa; } g[DOME_MAX];
-    const Model *m_select;
+    struct { int row, type, state, idx, zoom_out, level, sel_app, sel_f; float scale, uscale, rot_y, radius, angle;
+             V3 orbit_rot, pos; Dn n; char name[32]; const Model *md, *unknown, *unknown_new, *koopa, *plate[2]; } g[DOME_MAX];
+    const Model *m_select, *m_shadow;
     /* AstroDomeCameraController */
     Dn cc; V3 start; V3 zs, ze, zc, ts, te, tc, us, ue, uc; float ease;
     /* AstroDomeGalaxySelector */
@@ -56779,13 +56778,33 @@ static V3 dm_galaxy_pos(int i) /* AstroDomeOrbit::calcGalaxyPos */
     Mx r = mx_rot_xyz(dm.g[i].orbit_rot), m = mx_mul(dm_handle_mtx(), &r);
     return mx_ap(&m, p);
 }
-static void dm_galaxy_scale(int i, float s) { dm.g[i].scale = s; }
+static void dm_galaxy_scale(int i, float s) /* setScale: the unknown model and the star plate kept in Open */
+{
+    dm.g[i].scale = s;
+    if (!dn_is(&dm.g[i].n, MG_OPEN)) dm.g[i].uscale = s;
+}
+/* the select ring's BRKs (Appear / Disappear: NovaMat_v_x's alpha 0 -> 1 / 1 -> 0 over 29 frames, stopped at the end):
+ * showSelectModel starts Disappear at its last frame; appearSelectModel / disappearSelectModel turn to the other one at
+ * the mirrored frame when the one playing is the opposite */
+#define SEL_BRK_MAX 29
+static void dm_sel_show(int i) { dm.g[i].sel_app = 0; dm.g[i].sel_f = SEL_BRK_MAX; }
+static void dm_sel_to(int i, int app)
+{
+    if (dm.g[i].sel_app == app) return;
+    dm.g[i].sel_app = app;
+    dm.g[i].sel_f = SEL_BRK_MAX - dm.g[i].sel_f;
+}
+static float dm_sel_alpha(int i) { float a = dm.g[i].sel_f / 30.0f; return dm.g[i].sel_app ? a : 1.0f - a; }
 static int dm_galaxy_grand(const char *name) /* GalaxyStatusAccessor::isExistGrandStar */
 {
     for (int n = 1; n <= 7; n++) if (gd_is_grand_star(name, n)) return 1;
     return 0;
 }
 static int dm_galaxy_pointed(void) { return dm.pointing >= T_GALAXY ? dm.pointing - T_GALAXY : -1; }
+static const char *dm_unknown_cls(int i) /* initPartsModel's Unknownモデル: its effect rows' group */
+{
+    return dm.g[i].type == 1 ? "MiniHatenaGalaxy" : dm.g[i].type == 2 ? "MiniatureGalaxyUnknownKoopa" : "MiniatureGalaxyUnknown";
+}
 
 static void dm_galaxy_appear(int i) /* MiniatureGalaxy::appear */
 {
@@ -56797,6 +56816,7 @@ static void dm_galaxy_appear(int i) /* MiniatureGalaxy::appear */
     dm_galaxy_scale(i, 0.65f); /* cZoomOutScale */
     snprintf(flag, sizeof flag, "%s", g->name);
     g->state = !gd_galaxy_appear(g->name) ? 0 : gd_flag_is_on(flag) ? 3 : gd_flag_can_on(flag) ? 2 : 1;
+    dm_sel_show(i);
     dn_init(&g->n, MG_WAIT); g->n.step = -1; g->n.next = MG_WAIT;
 }
 
@@ -56879,6 +56899,7 @@ static void dm_galaxy_update(int i)
     if (dn_is(&g->n, MG_DEAD)) return;
     switch (dn_begin(&g->n)) {
     case MG_WAIT: {
+        if (FIRST(&g->n)) dm_sel_show(i);
         /* tryRegisterPointingTarget (prio 0): the pointer within its radius (2500 x scale) round it, by view depth */
         if (!dn_is(&dm.hd, HD_HOLD)) {
             float sx, sy, cx, cy;
@@ -56890,23 +56911,31 @@ static void dm_galaxy_update(int i)
                 if ((sx - cx) * (sx - cx) + (sy - cy) * (sy - cy) < r * r) { dm_register(T_GALAXY + i, (u32)z); menu_pointer_touch(g, 0); }
             }
         }
-        if (dm.pointing == T_GALAXY + i) dm_galaxy_zoom_in(i); else dm_galaxy_zoom_out(i);
+        if (dm.pointing == T_GALAXY + i) { dm_galaxy_zoom_in(i); dm_sel_to(i, 1); } else { dm_galaxy_zoom_out(i); dm_sel_to(i, 0); }
         g->angle = rep_deg(g->angle - 0.05f); /* AstroDomeOrbit::moveCoord */
         break;
     }
-    case MG_SELECTED: dm_galaxy_zoom_in(i); break;
+    case MG_SELECTED: dm_galaxy_zoom_in(i); dm_sel_to(i, 0); break; /* tryZoomIn(true) */
     case MG_NOTSELECTED: case MG_CONFIRMED: break;
     case MG_OPEN:
         if (FIRST(&g->n)) {
             char flag[48];
             snprintf(flag, sizeof flag, "%s", g->name);
+            Inst *gi = dm_inst(g->row);
+            if (gi) { fx_named(dm_unknown_cls(i), "Select", gi->m, NULL, NULL); fx_named(dm_unknown_cls(i), "MiniatureGalaxyNewOpenSign", gi->m, NULL, NULL); }
             se_start(SE_SY_NEW_GALAXY_OPEN_SIGN, NULL);
             g->zoom_out = 0; g->level = 20; dm_galaxy_scale(i, 1.0f);
+            dm_sel_to(i, 0); /* disappearSelectModel */
             gd_flag_try_on(flag); /* onGameEventFlagGalaxyOpen */
             if (dm_galaxy_grand(g->name)) bgm_stop(30);
         }
         if (g->n.step < 45) { static u32 lv; lv = se_level(SE_SY_LV_NEW_GALAXY_OPENING, NULL, lv); }
-        if (g->n.step == 45) { se_start(SE_SY_NEW_GALAXY_OPEN, NULL); camera_shake(1); pad_rumble(RUMBLE_WEAK); }
+        if (g->n.step == 45) { /* cOpenMiniatureAppearStep */
+            Inst *gi = dm_inst(g->row);
+            se_start(SE_SY_NEW_GALAXY_OPEN, NULL);
+            if (gi) fx_named(dm_unknown_cls(i), "MiniatureGalaxyNewOpen", gi->m, NULL, NULL);
+            camera_shake(1); pad_rumble(RUMBLE_WEAK);
+        }
         if (g->n.step < 75) pad_rumble(RUMBLE_VERY_WEAK); /* isLessStep(cOpenDisappearStep) */
         if (g->n.step == 75) {
             g->state = 3; g->zoom_out = 1; g->level = 20; dm_galaxy_scale(i, 0.65f);
@@ -56920,6 +56949,7 @@ static void dm_galaxy_update(int i)
         break;
     }
     dn_end(&g->n);
+    if (g->sel_f < SEL_BRK_MAX) g->sel_f++;
     /* control: updateZoomInOut, the orbit's place, its turn */
     if (g->level < 20) {
         g->level++;
@@ -56935,7 +56965,8 @@ static void dm_galaxy_update(int i)
     Inst *in = dm_inst(g->row);
     if (!in) return;
     Mx ry = mx_rot_xyz(v3(0, g->rot_y, 0)), b = mx_mul(dm_handle_mtx(), &ry);
-    float s = g->scale;
+    int unk = (g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN)) || (dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown);
+    float s = unk ? g->uscale : g->scale; /* the unknown model's own scale (setScale leaves it in Open) */
     in->m[0] = b.x.x * s; in->m[1] = b.x.y * s; in->m[2] = b.x.z * s; in->m[3] = 0;
     in->m[4] = b.y.x * s; in->m[5] = b.y.y * s; in->m[6] = b.y.z * s; in->m[7] = 0;
     in->m[8] = b.z.x * s; in->m[9] = b.z.y * s; in->m[10] = b.z.z * s; in->m[11] = 0;
@@ -56944,6 +56975,10 @@ static void dm_galaxy_update(int i)
     in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? (g->state == 2 ? g->unknown_new : g->unknown) :
              dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown_new : g->koopa ? g->koopa : g->md; /* New: its New BRK */
     in->invisible = dn_is(&g->n, MG_NOTSELECTED);
+    /* EyeLight: the Koopa face model's while it shows (Open, isUseKoopaFaceModel), the unknown Koopa model's with it
+     * (showUnknownModel / hideUnknownModel); deleted at NotSelected and kill */
+    if (g->type == 2 && !in->invisible && (unk || in->md == g->koopa))
+        fx_named(unk ? "MiniatureGalaxyUnknownKoopa" : "MiniKoopaGalaxy", "EyeLight", in->m, NULL, g);
 }
 
 /* --- AstroDomeCameraController --- */
@@ -57367,6 +57402,13 @@ static void dome_init(void)
                 g->unknown_new = scene_model(sc, un) ? scene_model(sc, un) : g->unknown;
             }
             g->koopa = g->type == 2 && (strstr(n, "KoopaBattleVs") || !gd_visited_any(g->name)) ? scene_model(sc, "MiniKoopaGalaxy") : NULL;
+            for (int k = 0; k < 2 && g->type != 1; k++) { /* initPartsModel's スター数モデル (none for a Hatena one): the
+                                                           * count's digits baked per galaxy, "~0" Unknown / "~1" New BRK
+                                                           * (slice.py mini_extra) */
+                char pn[40];
+                snprintf(pn, sizeof pn, "MiniatureGalaxyStarNumber~%d$%d", k, gd_stars_to_open(g->name));
+                g->plate[k] = scene_model(sc, pn);
+            }
             dn_init(&g->n, MG_DEAD);
         }
     }
@@ -57391,6 +57433,7 @@ static void dome_init(void)
     }
     dm.on = dm.bs_row >= 0 && dm.ng > 0;
     dm.m_select = scene_model(sc, "MiniatureGalaxySelect");
+    dm.m_shadow = scene_model(sc, "MiniatureGalaxyShadow");
     if (dm.on) printf("dome: blue star row %d, %d galaxies\n", dm.bs_row, dm.ng);}
 
 static void dome_update(void)
@@ -57502,15 +57545,40 @@ static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed ga
             if (n) render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 2 * n, NO_TEX, 2, 0x80FFB113u); /* 0x13B1FF */
         }
     }
-    int p = dm_galaxy_pointed();
-    if (p >= 0 && dm.m_select && dn_is(&dm.g[p].n, MG_WAIT)) { /* mPosMtx: facing the camera */
+    for (int i = 0; i < dm.ng; i++) { /* MiniatureGalaxy's parts */
+        typeof(&dm.g[0]) g = &dm.g[i];
+        if (dn_is(&g->n, MG_DEAD)) continue;
         float mm[16];
-        V3 cpos = dm_cam_pos(), f = vnorm(vsub(cpos, dm.g[p].pos));
-        Mx b = mx_front_up(f, dm_cam_y(), dm.g[p].pos);
+        if (dm.m_shadow) { /* 影モデル at mShadowBaseMtx: the handle's turn, at its place in the plane through the origin
+                            * across the handle's Y, 7000 down that Y; the galaxy's scale (shown until kill) */
+            const Mx *h = dm_handle_mtx();
+            V3 p = vsub(vadd(g->pos, vmul(h->y, -7000.0f)), vmul(h->y, vdot(h->y, g->pos)));
+            mat_identity(mm);
+            mm[0] = h->x.x * g->scale; mm[1] = h->x.y * g->scale; mm[2] = h->x.z * g->scale;
+            mm[4] = h->y.x * g->scale; mm[5] = h->y.y * g->scale; mm[6] = h->y.z * g->scale;
+            mm[8] = h->z.x * g->scale; mm[9] = h->z.y * g->scale; mm[10] = h->z.z * g->scale;
+            mm[12] = p.x; mm[13] = p.y; mm[14] = p.z;
+            render_model(dm.m_shadow, mm, 0x80, 0x80, 0x80);
+        }
+        if (dn_is(&g->n, MG_NOTSELECTED)) continue; /* exeNotSelected: the select ring, unknown model and plate hidden */
+        /* mPosMtx: facing the camera (makeMtxFrontUpPos to the camera, its Y up) */
+        V3 f = vsub(dm_cam_pos(), g->pos);
+        if (vlen(f) < 1e-3f) continue;
+        Mx b = mx_front_up(vnorm(f), dm_cam_y(), g->pos);
         mat_identity(mm);
         mm[0] = b.x.x; mm[1] = b.x.y; mm[2] = b.x.z; mm[4] = b.y.x; mm[5] = b.y.y; mm[6] = b.y.z;
         mm[8] = b.z.x; mm[9] = b.z.y; mm[10] = b.z.z; mm[12] = b.p.x; mm[13] = b.p.y; mm[14] = b.p.z;
-        render_model(dm.m_select, mm, 0x80, 0x80, 0x80);
+        float a = dm_sel_alpha(i); /* 選択時モデル: its Appear / Disappear BRK's alpha */
+        if (dm.m_select && a > 0.0f) render_model_fade(dm.m_select, mm, (u8)(a * 255.0f));
+        /* スター数モデル: with the unknown model (showUnknownModel; Open kills it at cOpenDisappearStep), its BCK stopped
+         * at frame 1 for a Koopa one (its root 2000 nearer the camera), the unknown model's scale */
+        const Model *pl = g->plate[g->state == 2];
+        if (pl && g->state < 3 && (dn_is(&g->n, MG_WAIT) || (dn_is(&g->n, MG_OPEN) && g->n.step < 75))) {
+            float s = g->uscale;
+            if (g->type == 2) { mm[12] += b.z.x * 2000.0f * s; mm[13] += b.z.y * 2000.0f * s; mm[14] += b.z.z * 2000.0f * s; }
+            for (int k = 0; k < 11; k++) if (k % 4 != 3) mm[k] *= s;
+            render_model(pl, mm, 0x80, 0x80, 0x80);
+        }
     }
 }
 

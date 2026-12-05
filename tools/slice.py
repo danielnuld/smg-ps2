@@ -192,18 +192,33 @@ MODEL_ARC = {"TrickRabbitFreeRunChild": "TrickRabbit",  # TrickRabbitSnow (Trick
              "DemoKoopaJrShip": "KoopaJrShip",  # DemoKoopaJrShip::init: initModelManagerWithAnm KoopaJrShip
              "BenefitItemOneUp": "KinokoOneUp", "BenefitItemLifeUp": "KinokoLifeUp",  # also the run-time ones (KINOKO)
              "MorphBubble": "ItemBubble", **AIR}  # MorphItemObjNeo's container アイテム泡 (startBck Move)
-# ponytail: no MiniatureGalaxyStarNumber (its digits are texture matrices per material), no MiniatureGalaxyShadow
 # MiniatureGalaxy::initPartsModel's unknown model by its arg0 (1 MiniHatenaGalaxy, 2 MiniatureGalaxyUnknownKoopa with
 # MiniKoopaGalaxy, else MiniatureGalaxyUnknown), baked at its two BRKs (appearUnknownModel: "<model>~0" Unknown,
-# "<model>~1" New; frame 0: ponytail, the pulsing ones not animated), and the select ring
+# "<model>~1" New; frame 0: ponytail, the pulsing ones not animated), the select ring, the shadow, and (not for a Hatena
+# one) the star number plate showing getPowerStarNumToOpenGalaxy: its digits' setTexMtx baked ("$<n>") at both BRKs,
+# "MiniatureGalaxyStarNumber~<0 / 1>$<n>"
 MINI_UNKNOWN = ("MiniatureGalaxyUnknown", "MiniHatenaGalaxy", "MiniatureGalaxyUnknownKoopa")
 MODEL_ARC.update({f"{m}~{k}": f"{m}~{b}:0" for m in MINI_UNKNOWN for k, b in enumerate(("unknown", "new"))})
 
 
-def mini_extra(t):
-    """A MiniatureGalaxy row's extra models by its type (arg0)."""
+def mini_extra(t, n=None):
+    """A MiniatureGalaxy row's extra models by its type (arg0) and its galaxy's stars to open (n)."""
     m = MINI_UNKNOWN[t if t in (1, 2) else 0]
-    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect",)
+    plates = ()
+    if t != 1 and n is not None:
+        plates = tuple(f"MiniatureGalaxyStarNumber~{k}${n}" for k in range(2))
+        MODEL_ARC.update({p: f"MiniatureGalaxyStarNumber${n}~{b}:0" for p, b in zip(plates, ("unknown", "new"))})
+    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
+
+
+_OPEN_STARS = {}
+def open_stars(fsp):
+    """cGalaxyInfoTable's PowerStarNum by galaxy (MR::getPowerStarNumToOpenGalaxy)."""
+    if fsp not in _OPEN_STARS:
+        import lyt
+        gi = lyt.dol_tables(fsp)[1]
+        _OPEN_STARS[fsp] = dict(zip(B.bcsv_column(gi, "name"), B.bcsv_column(gi, "PowerStarNum")))
+    return _OPEN_STARS[fsp]
 SW_FIELDS = ("SW_APPEAR", "SW_A", "SW_B", "SW_DEAD", "SW_SLEEP")  # stage switch ids: < 1000 the zone's, else global
 ROW_FIELDS = ("pos_x", "pos_y", "pos_z", "dir_x", "dir_y", "dir_z", "scale_x", "scale_y", "scale_z")
 ROW = struct.Struct("<HHii9f8i5hh")
@@ -1258,7 +1273,8 @@ def btp_tables(lfiles):
 LAYER_BLEND = {"add": 2, "sub": 7, "mul": 6, "lerp": 1}
 
 
-def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat=None, player=None, btp=None, drop=None):
+def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat=None, player=None, btp=None, drop=None,
+                 digits=None):
     """-> (groups [(verts, tris, uvs or None, texture or None, slots or None, colours or None, blend)], kcl bytes or
     None,
     skin chunk entry or None) for the first J3D model of an archive. texture = tex.to_ps2 dict of the group's material
@@ -1600,6 +1616,10 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                                     x[1] == mt["slot"]), None)
                         if hit:
                             m = btk_matrix(hit, btk_pose[1], mt.get("maya", 0))
+                    if digits is not None:  # MiniatureGalaxy::initPartsModel: the star count's digits as setTexMtx
+                        d_ = {"StarNumber1": digits % 10, "StarNumber01": digits % 10, "StarNumber10": digits // 10}
+                        d_ = d_.get(tex.material_name(b, bl[b"MAT3"], mat))  # (translation Y = digit x 0.1 only)
+                        m = ((1.0, 0.0, 0.0), (0.0, 1.0, d_ * 0.1)) if d_ is not None else m
                     uvs = []
                     for v in used:
                         k = info["keys"][v]
@@ -2712,14 +2732,14 @@ def placement(fs, galaxy, scenario):
     keep = [o for o in objs if arcmap[o["name"]] or "Gravity" in o["name"] or o["name"] in LOGIC or o["name"] in jpa.AMBIENT or o["name"] in ("WaterPlant", "FallsCube", "PowerStarAppearPoint", "CollectTico", "OceanBowl", "ScenarioStarter", "StarPieceFollowGroup", "CoinReplica", "PoleNoModel", "PoleSquareNoModel", "WhirlPoolAccelerator", "ArrowSwitchTarget", "LightCtrlCube", "LightCtrlCylinder", "LensFlareArea") or o["name"].startswith(("FishGroup", "SeaGullGroup", "BloomCube", "BloomSphere", "BloomCylinder", "SimpleBloom", "ScreenBlur", "DepthOfField"))]
     for o in keep:  # MiniatureGalaxy::initPartsModel: its unknown / hatena / select ring / star number parts
         if o["name"].startswith("Mini") and o["name"].endswith("Galaxy"):
-            EXTRA.setdefault(o["name"], mini_extra(o["args"][0]))
+            EXTRA.setdefault(o["name"], mini_extra(o["args"][0], open_stars(str(fsp)).get(o["name"][4:])))
     for o in keep:
         for e in EXTRA.get(o["name"], ()) + morph_arcs(o):
             if e[0] == "#":
                 arcmap.setdefault(o["name"] + e, arcmap[o["name"]] + e if arcmap[o["name"]] else None)
             else:
                 ea = MODEL_ARC.get(e, e)  # an EXTRA model from another archive (PStar: a skinned PowerStar)
-                arcmap.setdefault(e, ea if (fsp / "ObjectData" / f"{ea.partition('#')[0].partition('~')[0].partition('^')[0].partition('!')[0]}.arc").exists() else None)
+                arcmap.setdefault(e, ea if (fsp / "ObjectData" / f"{ea.partition('#')[0].partition('~')[0].partition('^')[0].partition('!')[0].partition('$')[0]}.arc").exists() else None)
     sd = {n.lower(): d for n, d in B.rarc_files((fsp / "StageData" / galaxy / f"{galaxy}Scenario.arc").read_bytes())}
     sd = sd["scenariodata.bcsv"]
     names = next(B.rarc_files((fsp / "StageData" / "ObjNameTable.arc").read_bytes()))[1]
@@ -2870,6 +2890,10 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
         a, _, mk = a.partition("@")  # "<archive>@<k>": material colour k (MAT_COLOR)
         a, _, bt = a.partition("^")  # "<archive>^<BTP>": its texture pattern's frame 0 (startBtp)
         a, _, dm = a.partition("!")  # "<archive>!<material>,...": those materials' shapes left out (hideMaterial)
+        a, _, dg = a.partition("$")  # "<archive>$<n>": MiniatureGalaxyStarNumber showing n (star_number_digits)
+        dg = int(dg) if dg else None
+        if dg is not None:  # n < 10: StarNumber1 alone, else StarNumber10 and StarNumber01
+            dm = ",".join(x for x in (dm, "StarNumber01,StarNumber10" if dg < 10 else "StarNumber1") if x)
         mc = (MAT_COLOR[a][0], tuple(MAT_COLOR[a][1][int(mk)])) if mk else None
         cls = t.partition("~")[0]
         arc = fsp / "ObjectData" / f"{a}.arc"
@@ -2877,11 +2901,11 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             continue
         sk = cls in SKINNED or cls in SKINNED_OBJ or cls in AUTO_SKINNED or cls in MORPH_SKIN
         # one archive static and skinned (PowerStar / PStar): two entries; and per layer step (slice_all LAYER_STEPS)
-        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, tex.LAYER_MIN, tex.LAYER_MAX)
+        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, dg, tex.LAYER_MIN, tex.LAYER_MAX)
         if key not in _model_cache:
             st = {}
             _model_cache[key] = (model_groups(arc, ratio, st, sk,
-                                              pose or None, brk, mc, hp or None, bt or None, dm or None), st)
+                                              pose or None, brk, mc, hp or None, bt or None, dm or None, dg), st)
         (groups, kcl, sk), st = _model_cache[key]
         for k, v in st.items():
             if not k.startswith("_"):
