@@ -9612,6 +9612,10 @@ static int route_solve(void)
 int game_test_route(const char *cls)
 {
     static int wait;
+    static unsigned seen;
+    if (game_frame < seen) { route_n = 0; route_last = -1; wait = 0; } /* the scene again (a miss): launch 5 out and
+                                                                        * taken before it kept it barred for good */
+    seen = game_frame;
     int t = scene_type(sc, cls);
     if (t < 0) return -1;
     V3 goal = v3(0, 0, 0);

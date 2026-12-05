@@ -1676,8 +1676,10 @@ int main(void)
         { static int done; if (!done && frame > 120 && game_test_free()) { done = 1; printf("hole test f %u: black hole row %d" "\n", frame, game_test_hole()); } }
 #endif
 #ifdef DOWN_TEST /* (a plain build, XF=-DDOWN_TEST=1: the last life at a needle's prick, EventFireDown; 2: EventDown; 3: EventAbyss; 0: in turn) */
-#ifdef ROUTE_TEST /* (a route build with XF="-DMISS_EVENTS=1 -DDOWN_TEST=0": the route in EggStar 1, this test in the other stages) */
-        if (!game_stage_scenario("EggStarGalaxy", 1))
+#ifdef ROUTE_TEST /* (a route build with XF="-DMISS_EVENTS=1 -DDOWN_TEST=0": the route in EggStar 1-4, this test in the other
+                   * stages: in EggStar 3 it downed Mario by the CocoSambo, read as the route's death) */
+        if (!game_stage_scenario("EggStarGalaxy", 1) && !game_stage_scenario("EggStarGalaxy", 2) &&
+            !game_stage_scenario("EggStarGalaxy", 3) && !game_stage_scenario("EggStarGalaxy", 4))
 #endif
         { extern int game_test_down(int); game_test_down(DOWN_TEST); }
 #endif
@@ -2161,8 +2163,9 @@ int main(void)
 #endif
 #ifdef ROUTE_TEST
         if (frame >= 150) { /* the scenario played through: launch stars to its goal, its action, its star */
-            static int phase, last;
+            static int phase, last, missed;
             int n = scen[strlen(scen) - 1] - '0';
+            if (game_misses() != missed) { missed = game_misses(); if (phase != 10) phase = 0; } /* a miss: from the start again */
             const char *goal = n == 2 ? "TicoFat" : n == 3 ? "OtaKing" : "DinoPackun";
             int st = 0;
             if (n == 2) game_test_fat_nodrop();
