@@ -739,8 +739,12 @@ def tev(b, mat3, m, tex1, texs, base=None, over=None, max_stages=16, ras_k=1.0):
     MAT3 entry: tev stage count via 0x58[e+4], orders u16 @0xBC (-> {coord, map, channel}), stages u16 @0xE4 (-> 20 B:
     colour a b c d op bias scale clamp reg @1-9, alpha @10-18), konst colours u16 @0x94 (-> RGBA8 table 0x54), konst
     selectors u8 @0x9C (colour) / @0xAC (alpha), TEV colours u16 @0xDC (-> RGBA S16 table 0x50: C0, C1, C2, PREV),
-    material colour u16 @8 (-> 0x20) for the rasterized colour. ponytail: no lighting (RAS = material colour), every
-    stage's texture at the base texture's UVs, swap tables and indirect stages ignored."""
+    material colour u16 @8 (-> 0x20) for the rasterized colour; swap modes u16 @0x104 (-> table 0x60: {ras, tex}
+    swap table}) and swap tables u16 @0x124 (-> table 0x64: {r, g, b, a} channel picks). As the hardware (aurora
+    shader.cpp tev_overflow, Dolphin's tevin & 255) a register read as input a, b or c keeps its low 8 bits (an S10
+    906 reads 138 / 255), d reads it signed, and the last stage's result is the output (wrapped too when unclamped).
+    ponytail: no lighting (RAS = material colour), every stage's texture at the base texture's UVs, indirect stages
+    ignored."""
     off = lambda k: mat3 + u32(b, mat3 + k)
     e = off(0x0C) + u16(b, off(0x10) + 2 * m) * 0x14C
     ns = min(b[off(0x58) + b[e + 4]], max_stages)
@@ -821,17 +825,31 @@ def tev(b, mat3, m, tex1, texs, base=None, over=None, max_stages=16, ras_k=1.0):
             return np.full(4, c, np.float32)
         return konst[0]
 
+    def swap(s):  # stage s's (ras, tex) channel picks
+        i = u16(b, e + 0x104 + 2 * s)
+        sel = b[off(0x60) + 4 * i:off(0x60) + 4 * i + 2] if i != 0xFFFF else (0, 0)
+        tab = lambda k: (list(b[off(0x64) + 4 * u16(b, e + 0x124 + 2 * k):][:4])
+                         if u16(b, e + 0x124 + 2 * k) != 0xFFFF else [0, 1, 2, 3])
+        return tab(sel[0]), tab(sel[1])
+
+    # a register's low 8 bits (values in 0..1 kept as they are)
+    wrap = lambda x: np.where((x < 0) | (x > 1), np.mod(np.rint(x * 255), 256) / 255, x).astype(np.float32)
     one = np.ones(shape + (4,), np.float32)
+    last = (0, 0, 1, 1)
     for s in range(ns):
         st = b[off(0x5C) + 20 * u16(b, e + 0xE4 + 2 * s):][:20]
-        tx = texel(s)
+        sr, sx = swap(s)
+        tx = texel(s)[..., sx]
+        rs = ras[sr]
         kc, ka = ksel(b[e + 0x9C + s], False), ksel(b[e + 0xAC + s], True)
         prev, c0, c1, c2 = regs
         cin = [prev[..., :3], prev[..., 3:4], c0[..., :3], c0[..., 3:4], c1[..., :3], c1[..., 3:4], c2[..., :3],
-               c2[..., 3:4], tx[..., :3], tx[..., 3:4], ras[:3] * one[..., :3], ras[3] * one[..., 3:4],
+               c2[..., 3:4], tx[..., :3], tx[..., 3:4], rs[:3] * one[..., :3], rs[3] * one[..., 3:4],
                one[..., :3], 0.5 * one[..., :3], kc[:3] * one[..., :3], 0 * one[..., :3]]
-        ain = [prev[..., 3], c0[..., 3], c1[..., 3], c2[..., 3], tx[..., 3], ras[3] * one[..., 3], ka[3] * one[..., 3],
+        ain = [prev[..., 3], c0[..., 3], c1[..., 3], c2[..., 3], tx[..., 3], rs[3] * one[..., 3], ka[3] * one[..., 3],
                0 * one[..., 3]]
+        cw = [wrap(x) for x in cin[:8]] + cin[8:]
+        aw = [wrap(x) for x in ain[:4]] + ain[4:]
 
         def run(a, bb, c, d, op, bias, scale, clamp):
             if op >= 8:  # GX_TEV_COMP_*: d + (a > b or a == b ? c : 0) on R8, GR16, BGR24 or per channel (RGB8 / A8)
@@ -850,13 +868,19 @@ def tev(b, mat3, m, tex1, texs, base=None, over=None, max_stages=16, ras_k=1.0):
             return np.clip(v, 0, 1) if clamp else np.clip(v, -4, 4)
 
         pick = lambda lst, i: lst[i] if i < len(lst) else lst[-1]
-        rgb = run(*(np.broadcast_to(pick(cin, st[k]), shape + (3,)) for k in range(1, 5)), st[5], st[6], st[7], st[8])
-        al = run(*(np.broadcast_to(pick(ain, st[k]), shape) for k in range(10, 14)), st[14], st[15], st[16], st[17])
+        rgb = run(*(np.broadcast_to(pick(cw if k < 4 else cin, st[k]), shape + (3,)) for k in range(1, 5)),
+                  st[5], st[6], st[7], st[8])
+        al = run(*(np.broadcast_to(pick(aw if k < 13 else ain, st[k]), shape) for k in range(10, 14)),
+                 st[14], st[15], st[16], st[17])
         out = regs[st[9] & 3].copy()
         out[..., :3] = rgb
         regs[st[18] & 3][..., 3] = al
         regs[st[9] & 3][..., :3] = out[..., :3]
-    return np.clip(regs[0], 0, 1)
+        last = (st[9] & 3, st[18] & 3, st[8], st[17])
+    res = np.concatenate([regs[last[0]][..., :3], regs[last[1]][..., 3:]], -1)
+    res[..., :3] = np.clip(res[..., :3], 0, 1) if last[2] else wrap(res[..., :3])
+    res[..., 3] = np.clip(res[..., 3], 0, 1) if last[3] else wrap(res[..., 3])
+    return np.clip(res, 0, 1)
 
 
 def texa(t):
@@ -1073,6 +1097,13 @@ def selftest():
     r = tev(bytes(mb), 0, 0, None, [{"rgba": tx}], 0)
     assert np.allclose(r[0, 0, :3], 0) and np.allclose(r[0, 1, :3] * 255, (0, 35, 157)), r
     assert np.allclose(tev(bytes(mb), 0, 0, None, [])[:3] * 255, (0, 35, 157))
+    # C0 = S10 906 (DinoPackun's C2): as input b its low 8 bits (138), as d signed (clamped to 255)
+    struct.pack_into(">H", mb, 0x100 + 0xDC, 0)
+    struct.pack_into(">4h", mb, 0x350, 906, 906, 906, 255)
+    mb[0x372] = 2  # b = C0
+    assert np.allclose(tev(bytes(mb), 0, 0, None, [])[:3] * 255, 138)
+    mb[0x372], mb[0x374] = 15, 2  # b = ZERO, d = C0
+    assert np.allclose(tev(bytes(mb), 0, 0, None, [])[:3] * 255, 255)
     print("selftest ok")
 
 
