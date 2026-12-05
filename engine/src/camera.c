@@ -806,6 +806,29 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = pose_m ? to_local(pose_m, u, 0) : u;
         break;
     }
+    case CAM_RAIL_WATCH: { /* CameraRailWatch.cpp (CamTranslatorRailWatch: num1 the rail (its l_id: camera.py), num2 the
+                            * direction (0: reset takes it from where the camera starts against the target), axis.x
+                            * the coord ahead looked at, dist, angleA the pitch); the rail in the world */
+        int n = 0, cl = 0;
+        const float *r = camera_rail && p->num1 >= 0 ? camera_rail(p->zone, p->num1, &n, &cl) : NULL;
+        if (!r || n < 2) { *eye = type_eye; *up = type_up; break; } /* no rider: calc returns null, the pose kept */
+        V3 ww = l2w(w, 1);
+        if (fresh && p->num2 == 0)
+            rw_dir = rl_nearest(r, n, cl, l2w(type_eye, 1)) <= rl_nearest(r, n, cl, world_t->pos) ? 1 : -1;
+        if (p->num2 != 0) rw_dir = p->num2;
+        float wc = rl_nearest(r, n, cl, ww);
+        V3 u = world_t->up, f = vmul(rl_dir(r, n, cl, wc), (float)rw_dir), s = vcross(u, f);
+        u = vcross(f, s);
+        V3 wf = vsub(rl_at(r, n, cl, rl_norm(r, n, cl, wc + rw_dir * p->axis[0])), ww);
+        if (near_zero(wf)) { *eye = type_eye; *up = type_up; break; }
+        wf = vnorm(wf);
+        /* (side, up, front) x rotX(angleA), then turned as the front to the coord ahead (setRotate(front, watchFront)) */
+        float c = cosf(p->angle_a), sn = sinf(p->angle_a);
+        V3 f2 = rotate_between(f, wf, vsub(vmul(f, c), vmul(u, sn)));
+        *eye = w2l(vsub(ww, vmul(f2, p->dist)), 1);
+        *up = w2l(rotate_between(f, wf, vadd(vmul(u, c), vmul(f, sn))), 0);
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
