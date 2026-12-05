@@ -2489,6 +2489,7 @@ static V3 m_shadow_pos(void); /* camera.h camera_ground: CameraTargetPlayer::mGr
  * out to the radius, nearer the axis farther */
 static int area_obj(const char *cls, V3 p);
 static int cam_vecreg(unsigned reg, V3 *v), cam_mtxreg(unsigned reg, float m[16]); /* (after the bosses, at the end) */
+static int cam_braking(void); /* (with MarioFoo) */
 static int cam_repulsion(V3 pos, V3 *rep)
 {
 #ifdef CAM_REPULSE_TEST /* XF=-DCAM_REPULSE_TEST=<radius>: an endless cylinder of that radius about Mario's up, from
@@ -3769,6 +3770,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         camera_repulsion = cam_repulsion;
         camera_tripod_joint = tb_cam_joint;
         camera_vecreg = cam_vecreg; camera_mtxreg = cam_mtxreg;
+        camera_braking = cam_braking;
         const CamParam *cp = c ? (const CamParam *)(c + 16) : NULL;
         if (c && *(const int *)(c + 4) != (int)sizeof(CamParam)) { /* an older blob's cameras: 132 bytes (no roll), 136 (no reg) */
             int nc = *(const int *)c, es = *(const int *)(c + 4) ? *(const int *)(c + 4) : 132;
@@ -18619,6 +18621,7 @@ static void m_stop_wait(void) /* stopWaitAnimation */
  * 23), _1D (over: water under his shadow), _738 (ripple_h: the ripple's height over the ground), _73C (n: its up);
  * cleared with mDrawStates each frame (swim_update: updateAndClearStrideParameter) */
 static struct { int under, deep, over; float ripple_h; V3 n; } m_wade;
+static int m_brake_cam; /* _1C._9 (isNeedBrakingCamera) from MarioSwim::jet's Z brake; MarioFoo's is fo.brake */
 static int m_wading(void) { return m_wade.under || m_wade.deep; }
 static int m_wade_under(void) { return m_wade.under; }
 static float frand(float a, float b);
@@ -24617,6 +24620,7 @@ static void sw_jet(Player *m) /* MarioSwim::jet: with a shell he jets (mSwimFron
         if (acc != 1.0f) { target = acc * MC.mSwimFrontMaxSpeed; if (target < js) target = js; }
         sw.jet_t++;
         if (sw_check_lvl_z()) {
+            m_brake_cam = 1; /* _1C._9 */
             if (sw_check_trg_z() || sw.state_t < 2) mario_sound("亀ブレーキ");
             if (jet.inst >= 0) { /* emitEffect BrakeLamp (its Koura joint) .. forceDeleteEffect at the release */
                 const Inst *in = &insts[jet.inst];
@@ -25515,6 +25519,7 @@ static int sw_update(Player *m)
 static int swim_update(Player *m)
 {
     m_wade.under = m_wade.deep = m_wade.over = 0; /* updateAndClearStrideParameter: mDrawStates */
+    m_brake_cam = 0; /* and _1C */
 #ifdef WADE_TEST
     m_wade.under = 1; m_wade.ripple_h = 20.0f; m_wade.n = m->up; /* (wading everywhere: game_test_ice drives him) */
 #endif
@@ -58248,6 +58253,10 @@ static void foo_spin(Player *m) /* MarioFoo::spin */
         m->spin_timer = 30; m->spin_cool = 60; /* _944 (the punch's frames), _946 */
     }
     if (fo.n4C) fo.n4C--;
+}
+static int cam_braking(void) /* MR::isPlayerNeedBrakingCamera: Mario's _1C._9 */
+{
+    return m_brake_cam || (fo.on && fo.brake);
 }
 static int foo_update(Player *m) /* MarioFoo::update: 0 closes it */
 {
