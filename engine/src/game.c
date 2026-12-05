@@ -1870,14 +1870,13 @@ static ERShadow *ershadows;
 static int nershadows;
 /* RockCreator / Rock (Petari RockCreator.cpp, Rock.cpp; WanwanRolling(Mini / Gold) are RockCreators too): see
  * update_rocks
- * Its sounds as Rock.cpp:539-628 / 696-935 (rock_roll_se, rock_rumble). ponytail: SE_OJ_LV_ROCK_MOVE_MUD
- * (isBindedGroundBrake: the binder keeps no floor code), a WanwanRollingMini's break effect / SE also when clipped
+ * Its sounds as Rock.cpp:539-628 / 696-935 (rock_roll_se, rock_rumble). ponytail: a WanwanRollingMini's break effect / SE also when clipped
  * (isInClippingRange not checked) */
 typedef struct { int row, type, nrocks, first, timer, valid, active, delay; float speed; const unsigned char *rail;
                  const float *pts; u32 np; int closed; float len; } RockC;
 typedef struct { int c, alive, nrv, step, railpt, on_ground, on_wall, bind, air, normalgrav, invbind, slow, ftime,
                  unfreeze, bt; float coord, rotx, gravrate, rad, rotspeed; V3 pos, prev, vel, fall, front, grav, gn, wn,
-                 fpos, bpos, bup, bfront; u32 lv[2]; int vtimer; } Rock; /* lv: its roll / glitter level sounds, vtimer mWanwanVoiceTimer */
+                 fpos, bpos, bup, bfront; u32 lv[3]; int vtimer; } Rock; /* lv: its roll / glitter / mud level sounds, vtimer mWanwanVoiceTimer */
 /* IronCannonLauncherPoint / IronCannonLauncher (Petari IronCannonShell.cpp, KoopaJrShipCannonShell.cpp): every arg0
  * frames (default 300) a shell leaves 75 (the launcher: 100) along its z at arg1 a frame (default 30), at most 3 out;
  * SW_A, when set, must be on (the Point); its appear switch shows it. A shell flies straight for 360 frames and
@@ -49628,6 +49627,10 @@ static void rock_roll_se(Rock *o, const RockC *c) /* startRollLevelSound(true) (
 {
     o->lv[0] = se_level(c->type == 0 ? SE_OJ_LV_ROCK_MOVE : c->type == 2 ? SE_EM_LV_WANWANROLLMINI_MOVE : SE_EM_LV_WANWANROLL_MOVE, &o->pos.x, o->lv[0]);
     if (c->type == 3) o->lv[1] = se_level(SE_EM_LV_WANWANROLLGOLD_GLITTER, &o->pos.x, o->lv[1]);
+    V3 hp, n; /* isBindedGroundBrake: the face under it (its radius and 20 more along its gravity) has floor code Brake */
+    int pi;
+    if (o->on_ground && map_line(o->pos, vmul(o->grav, o->rad + 20.0f), &hp, &n, &pi) && (map_line_attr & 0x3F) == 32)
+        o->lv[2] = se_level(SE_OJ_LV_ROCK_MOVE_MUD, &o->pos.x, o->lv[2]);
     if (c->type == 0) return;
     if (o->vtimer < 120) { o->vtimer++; return; }                 /* cSeWanwanVoiceInterval */
     if (vlen(vsub(mario->pos, o->pos)) <= 600.0f) {               /* cSeWanwanVoiceDistance */
