@@ -17,6 +17,7 @@ static int sp_poly(V3 a, V3 d, V3 *hp)
     *hp = vadd(a, vmul(d, t));
     return 1;
 }
+static int no_map(V3 a, V3 b) { (void)a; (void)b; return 0; }
 static int sp_ball(V3 c, float r, V3 *n, float *depth, int max)
 {
     float l = vlen(c);
@@ -111,22 +112,25 @@ int main(void)
         camera_gravity = NULL; camera_map_poly = NULL; camera_map_ball = NULL;
     }
     { /* the water types, Mario swimming along +Z (gravity -Y, no map): WATER_FOLLOW turned by the reset (C) to his
-       * side over 60 frames (then looking along his front); WATER_PLANET lifted to angleA, in its distances */
-        for (int type = CAM_WATER_FOLLOW; type <= CAM_WATER_PLANET; type++) {
+       * side over 60 frames (then looking along his front); WATER_PLANET lifted to angleA, in its distances;
+       * WATER_PLANET_BOSS as WATER_FOLLOW, its front pulled to 0.5 below level (Mario halfway between the dots, once he stops) */
+        for (int type = CAM_WATER_FOLLOW; type <= CAM_WATER_PLANET_BOSS; type++) {
             static CamParam c;
             memset(&c, 0, sizeof c);
             c.type = type; c.fovy = 45;
             if (type == CAM_WATER_PLANET) { c.axis[0] = 500; c.axis[1] = 2000; c.angle_a = 0.785f; }
             else { c.axis[0] = 1200; c.axis[1] = 300; c.dist = 0.01f; }
+            if (type == CAM_WATER_PLANET_BOSS) { c.num1 = 1; c.axis[2] = -500; c.up[0] = 500; c.up[1] = c.up[2] = 0.5f; }
             CamArea all = {2, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
             CamTarget t = {v3(0, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
-            t.side = v3(1, 0, 0);
+            t.side = v3(1, 0, 0); t.map_line = no_map;
+            camera_reset();
             camera_init(&c, 1, &all, 1, NULL, &t);
             V3 e, w, u;
             float fov;
-            for (int f = 0; f < 400; f++) {
+            for (int f = 0; f < 600; f++) {
                 if (f == 100 && type != CAM_WATER_PLANET) assert(camera_input(0, 0, 1) & CAMIN_RESET);
-                t.pos = v3(400 * sinf(f * 0.01f), 0, f * 8.0f);
+                if (f < 400) t.pos = v3(400 * sinf(f * 0.01f), 0, f * 8.0f);
                 camera_update(&t);
                 camera_pose(&e, &w, &u, &fov);
                 float d = vlen(vsub(e, w));
@@ -140,6 +144,7 @@ int main(void)
             printf("%s: view %g %g %g\n", camera_type_name(), v.x, v.y, v.z);
             if (type == CAM_WATER_PLANET) assert(-v.y > sinf(0.7f));          /* looking down at least ~angleA */
             else assert(vdot(vnorm(v3(v.x, 0, v.z)), t.front) > 0.9f); /* behind him */
+            if (type == CAM_WATER_PLANET_BOSS) assert(fabsf(asinf(-v.y) - 0.5f) < 0.05f);
         }
     }
     printf("test_camera ok\n");
