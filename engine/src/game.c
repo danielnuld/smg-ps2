@@ -4601,8 +4601,8 @@ static void update_kiraira(void)
  * Its sounds as MeteorStrike.cpp: a MeteorCannon's SE_OJ_CANNON_SHELL_SHOOT at appear, SE_OJ_METEOR_FALL as it is first
  * shown, an Environment one's SE_OJ_LV_METEOR_ENV_FLY; on a DamageFire floor SE_OJ_METEOR_FALL_MAGMA, else (or on
  * Mario) its Break's SE_OJ_METEOR_BREAK, each with startRumble (1000 / 2000, a MeteorCannon 2500 / anywhere).
- * ponytail: no break model (MeteorStrikeBreak / MeteorCannonBreak's Break clip: wrecks[] are never freed, a launcher
- * would use them up), mTotalSteps from the rail's two points (not the map polygon between them); at most MS_MAX
+ * Its broken model (MeteorStrikeBreak / MeteorCannonBreak) plays its Break as a wreck (wreck_slot reuses them).
+ * ponytail: the broken model's Break BRK not played, its meteor's slot free at the break (not at the clip's end), mTotalSteps from the rail's two points (not the map polygon between them); at most MS_MAX
  * meteors a launcher */
 #define MS_MAX 8
 typedef struct { short st, start; signed char ph; u32 lv; } MsMet; /* st its step on the rail (getMovedPos), start the step it appeared at; ph 0 dead, 1 Move hidden, 3 Move shown */
@@ -4683,6 +4683,7 @@ static int ms_create(const Inst *in, MsLaunch *L, int cannon) /* MeteorStrikeLau
     L->create = 0;
     return 0;
 }
+static int wreck_slot(void);
 static void ms_move(const Inst *in, const MsLaunch *L, MsMet *m, int env, int cannon) /* MeteorStrike::exeMove / exeBreak */
 {
     const Row *r = &sc->objs[in->row];
@@ -4714,6 +4715,20 @@ static void ms_move(const Inst *in, const MsLaunch *L, MsMet *m, int env, int ca
     if (brk) { /* exeBreak */
         se_start(SE_OJ_METEOR_BREAK, &p.x); meteor_rumble(p, cannon);
         fx_named("MeteorStrike", "MeteorStrikeBreak", fm, NULL, NULL);
+        { /* its broken model (MeteorStrikeBreak / a MeteorCannon's MeteorCannonBreak) at calcBreakPosture's matrix (the
+           * ground's normal up, else against the gravity; its scale) plays its Break; the meteor is killed at its end
+           * (a wreck: wreck_slot frees it again) */
+            const char *bn = cannon ? "MeteorCannonBreak" : "MeteorStrikeBreak";
+            int w = scene_model(sc, bn) ? wreck_slot() : -1;
+            if (w >= 0) {
+                typeof(&wrecks[0]) k = &wrecks[w];
+                V3 bu = m->ph == 4 ? h[0].n : up_at(p, mario->up), bf = vtangent(dir, bu);
+                memset(k, 0, sizeof *k);
+                basis_matrix(k->m, p, bu, vlen(bf) > 1e-3f ? vnorm(bf) : vtangent(v3(1, 0, 0), bu), 0); /* makeMtxUpNoSupportPos */
+                for (int j = 0; j < 12; j++) if (j % 4 != 3) k->m[j] *= in->s;
+                k->bname = bn; k->brk = scene_model(sc, bn); k->row = in->row; k->p = p; k->up = bu;
+            }
+        }
         m->ph = 0;
         printf("meteor %d breaks after %d steps%c", in->row, m->st - m->start, 10);
     }
