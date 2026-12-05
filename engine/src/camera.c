@@ -18,6 +18,7 @@ int camera_reset_held;
 int (*camera_vecreg)(unsigned reg, V3 *v);
 int (*camera_mtxreg)(unsigned reg, float m[16]);
 int (*camera_braking)(void);
+V3 (*camera_ground)(void);
 static int inside(const CamArea *a, V3 p)
 {
     if (a->shape == 3 && !camera_big_bubble) return 0; /* BigBubbleCameraArea::isInVolume: a box while he is in a bubble */
@@ -586,13 +587,47 @@ static int rw_dir = 1;        /* CameraRailWatch::mDirection */
 static V3 ow_watch;           /* the own watch point of CameraRaceFollow / CameraFooFighter(Planet) (zone frame) */
 static int ff_count;          /* CameraFooFighter::mCollideCount, mTargetLastMoveDir (mAngleXRate is never read) */
 static V3 ff_dir;
+static V3 it_pos;                /* CameraInwardTower::mPos (the last watch point; the eye at a reset) */
+static float it_angle_y;         /* CameraInwardTower::mAngleY */
+static int it_resetting;         /* CameraInwardTower::mIsResetting */
+static V3 gr_last;               /* CameraGround::mLastWatchPoint (zone frame) */
+static V3 ic_last;               /* CameraInnerCylinder::mLastWatchPoint (world) */
+static float tp_coord;           /* CameraTwistedPassage: its RailRider's mCoord */
+static int tp_rev;               /* CameraTwistedPassage::mIsReversed */
+static V3 mt_front = {0, 0, 1};  /* CameraMedianTower::mBaseFront (zone frame) */
+static int mt_resetting = 1, mt_interp = 120; /* mIsResetting, mInterpolateTime (sInterpolate) */
+
+/* RailRider::calcPosAtCoord on a rail's polyline: a loop's coord wrapped, else clamped */
+static V3 rl_at_coord(const float *r, int n, int cl, float len, float c)
+{
+    if (cl) c = fmodf(c, len) + (c < 0.0f ? len : 0.0f);
+    return rl_at(r, n, cl, c);
+}
+/* CameraTwistedPassage::calcNearestCoordBetweenTwoRailCoord: the coord of q's foot on the chord a-b. 0: a zero chord
+ * (0 / 0 in the original: a NaN, failing both of calcNearestCoord's tests) */
+static int tp_between(const float *r, int n, int cl, float len, float a, float b, V3 q, float *out)
+{
+    V3 pa = rl_at_coord(r, n, cl, len, a), d = vsub(rl_at_coord(r, n, cl, len, b), pa);
+    float l = vlen(d);
+    if (l <= 0.0f) return 0;
+    *out = a + (b - a) * (vdot(vmul(d, 1.0f / l), vsub(q, pa)) / l);
+    return 1;
+}
+
+/* CameraLocalUtil::makeWatchPoint moved onto the target's ground pos (CameraGround, CameraInnerCylinder), in the zone
+ * frame */
+static V3 ground_watch(const CamTarget *t, V3 w)
+{
+    V3 g = camera_ground ? camera_ground() : world_t->pos;
+    return vadd(vsub(w, t->pos), pose_m ? to_local(pose_m, g, 1) : g);
+}
 
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
     V3 Y = v3(0, 1, 0);
     V3 w = watch_point(p, t, move);
     int type = p->type == 255 ? CAM_XZ_PARA : p->type;
-    int vpan = type == CAM_XZ_PARA || type == CAM_TOWER || type == CAM_FOLLOW; /* the types with createVPanObj */
+    int vpan = type == CAM_XZ_PARA || type == CAM_TOWER || type == CAM_FOLLOW || type == CAM_INWARD_TOWER; /* the types with createVPanObj */
     if (fresh) { fl_rounding = fl_valid_l = fl_valid_r = 0; tw_n = tw_rounding = 0; pa_rounding = 0; pa_angle = pa_target = 0.0f; }
     if (vpan && fresh) { /* reset (CameraParallel / CameraTower: resetJump, calcWatchPos; CameraFollow.cpp:45-64) */
         vp_reset_jump();
@@ -601,6 +636,11 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
             fl_pos = type_eye;
             fl_watch = type_watch;
             vp_reset(p, t, move, type_eye, type_watch);
+        } else if (type == CAM_INWARD_TOWER) { /* CameraInwardTower::reset: calcWatchPos, the camera man's eye */
+            vp_reset(p, t, move, type_eye, vp_watch_pos(p, w));
+            it_pos = type_eye;
+            it_resetting = 0;
+            it_angle_y = 0.0f;
         } else {
             vp_watch_pos(p, w);
         }
@@ -887,6 +927,206 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         f = rot_axis(f, side, p->angle_a);
         *eye = vsub(w, vmul(f, p->dist));
         *up = u;
+        break;
+    }
+    case CAM_INWARD_TOWER: { /* CameraInwardTower.cpp calcIdealPose (CamTranslatorInwardTower: axis normalized, (0, 1, 0)
+                              * when zero; angleB the pitch mAngleX, angleA the most yaw mAngleMax, dist): the eye
+                              * dist inside the watch point on the line out from the axis, that line yawed about the
+                              * up by mAngleY (eased up to angleA while the watch point moves round the axis: the
+                              * cross of its out line and its move, over sRoundThreshold 0.3, at angleA |rate| /
+                              * sAttenuation 20; the pad's reset back to 0 at sResetRotSpeed 0.2) and pitched by
+                              * angleB about its side. Its early returns keep the eye and up */
+        V3 axis = vec(p->axis);
+        axis = near_zero(axis) ? Y : vnorm(axis);
+        V3 out = vtangent(vsub(w, vec(p->wpoint)), axis);
+        *eye = type_eye;
+        *up = type_up;
+        if (!near_zero(out)) {
+            out = vnorm(out);
+            V3 u = t->up, cf = vsub(w, it_pos);
+            if (vlen(cf) > 0.0f) cf = vnorm(cf); /* normalizeOrZero */
+            V3 cu = vcross(out, cf);
+            float rate = vlen(cu);
+            if (vdot(cu, u) < 0.0f) rate = -rate;
+            float ang = it_angle_y, speed = p->angle_a * fabsf(rate) / 20.0f;
+            if (in_reset) it_resetting = 1; /* tryCameraResetTrigger */
+            if (it_resetting) {
+                if (it_angle_y >= 0.0f) {
+                    it_angle_y -= 0.2f;
+                    if (it_angle_y < 0.0f) { it_angle_y = 0.0f; it_resetting = 0; }
+                } else {
+                    it_angle_y += 0.2f;
+                    if (it_angle_y > 0.0f) { it_angle_y = 0.0f; it_resetting = 0; }
+                }
+            } else if (rate > 0.3f) {
+                ang += speed;
+                if (ang > p->angle_a) ang = p->angle_a;
+                it_angle_y = it_angle_y * 0.9f + ang * 0.1f;
+            } else if (rate < -0.3f) {
+                ang -= speed;
+                if (ang < -p->angle_a) ang = -p->angle_a;
+                it_angle_y = it_angle_y * 0.9f + ang * 0.1f;
+            }
+            V3 f = rot_axis(out, u, it_angle_y), side = vcross(u, f);
+            if (!near_zero(side)) {
+                f = rot_axis(f, vnorm(side), p->angle_b);
+                *eye = vsub(w, vmul(f, p->dist));
+                *up = u;
+            }
+        }
+        it_pos = w; /* calc: mPos = the watch point, before the arrange */
+        break;
+    }
+    case CAM_GROUND: { /* CameraGround.cpp (CamTranslatorGround: angleA, angleB, dist, up): the watch point on the target's
+                        * ground pos, its height along the target's up eased 0.05 a frame from the last one (not on the
+                        * first frame after a reset); the eye polarToCross(dist, angleA, angleB) from it and the up the
+                        * chunk's, both on the world's axes (no zone matrix) */
+        w = ground_watch(t, w);
+        if (!fresh) {
+            float prev = vdot(t->up, vsub(gr_last, t->pos)), now = vdot(t->up, vsub(w, t->pos));
+            w = vadd(t->pos, vmul(t->up, now * 0.05f + prev * 0.95f));
+        }
+        gr_last = w;
+        V3 e = vadd(pose_m ? to_world(pose_m, w, 1) : w, polar(p->dist, p->angle_a, p->angle_b));
+        *watch = w;
+        *eye = pose_m ? to_local(pose_m, e, 1) : e;
+        *up = pose_m ? to_local(pose_m, vec(p->up), 0) : vec(p->up);
+        break;
+    }
+    case CAM_INNER_CYLINDER: { /* CameraInnerCylinder.cpp (CamTranslatorInnerCylinder: axis normalized, Z when zero;
+                                * angleA, angleB, dist, up.x the side rate), in the zone frame as its calc (the
+                                * inverted zone matrix). The watch point on the ground pos, its height along the
+                                * target's up eased 0.05 a frame from the last one: always, its reset clearing
+                                * mIsNotInitialized as the constructor does (as decompiled), the last one kept from
+                                * its last use. Its part along the side (Y x axis) scaled by up.x; the eye dist along
+                                * the frame (side, axis x side, axis) at the watch point turned about its Y by
+                                * -angleB (side . the ground's out line) and about its X by angleA (up . it); the up
+                                * the zone's Y. Its early returns (calc's nullptr) keep the eye and up */
+        V3 wt_up = world_t->up, wt_pos = world_t->pos;
+        w = ground_watch(t, w);
+        V3 ww = pose_m ? to_world(pose_m, w, 1) : w;
+        float prev = vdot(wt_up, vsub(ic_last, wt_pos)), now = vdot(wt_up, vsub(ww, wt_pos));
+        ww = vadd(wt_pos, vmul(wt_up, now * 0.05f + prev * 0.95f));
+        ic_last = ww;
+        w = pose_m ? to_local(pose_m, ww, 1) : ww;
+        *eye = type_eye;
+        *up = type_up;
+        V3 axis = vec(p->axis), gl = ground_watch(t, t->pos);
+        axis = near_zero(axis) ? v3(0, 0, 1) : vnorm(axis);
+        V3 front = vtangent(vsub(gl, vec(p->wpoint)), axis), side = vcross(Y, axis);
+        if (near_zero(front) || near_zero(side)) break;
+        front = vnorm(front);
+        side = vnorm(side);
+        V3 cu = vcross(axis, side), wd = vsub(w, gl), ws = vmul(side, vdot(side, wd));
+        w = vadd(vadd(vmul(ws, p->up[0]), vsub(wd, ws)), gl);
+        float a = p->angle_a * vdot(cu, front), b = -p->angle_b * vdot(side, front);
+        V3 l = polar(p->dist, -a, b); /* rotY(b) rotX(a) (0, 0, dist) */
+        *eye = vadd(w, vadd(vadd(vmul(side, l.x), vmul(cu, l.y)), vmul(axis, l.z)));
+        *up = Y;
+        break;
+    }
+    case CAM_TWISTED_PASSAGE: { /* CameraTwistedPassage.cpp (CamTranslatorTwistedPassage: num1 the rail (its l_id:
+                                 * camera.py), axis.x / axis.y the least / most rail length between the eye and the
+                                 * target, sUpVecBlend 0.97); the rail in the world. reset (initStartPos): the rider at
+                                 * the target's nearest coord, reversed when the camera man's eye is nearer the rail's
+                                 * end. calc: the target's coord (calcNearestCoord: the chord to 110 before its nearest
+                                 * point; its tests always pass, as decompiled), the rider kept within the lengths
+                                 * behind (ahead when reversed), a loop's coord wrapped, else clamped; the eye there,
+                                 * the up 0.97 the last one's + 0.03 against gravity (not normalized) */
+        int n = 0, cl = 0;
+        const float *r = camera_rail && p->num1 >= 0 ? camera_rail(p->zone, p->num1, &n, &cl) : NULL;
+        float len = r && n >= 2 ? rl_len(r, n, cl) : 0.0f;
+        if (len <= 0.0f) { *eye = type_eye; *up = type_up; break; } /* no rider: calc returns at once */
+        V3 tw = world_t->pos, u0 = type_up;
+        if (fresh) {
+            tp_coord = rl_nearest(r, n, cl, tw);
+            tp_rev = tp_coord < rl_nearest(r, n, cl, pose_m ? to_world(pose_m, type_eye, 1) : type_eye);
+            u0 = t->up; /* reset: setUpVecAndWatchUpVec(-gravity) */
+        }
+        float nr = rl_nearest(r, n, cl, tw), nc, c = tp_coord;
+        if (!tp_between(r, n, cl, len, nr, nr - 110.0f, tw, &nc) && !tp_between(r, n, cl, len, nr, nr + 110.0f, tw, &nc))
+            nc = nr;
+        float dmin = p->axis[0], dmax = p->axis[1];
+        if (tp_rev) {
+            if (c - nc < dmin) c = nc + dmin;
+            else if (c - nc > dmax) c = nc + dmax;
+        } else {
+            if (nc - c < dmin) c = nc - dmin;
+            else if (nc - c > dmax) c = nc - dmax;
+        }
+        if (cl) {
+            while (c >= len) c -= len;
+            while (c < 0.0f) c += len;
+        } else c = clampf(c, 0.0f, len);
+        tp_coord = c; /* setSpeed / move (reversed for a negative speed): the rider at c */
+        V3 e = rl_at(r, n, cl, c);
+        *eye = pose_m ? to_local(pose_m, e, 1) : e;
+        *up = vadd(vmul(u0, 0.97f), vmul(t->up, 0.03f));
+        break;
+    }
+    case CAM_MEDIAN_TOWER: { /* CameraMedianTower.cpp (CamTranslatorMedianTower: the string a register vector (its hash in
+                              * reg), wpoint, axis, angleA, up.x the dist, up.y the most focus dist, up.z the
+                              * partial rate). The watch point partial rate of the way from the target to the
+                              * register vector, + the watch offset; the eye dist from it along the tower frame's
+                              * front (the watch point out from the axis: makeTowerCameraMtx) turned by -angleA
+                              * about its side; limitAngularVelocity: its turn round the axis at most sAngularVel
+                              * 0.5 degrees a frame (the first frame after a reset takes it as is); calcDistance:
+                              * pushed back to keep the target or the register vector (the nearer, as decompiled)
+                              * on screen 200 inside the fovy, up to the most focus dist; updateReset: once the eye
+                              * is over 140 degrees round the axis from the target and sInterpolate 120 frames have
+                              * passed, startCameraInterpolation(120) and reset (the camera man's pose this frame) */
+        float rate = p->up[2], d = p->up[0], fmax = p->up[1];
+        V3 reg = reg_vec(p), axis = vec(p->axis), wp = vec(p->wpoint);
+        if (fresh) mt_resetting = 1; /* reset */
+        V3 pos = vadd(vadd(vmul(t->pos, 1.0f - rate), vmul(reg, rate)), vsub(w, t->pos)); /* + makeWatchOffset */
+        *watch = pos;
+        V3 front = vtangent(vsub(pos, wp), axis);
+        if (near_zero(front)) { *eye = type_eye; *up = type_up; break; } /* makeTowerCameraMtx fails: nullptr */
+        front = vnorm(front);
+        /* towerMtx (axis x front, axis, front, pos) x rotX(-angleA) x trans(0, 0, dist): its trans and Y */
+        V3 u = vsub(vmul(axis, cosf(p->angle_a)), vmul(front, sinf(p->angle_a)));
+        V3 np = vadd(pos, vadd(vmul(axis, d * sinf(p->angle_a)), vmul(front, d * cosf(p->angle_a))));
+        { /* limitAngularVelocity */
+            V3 out = vtangent(vsub(np, wp), axis);
+            out = near_zero(out) ? mt_front : vnorm(out);
+            if (mt_resetting) { mt_front = out; mt_resetting = 0; }
+            else {
+                float ang = fabsf(atan2f(vlen(vcross(out, mt_front)), vdot(out, mt_front))), amax = 0.5f * PI / 180.0f;
+                float r = ang > amax ? 1.0f - amax / ang : 0.0f;
+                np = vadd(pos, rotate_part(out, mt_front, vsub(np, pos), r));
+                u = rotate_part(out, mt_front, u, r);
+                mt_front = rotate_part(out, mt_front, out, r);
+            }
+        }
+        { /* calcDistance (calcFovyPos with MR::getFovy) */
+            V3 dir = vnorm(vsub(pos, np)), rd = vsub(reg, np), pd = vsub(t->pos, np);
+            V3 v = vdot(rd, rd) > vdot(pd, pd) ? pd : rd, pz = vmul(dir, vdot(v, dir));
+            float half = f_fovy * 0.5f * PI / 180.0f;
+            V3 fp = vadd(np, vsub(pz, vmul(dir, vlen(vsub(v, pz)) / tanf(half))));
+            fp = vadd(fp, vmul(dir, -200.0f / sinf(half)));
+            V3 fd = vsub(fp, pos);
+            float fl = vlen(fd);
+            if (fl > d) {
+                if (d <= fmax && fl > fmax) fd = vmul(fd, fmax / fl); /* setLength */
+                np = vadd(pos, fd);
+            }
+        }
+        *eye = np;
+        *up = u;
+        { /* updateReset */
+            if (--mt_interp < 0) mt_interp = 0;
+            V3 o = vtangent(vsub(np, wp), axis), td = vtangent(vsub(t->pos, wp), axis);
+            if (vlen(o) > 0.0f) o = vnorm(o);
+            if (vlen(td) > 0.0f) td = vnorm(td);
+            if (vdot(o, td) < cosf(140.0f * PI / 180.0f) && mt_interp == 0) {
+                mt_interp = 120;
+                timer = 0; camint = 120; /* MR::startCameraInterpolation */
+                mt_resetting = 1;        /* reset: the camera man's pose */
+                *eye = pose_m ? to_local(pose_m, f_eye, 1) : f_eye;
+                *watch = pose_m ? to_local(pose_m, f_watch, 1) : f_watch;
+                *up = pose_m ? to_local(pose_m, pose_up, 0) : pose_up;
+            }
+        }
         break;
     }
     case CAM_INWARD_SPHERE: { /* CameraInwardSphere.cpp (CamTranslatorInwardSphere: angleA the least distance, dist
@@ -1270,7 +1510,7 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         break;
     }
     if (vpan) { /* mVPan->arrange (CameraParallel / CameraTower reset it from their first pose) */
-        if (fresh && type != CAM_FOLLOW) vp_reset(p, t, move, *eye, *watch);
+        if (fresh && type != CAM_FOLLOW && type != CAM_INWARD_TOWER) vp_reset(p, t, move, *eye, *watch);
         vp_arrange(p, t, move, eye, watch);
     }
     if (vlen(vsub(*eye, *watch)) < 300.0f) /* OnlyCamera.cpp:80-95: keep the watch point 300 away */
@@ -1674,6 +1914,7 @@ int camera_input(int left, int right, int reset)
     else if (type == CAM_XZ_PARA) el = er = ereset = p->num1 == 1;
     else if (type == CAM_TRIPOD_BOSS_JOINT) ereset = 1; /* isEnableToReset (no isEnableToRoundLeft / Right) */
     else if (type == CAM_WATER_FOLLOW || type == CAM_WATER_PLANET_BOSS) ereset = 1; /* isEnableToReset, no rounds */
+    else if (type == CAM_INWARD_TOWER) ereset = 1; /* CameraInwardTower::isEnableToReset */
     int se = 0;
     if (left) { se |= el ? CAMIN_MOVE : CAMIN_NG; in_left = el; }
     if (right) { se |= er ? CAMIN_MOVE : CAMIN_NG; in_right = er; }

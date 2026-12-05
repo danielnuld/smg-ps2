@@ -157,7 +157,7 @@ def cameras(bcams, float_column, int_column, jp2en=None, rails=None):
             if t == "CAM_TYPE_PLANET" and get("angleA", 0) is None:
                 fl[1] = 30.0
             ints = [int(get(name, d)[i]) if get(name, d) else d for name, d in INTS]
-            if t in ("CAM_TYPE_RAIL_FOLLOW", "CAM_TYPE_RAIL_WATCH"):
+            if t in ("CAM_TYPE_RAIL_FOLLOW", "CAM_TYPE_RAIL_WATCH", "CAM_TYPE_TWISTED_PASSAGE"):  # their num1 a rail (CameraRailHolder::getRider)
                 ints[1] = (rails or {}).get((zone, ints[1]), -1)
             pan = [get(f"vpanaxis.{a}", 0)[i] if get(f"vpanaxis.{a}", 0) else (0, 1, 0)[k] for k, a in enumerate("XYZ")]
             flags = sum((1 << k) for k, f in enumerate(FLAGS) if get(f"flag.{f}", 0) and get(f"flag.{f}", 0)[i])

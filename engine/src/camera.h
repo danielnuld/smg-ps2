@@ -74,6 +74,9 @@ extern int camera_reset_held; /* the pad's C (L2) held (CameraLocalUtil::tryCame
 extern int (*camera_vecreg)(unsigned reg, V3 *v);
 extern int (*camera_mtxreg)(unsigned reg, float m[16]);
 extern int (*camera_braking)(void); /* MR::isPlayerNeedBrakingCamera (MarioAccess::isNeedBrakingCamera), NULL: no */
+/* given by game.c: CameraTargetPlayer::getGroundPos (MarioActor::getShadowPos: the map below Mario), in the world;
+ * NULL: his position */
+extern V3 (*camera_ground)(void);
 
 /* Areas are in world space (tools/slice.py to_world); camera parameters are zone-local, so each camera computes in
  * its zone's frame (Petari Camera::setZoneMtx): zones = world matrix per zone (column-major), NULL = all identity. */
