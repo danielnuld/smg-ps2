@@ -602,6 +602,14 @@ static void wz_init(const Scene *s) /* WaterBazooka::init */
         break;
     }
 }
+/* WaterBazooka::receiveMsgPlayerAttack answers isMsgStarPieceReflect before anything (demo or not): a thrown piece bound on
+ * its AllRoot collision (body) or its Cannon1 one (cannon) is reflected (StarPiece::exeThrow: sendMsgToBindedSensor);
+ * WaterBazookaCapsule passes it to its host unless in Break (or its Crack effect still on: see above) */
+static int wz_shot(int i)
+{
+    if (wz.row < 0 || i < 0 || i >= ninsts || insts[i].row != wz.row) return 0;
+    return i != wz.kp || wz.wc_nrv != WC_BREAK;
+}
 static void wz_rebind_place(Inst *in) /* game_rebind_: its own instance (AllRoot's collision at its base) not drawn */
 {
     int i = (int)(in - insts);

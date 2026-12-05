@@ -1,4 +1,5 @@
 #include "gravity.h"
+#include "mem.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -162,7 +163,8 @@ const unsigned char *gravity_off;
  * a run passed over has none as near). ~5 ms a frame in KoopaBattleVs3 went to its wires' walks */
 #define WCHUNK 4
 #define MAX_WCH 4096
-static float wch[MAX_WCH][4];
+static float (*wch)[4]; /* [wch_cap] (gravity_alloc) */
+static int wch_cap;
 static int nwch, *wch0; /* wch0[gravity]: its first run, -1 none (bounds) */
 
 /* One gravity's raw vector (direction * 4e6 / r^2), PlanetGravity::calcGravity. Returns 0 when out of range. */
@@ -316,21 +318,39 @@ static int one(const Gravity *g, int gi, const float p[3], float v[3])
 #define MAX_BOUNDS 2048
 static const Gravity *bound_of;
 static int bound_n;
-static float bound_c[MAX_BOUNDS][3], bound_r2[MAX_BOUNDS];
-static int bound_wch[MAX_BOUNDS];
+static float (*bound_c)[3], *bound_r2; /* [bound_cap] (gravity_alloc) */
+static int *bound_wch, bound_cap;
+static unsigned short *g_always;
 
 void gravity_reset(void) { bound_of = 0; bound_n = 0; }
+
+/* The tables above from the arena for a scene's n gravities (its wires' runs counted): sized as it needs, not for the
+ * worst galaxy. None (cap 0): no bounds, no grid, the walk over all (the same answers) */
+void gravity_alloc(const Gravity *g, int n)
+{
+    int nr = 0;
+    for (int i = 0; i < n; i++)
+        if (g[i].kind == GRAV_WIRE && (int)g[i].p[1] >= 2) nr += ((int)g[i].p[1] - 2 + WCHUNK) / WCHUNK;
+    bound_cap = n < MAX_BOUNDS ? n : MAX_BOUNDS;
+    wch_cap = nr < MAX_WCH ? nr : MAX_WCH;
+    bound_c = mem_alloc(MEM_SCENE, bound_cap * sizeof *bound_c);
+    bound_r2 = mem_alloc(MEM_SCENE, bound_cap * sizeof *bound_r2);
+    bound_wch = mem_alloc(MEM_SCENE, bound_cap * sizeof *bound_wch);
+    g_always = mem_alloc(MEM_SCENE, bound_cap * sizeof *g_always);
+    wch = mem_alloc(MEM_SCENE, wch_cap * sizeof *wch);
+    gravity_reset();
+}
 
 static void bounds(const Gravity *g, int n)
 {
     bound_of = g; bound_n = n;
     wire_pts = (const float *)(g + n);
-    wch0 = bound_wch; nwch = 0;
-    for (int i = 0; i < n && i < MAX_BOUNDS; i++) {
+    wch0 = bound_cap ? bound_wch : 0; nwch = 0;
+    for (int i = 0; i < n && i < bound_cap; i++) {
         bound_wch[i] = -1;
         if (g[i].kind != GRAV_WIRE) continue;
         int np = (int)g[i].p[1], nr = (np - 2 + WCHUNK) / WCHUNK;
-        if (np < 2 || nwch + nr > MAX_WCH) continue;
+        if (np < 2 || nwch + nr > wch_cap) continue;
         const float *w = wire_pts + 3 * (int)g[i].p[0];
         bound_wch[i] = nwch;
         for (int r = 0; r < nr; r++, nwch++) { /* points r WCHUNK .. (r + 1) WCHUNK: its segments' ends */
@@ -344,7 +364,7 @@ static void bounds(const Gravity *g, int n)
             wch[nwch][3] = sqrtf(far);
         }
     }
-    for (int i = 0; i < n && i < MAX_BOUNDS; i++) {
+    for (int i = 0; i < n && i < bound_cap; i++) {
         const Gravity *q = &g[i];
         float R = q->range + q->distant, r = -1.0f;
         bound_c[i][0] = q->m[3][0]; bound_c[i][1] = q->m[3][1]; bound_c[i][2] = q->m[3][2];
@@ -392,7 +412,7 @@ static void bounds(const Gravity *g, int n)
 #define GBUCKETS 256
 #define GMAXC 125
 #define GPOOL 16384
-static unsigned short g_first[GBUCKETS + 1], g_pool[GPOOL], g_always[MAX_BOUNDS];
+static unsigned short g_first[GBUCKETS + 1], g_pool[GPOOL];
 static int g_nalways, g_on;
 static int cell_of(float x) { return (int)floorf(x / GCELL); }
 static unsigned bucket_of(int x, int y, int z) { return ((unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)z * 83492791u) % GBUCKETS; }
@@ -416,7 +436,7 @@ static void grid_build(int n)
 {
     static unsigned short cnt[GBUCKETS], last[GBUCKETS];
     g_on = 0; g_nalways = 0;
-    if (n > MAX_BOUNDS) return;
+    if (n > bound_cap) return;
     for (int pass = 0; pass < 2; pass++) { /* count, then fill */
         for (int b = 0; b < GBUCKETS; b++) { cnt[b] = 0; last[b] = 0xFFFF; }
         g_nalways = 0;
@@ -448,13 +468,13 @@ static inline void visit(const Gravity *g, int i, const float p[3], float total[
     float v[3];
     if (g[i].priority < *best || (gravity_off && gravity_off[i]))
         return;
-    if (i < MAX_BOUNDS && bound_r2[i] >= 0) {
+    if (i < bound_cap && bound_r2[i] >= 0) {
         float d[3];
         sub(d, p, bound_c[i]);
         if (dot(d, d) >= bound_r2[i])
             return;
     }
-    if (!one(&g[i], g == bound_of && i < MAX_BOUNDS ? i : -1, p, v))
+    if (!one(&g[i], g == bound_of && i < bound_cap ? i : -1, p, v))
         return;
     if (g[i].priority > *best) {
         *best = g[i].priority;

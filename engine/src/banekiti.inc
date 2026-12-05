@@ -4,9 +4,39 @@
  * X) is reflected (MarioActor::attackOrPushSensor as Teresa: doTeresaReflection) and sends it ACTMES_TERESA_PLAYER_
  * TOUCH: Repel unless it is in it (a weak rumble and shake, its Repel clip, SE_OJ_BANEKITI_REPEL), Wait again at the
  * clip's end. Its nerve and step are its row's row_turn / row_step.
- * A thrown star piece on one of its sensors is taken (receiveMsgPlayerAttack: isMsgStarPieceAttack; bnk_shot).
- * ponytail: no DPDSwoon (WalkerStateBindStarPointer: the 2P pointer), the star piece's hit reaction not played
- * (mAnimScaleCtrl->startHitReaction: AnimScaleController is the walkers' here, game.c asc_start) */
+ * A thrown star piece on one of its sensors is taken (receiveMsgPlayerAttack: isMsgStarPieceAttack; bnk_shot) and starts
+ * its mAnimScaleCtrl's hit reaction (the default param: asc_def; updateNerve in control, setBaseScale(_C x mScale) in
+ * calcAndSetBaseMtx: bnk_mtx). ponytail: no DPDSwoon (WalkerStateBindStarPointer: the 2P pointer) */
+typedef struct { int row, n, t; float y, v; } BnkAsc; /* a Banekiti's mAnimScaleCtrl: nerve, step, _C.y, _18 */
+static BnkAsc *bnks; /* the scene's (row_table), nbnks taken by row */
+static int nbnks, bnk_cap;
+static void bnk_alloc(void) /* (game_init) */
+{
+    int n = count_type("Banekiti", 0);
+    bnk_cap = n < 8 ? n : 8;
+    bnks = row_table("Banekiti", 8, sizeof *bnks);
+    nbnks = 0;
+}
+static BnkAsc *bnk_of(int row)
+{
+    for (int i = 0; i < nbnks; i++) if (bnks[i].row == row) return &bnks[i];
+    if (!bnks || nbnks >= bnk_cap) return NULL;
+    memset(&bnks[nbnks], 0, sizeof bnks[0]);
+    bnks[nbnks].row = row;
+    return &bnks[nbnks++];
+}
+static int bnk_mtx(const Inst *in, float m[16]) /* its base matrix scaled by _C while the controller runs: 1, else 0 */
+{
+    for (int i = 0; i < nbnks; i++) {
+        const BnkAsc *a = &bnks[i];
+        if (a->row != in->row || a->n == ASC_STOP || a->y <= 0.0f) continue;
+        float sx = sqrtf(1.0f / a->y);
+        memcpy(m, in->m, 64);
+        for (int j = 0; j < 12; j++) m[j] *= j / 4 == 1 ? a->y : sx;
+        return 1;
+    }
+    return 0;
+}
 static int bnk_shot(V3 p)
 {
     int t = scene_type(sc, "Banekiti");
@@ -14,7 +44,11 @@ static int bnk_shot(V3 p)
         const Inst *in = &insts[i];
         if (in->row < 0 || (int)sc->objs[in->row].type != t || !row_shown(in->row)) continue;
         for (int s = -1; s <= 1; s++) /* body, right, left: 80, 100 apart along its X */
-            if (vlen(vsub(p, v3(in->m[12] + in->m[0] * 100.0f * s, in->m[13] + in->m[1] * 100.0f * s, in->m[14] + in->m[2] * 100.0f * s))) <= 80.0f + 30.0f) return 1;
+            if (vlen(vsub(p, v3(in->m[12] + in->m[0] * 100.0f * s, in->m[13] + in->m[1] * 100.0f * s, in->m[14] + in->m[2] * 100.0f * s))) <= 80.0f + 30.0f) {
+                BnkAsc *a = bnk_of(in->row);
+                if (a) { a->n = ASC_HIT; a->t = -1; } /* mAnimScaleCtrl->startHitReaction */
+                return 1;
+            }
     }
     return 0;
 }
@@ -26,6 +60,8 @@ static void update_banekiti(void)
         Inst *in = &insts[i];
         int row = in->row;
         if (row < 0 || (int)sc->objs[row].type != t || !row_shown(row)) continue;
+        BnkAsc *a = bnk_of(row);
+        if (a) asc_core(&a->n, &a->t, &a->y, &a->v, asc_def); /* control: mAnimScaleCtrl->updateNerve */
         if (!row_turn[row]) { /* exeWait */
             if (in->anim && (in->anim->clip_id < 0 || row_step[row] == 0)) obj_play(in, "wait", 1, 0);
             row_step[row] = 1;

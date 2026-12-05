@@ -25,6 +25,8 @@ typedef struct { int idx, orig, head, alive, blow, bst; V3 pos, vel, ax[3]; char
 static struct { int k, count, hide_t; V3 init; DsPart p[4]; float fix[4][16]; int fix_ok; } ds[DS_MAX];
 static int nds;
 static const Scene *ds_sc;
+static Anim *ds_pa; /* the parts posed one at a time (ds_draw): from the arena where the scene places one */
+static void ds_alloc(void) { ds_pa = count_type("DharmaSambo", 0) ? mem_alloc(MEM_PLAYER, sizeof(Anim)) : NULL; }
 static int ds_of(const Kuribo *k)
 {
     int ki = (int)(k - kuribo);
@@ -259,7 +261,7 @@ static void ds_update(Kuribo *k)
             if (!p->head) { se_start(SE_EM_DHARMASAMBO_TRAMPLE, &p->pos.x); return; }
             if (k->nrv == DH_WAITUNDER || k->nrv == DH_HIDEAPPEAR) { /* AppearImmediately, sendMsgAwayJump */
                 w_nrv(k, DH_APPEARIMM);
-                mario->vup = 30.0f; mario->grounded = 0;
+                mario_away_jump();
                 return;
             }
             if (k->nrv != DH_APPEAR && k->nrv != DH_APPEARIMM && k->nrv != DH_HIDE) {
@@ -313,6 +315,7 @@ static void ds_update(Kuribo *k)
 }
 /* DharmaSamboParts::receiveMsgPlayerAttack: a star piece (30) on a part's body (80 x scale at 80 x scale up it) is
  * reflected unless its host is Killed / TrampleDeath (isMsgStarPieceReflect): 1 reflected */
+static int ds_killed(const Kuribo *k) { return k->nrv == DH_KILLED; } /* exeKilled: invalidateClipping */
 static int ds_shot(Kuribo *k, V3 at)
 {
     int d = ds_of(k);
@@ -348,26 +351,26 @@ static void ds_draw(Kuribo *k, const Model *md, Anim *a)
     }
     anim_skin(a);
     draw_skin(md, m, a);
-    if (d < 0) return;
-    static Anim pa; /* the parts posed one at a time */
+    if (d < 0 || !ds_pa) return;
+    Anim *pa = ds_pa;
     const Model *mh = scene_model(sc, "DharmaSamboPartsHead"), *mb = scene_model(sc, "DharmaSamboPartsBody");
     for (int i = 0; i < 4; i++) {
         DsPart *p = &ds[d].p[i];
         const Model *pm = p->head ? mh : mb;
         if (!p->alive || !pm || !pm->skin) continue;
-        if (pa.skin != pm->skin) anim_bind(&pa, pm->skin);
+        if (pa->skin != pm->skin) anim_bind(pa, pm->skin);
         char n[48];
         snprintf(n, sizeof n, "dharmasambopartshead/%s", p->act);
         for (char *c = n; *c; c++) *c = (char)tolower((unsigned char)*c);
-        anim_start(&pa, n, 0);
+        anim_start(pa, n, 0);
         int mode, fr = anim_clip_info(n, &mode);
         float t = p->t;
         if (fr > 0) t = mode == 2 || mode == 4 ? fmodf(t, (float)fr) : (t > fr ? (float)fr : t);
-        pa.frame = t; pa.speed = 0;
-        anim_update(&pa);
+        pa->frame = t; pa->speed = 0;
+        anim_update(pa);
         float pmx[16];
         basis_matrix(pmx, p->pos, p->ax[1], p->ax[2], 0);
-        draw_skin(pm, pmx, &pa);
+        draw_skin(pm, pmx, pa);
     }
 }
 #ifdef DS_TEST /* XF=-DDS_TEST (SandClockGalaxy, its DharmaSambo's scenario): Mario 500 off the first; spins at its parts once it pursues */
