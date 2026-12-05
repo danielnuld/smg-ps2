@@ -51275,6 +51275,7 @@ static void update_cursor(void)
  * are left */
 static int lock_pick(V3 o, V3 d, V3 *aim, int k0, int k1);
 static int lock_target(int tgt, V3 *c);
+static void butler_pointing_depth(V3 o, V3 d, V3 *aim);
 static void shoot_piece(void)
 {
     if (got_pieces <= 0) { se_start(SE_SY_CS_NO_PIECE, NULL); return; } /* CS_NO_SPIECE's fallback */
@@ -51285,6 +51286,7 @@ static void shoot_piece(void)
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
     int tgt = lock_pick(o, d, &aim, LK_WALKER, LK_N); /* isMsgLockOnStarPieceShoot: the nearest enemy or object (_90, _94) */
+    if (!tgt) butler_pointing_depth(o, d, &aim);
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
             shots[i].pos = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
@@ -53713,6 +53715,25 @@ static void update_astro_core(void)
  * it: tryStartStarPieceReaction. Its isMsgLockOnStarPieceShoot answer is never asked (its Body is an NPC sensor;
  * StarPieceShooter::attackSensor asks MapObj / Enemy ones). ponytail: the sensor's centre taken 50 up its placement (no Body joint lookup) */
 static V3 butler_sensor(const Inst *in) { return vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 50.0f)); }
+/* StarPieceShooter::calcShootGoalUsingPointingDepth: the shot's goal is the star pointer's world position at the depth
+ * drawn under it (getStarPointerWorldPosUsingDepth), so a piece aimed at the Butler's body lands on it though no
+ * lock-on asks its NPC sensor. Without it the goal was the map behind him and the piece, thrown from Mario, passed
+ * wide: the star piece lecture could not be finished and スターピース解説前半 came back at every entry to the dome
+ * (decideNextEventForMoveGalaxy: cDemoStarPieceLectureRetry until スターピースレクチャー). ponytail: the ray within
+ * its sensor (not past the map) stands for the depth buffer, the goal its sensor's centre */
+static void butler_pointing_depth(V3 o, V3 d, V3 *aim)
+{
+    if (!bsp.on && !gd_story_passed("スターピースレクチャー")) return;
+    float lim = vlen(vsub(*aim, o));
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        if (in->dnpc != 1 || row_dead[in->row] || !row_shown(in->row)) continue;
+        float r = bsp.on ? 100.0f : 50.0f;
+        V3 c = butler_sensor(in), to = vsub(c, o);
+        float t = vdot(to, d);
+        if (t > 0 && t - r <= lim && vlen(vsub(to, vmul(d, t))) <= r) { *aim = c; return; }
+    }
+}
 static int butler_shot(V3 p)
 {
     if (!bsp.on && !gd_story_passed("スターピースレクチャー")) return 0;
