@@ -544,7 +544,7 @@ static void sv_update(void)
  * open System_Result008) the same window with no map; mIconAButton at AButtonPosition (openWithoutMessage in the
  * Display nerves, term on the way out), the information window's at AButtonPosC. ponytail: no effects
  * (ResultStarCounter, ResultPieceCounter), no CS_CLICK_CLOSE (the Wii remote's speaker); the map shows only where
- * its pack is loaded (map.bin: the Observatory, not the domes) */
+ * its pack is loaded (map.bin: the Observatory and the domes) */
 struct Iab; /* IconAButton (below) */
 static void iab_open(struct Iab *b);
 static void iab_term(struct Iab *b);
