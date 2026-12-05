@@ -10118,6 +10118,13 @@ static int update_launch(Player *m)
      * zeroed and a start 100 up, from a Dolphin reading, left him 6 off). (#832: HeavenlyBeach 2 / TamakoroExLv2, where
      * the path ends under a raised ground, not run again) */
     m_power_jump(m, step);
+    /* The original's frame order: the ScenarioStarter's last RailMove step ends the bind before MarioActor's movement,
+     * so that frame is a free one (Mario::mVelocity the power jump's _9C, his place the path's end: smg-native's frame
+     * before g 0) and he lands the next (g 0). Here that free frame and the landing are one (Mario's update runs on
+     * after this): his velocity is left as the carried step, read as the landing frame's _16C (updateAndClearStride
+     * Parameter), whose checkHeadPoint ball (_3E: at his cap + 2 x _16C) pushes his velocity off the slope ahead, the
+     * gravity part cut by checkForceGrounding: the original's (1.42, 0, 0.53) at g 0 */
+    if (L->starter) m->vel = step;
     if (L->starter) m->land_type = 2; /* MarioActor::endRush: ATYPE_SCENARIO_STARTER_BIND */
     else if (L->start >= 45) { m->land_type = 1; m_land_head = vlen(m_headv) > 0.5f ? m_headv : m->up; } /* SuperSpinDriver's
                               * ATYPE_SPIN_CANNON_BIND, a land-effect rush sensor, flags 0xC0000000: _3E 1 */
