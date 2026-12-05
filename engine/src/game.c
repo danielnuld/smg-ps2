@@ -36765,6 +36765,7 @@ static void puku_update(Kuribo *k)
     case PK_BLOWN:
         if (st == 0) { w_act(k, "Rotate"); pk_fx(k, wet ? "SpinDamageWater" : "SpinDamage", k->pos, 1.0f); w_se(k, SE_PM_SPIN_HIT); } /* startBlowHitSound */
         else k->vel = vadd(k->vel, vmul(k->grav, wet ? 0.6f : 1.0f));
+        if (st == 2) scene_stop = 4; /* stopSceneAtStep(2, 4): whatever blew it off */
         k->pos = vadd(k->pos, k->vel);
         if (st == 15) { launch_pieces(k->pos, up, 3, 10.0f, 40.0f); w_se(k, wet ? SE_OJ_STAR_PIECE_BURST_W : SE_OJ_STAR_PIECE_BURST); goto dead; }
         break;
@@ -36778,10 +36779,13 @@ static void puku_update(Kuribo *k)
         if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) { if (msg == MSG_TRAMPLE) mario_trample(); w_nrv(k, PK_TRAMPLED); return; }
         if (msg == MSG_HITALL) { /* setVelocityBlowAttack 35 / 20 */
             m_punch(k, k->pos, 0);
-            pk_blow(k, mario->pos); scene_stop = 4;
+            pk_blow(k, mario->pos);
             return;
         }
-        if (!mario->hurt_timer && mario_touch(c, 60.0f)) { mario_attack(ATK_STRONG, c); if (k->nrv == PK_WATER) w_act(k, "BodyAttack"); }
+        if (mario_touch(c, 60.0f)) {
+            if (!mario->hurt_timer && mario_attack(ATK_STRONG, c)) { if (k->nrv == PK_WATER) w_act(k, "BodyAttack"); } /* sendMsgEnemyAttackStrong */
+            else mario_push_out(c, 60.0f); /* else sendMsgPush */
+        }
     }
     return;
 dead:
