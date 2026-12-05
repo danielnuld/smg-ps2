@@ -1166,6 +1166,7 @@ static void tsp_scene(const Scene *s);
 static int tsp_test(int f);
 int bsb_shot(V3 at);
 int kj_jr_shot(V3 at);
+static int kj_shells_shot(V3 p); /* koopajr_ship.inc */
 static void spider_thread_scene(const Scene *s);
 static void st_flag_alloc(void), sy_alloc(void); /* statics.inc, syati.inc: their tables, from game_init */
 #define MAX_OROCKS 4
@@ -3201,7 +3202,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     int ntspots = count_type("TreasureSpot", 0) + count_type("CoinFlower", 0); /* a coin each when shot */
     for (u32 i = 0, tb = scene_type(s, "ItemBubble"); i < s->nobjs; i++) /* ItemBubble's coins (arg0 0, arg1 of them) */
         if (s->objs[i].type == (int)tb && s->objs[i].arg[0] <= 0) ntspots += s->objs[i].arg[1] > 1 ? s->objs[i].arg[1] : 1;
-    int nshell_coins = SHELLS_PER * (count_type("IronCannonLauncherPoint", 0) + count_type("IronCannonLauncher", 0)); /* KoopaJrShipCannonShell: declareCoin 1 */
+    int nshell_coins = SHELLS_PER * (count_type("IronCannonLauncherPoint", 0) + count_type("IronCannonLauncher", 0)) + 18 * count_type("KoopaJrShip", 0); /* KoopaJrShipCannonShell: declareCoin 1 (KJ_SHELLS a ship) */
     box_coins += nshell_coins;
     ncoins += nshell_coins;
     box_coins += nkuribo + ntspots + count_type("CoinBox", 0) + 20 * count_type("Polta", 0); /* (Polta: declareCoin 20) */ /* each drops a coin (appearCoinPop; CoinBox: declareCoin 1) */
@@ -50849,6 +50850,7 @@ static void update_shots(void)
         if (!hit && dd_shot(s->pos)) hit = 1;          /* Dodoryu, its hill */
         if (!hit && bsb_shot(s->pos)) hit = 1; /* BossStinkBugBomb */
         if (!hit && kj_jr_shot(s->pos)) hit = 2; /* KoopaJr (NPCActor): isMsgStarPieceReflect */
+        if (!hit) hit = kj_shells_shot(s->pos); /* KoopaJrShip's shells, main shells, HomingKillers */
         if (!hit && km_shot(s->pos)) hit = 1; /* KameckFireBall */
         if (!hit) hit = pol_shot(s->pos); /* PoltaRock: isMsgStarPieceAttack; Polta: isMsgStarPieceReflect */
         if (!hit && bgb_shot(s->pos)) hit = 2; /* BigBubble: isMsgStarPieceReflect */
