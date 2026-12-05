@@ -50826,6 +50826,7 @@ static int butler_shot(V3 p);
 static int gw_shot(V3 p);
 static int trk_shot(V3 p);
 static int npc_shot(V3 p);
+static int wz_shot(int i);
 static int npc_nsens;
 static int km_guard(Kuribo *k, V3 shot_vel);
 static int km_shot(V3 p);
@@ -51048,6 +51049,7 @@ static void update_shots(void)
         }
         int bound = !hit && kcl_query(s->pos, 20.0f, h, 1);
         if (bound && hipsw_shot(h[0].inst)) hit = 1; /* sendMsgToBindedSensor: HipDropSwitch / HipDropTimerSwitch take it */
+        if (bound && wz_shot(h[0].inst)) hit = 2; /* WaterBazooka: isMsgStarPieceReflect (water_bazooka.inc) */
         if (hit || bound) { /* StarPiece::exeThrow: setReflect (hit 2), else kill */
             float d;
             if (hit == 2) { /* setReflect: calcReflectionVector(0.5, 0) on the bound face's normal or the sensors' (ponytail:
