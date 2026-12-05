@@ -1109,7 +1109,7 @@ static void kp_init(const Scene *s, const unsigned char *blob), kp_rebind(const 
 static int kp_blow(V3 c, float r, V3 *at); /* koopa.inc: a blow (sendMsgToEnemyAttackBlow) on Koopa's sensors */
 static int kp_demo(void);
 static int kp_shot(V3 p); /* koopa.inc: a star piece on its push sensors (tryKoopaReflectStarPiece) */
-static int bk_shot(V3 p), tsp_shot(V3 p), sfk_shot(V3 p), ota_shot(V3 p);
+static int bk_shot(V3 p), tsp_shot(V3 p), sfk_shot(V3 p), ota_shot(V3 p), ota_balls_shot(V3 p);
 static int bk_demo(void);
 enum { TN_WAITPLAYER, TN_GATEOPEN, TN_COCOON, TN_COCOONBREAK, TN_1STSTART, TN_1STJUMP, TN_ACTION1ST, TN_1STEND, TN_2NDSTART,
        TN_ACTION2ND, TN_DEATH, TN_WAITDEMO, TN_END };
@@ -13220,6 +13220,27 @@ static int ota_shot(V3 p)
         if (!ota.lnrv[k] || !m_otalfoot || !m_otalfoot->skin || !ota.lfoot[k] || ota.lfoot[k]->skin != m_otalfoot->skin) continue;
         for (int q = 0; q < 6; q++)
             if (vlen(vsub(p, ota_lfoot_sp(k, q))) <= ota_lsr[q] + 30.0f) { ota.ascn[1 + k] = ASC_HIT; ota.asct[1 + k] = -1; return 1; }
+    }
+    return 0;
+}
+/* the FireBalls and CocoNutBalls of OtaKing and the OtaRocks: a star piece on a FireBall (cSensorRadius 40) kills it
+ * (FireBall::receiveMsgPlayerAttack: isMsgStarPieceAttack, kill: SE_OJ_FIRE_BALL_BREAK): 1; on a CocoNutBall's body (40)
+ * it is reflected (CocoNutBall::receiveMsgPlayerAttack: isSensorBody, isMsgStarPieceReflect): 2; else 0 */
+static int ota_balls_shot(V3 p)
+{
+    for (int k = -1; k < norocks; k++) {
+        if (k < 0 && ota.row < 0) continue;
+        int nf = k < 0 ? OTA_FIRES : 3, nb = k < 0 ? OTA_BALLS : 4;
+        for (int f = 0; f < nf; f++) {
+            V3 *fp = k < 0 ? &ota.fire[f].pos : &orocks[k].fire[f].pos;
+            int *alive = k < 0 ? &ota.fire[f].alive : &orocks[k].fire[f].alive;
+            if (*alive && vlen(vsub(p, *fp)) <= 40.0f + 30.0f) { se_start(SE_OJ_FIRE_BALL_BREAK, &fp->x); *alive = 0; return 1; }
+        }
+        for (int i = 0; i < nb; i++) {
+            int st = k < 0 ? ota.ball[i].state : orocks[k].ball[i].state;
+            V3 bp = k < 0 ? ota.ball[i].pos : orocks[k].ball[i].pos;
+            if (st && vlen(vsub(p, bp)) <= 40.0f + 30.0f) return 2;
+        }
     }
     return 0;
 }
@@ -50846,6 +50867,7 @@ static void update_shots(void)
         if (!hit && tsp_shot(s->pos)) hit = 2; /* TombSpider: isMsgStarPieceReflect */
         if (!hit && sfk_shot(s->pos)) hit = 2; /* SkeletalFishBoss (its head), SkeletalFishGuard: isMsgStarPieceReflect */
         if (!hit && ota_shot(s->pos)) hit = 2; /* OtaKing, OtaKingLongFoot: isMsgStarPieceReflect */
+        if (!hit) hit = ota_balls_shot(s->pos); /* FireBall: isMsgStarPieceAttack; CocoNutBall: isMsgStarPieceReflect */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
