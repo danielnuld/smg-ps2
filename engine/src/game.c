@@ -46549,6 +46549,16 @@ static int anm_kind(const char *n)
     for (u32 i = 0; i < sizeof k3 / sizeof *k3; i++) if (!strcmp(n, k3[i])) return 3;
     return !strcmp(n, "TeresaRacePartsB") ? 4 : !strcmp(n, "TeresaRoomDoor") ? 5 : 0;
 }
+/* AnmModelSwitchMove::init (and its EndKill / EventCamera kinds): a demo cast with a registered action nerve
+ * (HostTypeMove) waits in HostTypeWait and isOnStartAnmTrigger is false: its demo's action starts Move (dx_cast_hook) */
+static int anm_nerve_cast(int row)
+{
+    for (int d = 0; d < ndemos; d++)
+        for (int a = 0; a < demos[d].h->nact; a++)
+            for (int c = 0; demos[d].act[a].type == 3 && c < demos[d].act[a].cn; c++)
+                if (demos[d].cast[demos[d].act[a].c0 + c] == row) return 1;
+    return 0;
+}
 /* LavaBreakColumn::control: until it has fallen, the map under its Move joint (calcMapGround: 5000 down the world's Y)
  * against the point 1000 down its own Y from the joint: once that point is under the map along its gravity, the
  * LavaColumn effect there (setEffectHostSRT: mEffectPos) and SE_OJ_LAVA_COLUMN_FALL_ED. GapSt i: mIsPillarFallen */
@@ -46583,7 +46593,7 @@ static void update_anmmodels(void)
         if (*st < 0xFFFF) ++*st;
         if (*n == 0) {
             /* isOnStartAnmTrigger (AnmModelBindMove: the rush actor, GCapture, binded to its body) */
-            int go = in->anmmodel == 3 ? mario_ground == i : in->anmmodel == 4 ? gcap.phase >= 2 && gcap_touch == i : r->sw[SW_A] < 0 || sw_on(r, SW_A);
+            int go = in->anmmodel == 3 ? mario_ground == i : in->anmmodel == 4 ? gcap.phase >= 2 && gcap_touch == i : (r->sw[SW_A] < 0 || sw_on(r, SW_A)) && !anm_nerve_cast(in->row);
             if (in->anim && !*st) { obj_start(in, "Move"); in->anim->speed = 0.0f; in->anim->frame = 0.0f; } /* still at its first frame */
             if (go) {
                 *n = 1; *st = 0;
@@ -51981,6 +51991,12 @@ static void dx_cast_hook(int row, int type, int part)
 {
     const char *cls = sc->types + 32 * sc->objs[row].type;
     if (st_cast_hook(row, type, part)) return; /* statics.inc */
+    if (type == 3 && row_turn[row] == 0 && (anm_kind(cls) == 1 || anm_kind(cls) == 2 || anm_kind(cls) == 5)) { /* AnmModelSwitchMove's action nerve: HostTypeMove */
+        Inst *in = (Inst *)row_inst(row);
+        row_turn[row] = 1; row_step[row] = 0;
+        if (in) obj_start(in, "Move");
+        return;
+    }
     if (!strncmp(cls, "HeavensDoorInside", 17)) {
         int k = !strcmp(cls, "HeavensDoorInsideCage") ? 0 : !strcmp(cls, "HeavensDoorInsidePlanetPartsA") ? 1 : -1;
         if (k >= 0 && type == 3) { hdo[k].row = row; hdo[k].step = 0; printf("heavens door demo obj: %s vanish\n", cls); return; } /* tryRegisterDemoActionNerve: Vanish */
