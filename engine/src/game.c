@@ -51829,6 +51829,7 @@ static void hdo_update(void)
 }
 static void hq_functor(int row, int part);
 static int astro_cast_hook(int row);
+static int dm_bs_sw; /* AstroDomeBlueStar's appear switch as last seen (update_dome: its rise is appear()) */
 static void dx_cast_hook(int row, int type, int part)
 {
     const char *cls = sc->types + 32 * sc->objs[row].type;
@@ -51912,6 +51913,7 @@ static void dx_cast_hook(int row, int type, int part)
     if (type == 0 && !strcmp(cls, "ButlerMap")) { row_dead[row] = !gd_flag_is_on("SpecialStarGrand2"); return; } /* ButlerMap::appear */
     if (type == 2 && !strcmp(cls, "AstroDomeBlueStar")) { /* waitAppear (スターピース解説後半), else forceKill */
         if (sc->objs[row].sw[SW_APPEAR] >= 0) sw_set(&sc->objs[row], SW_APPEAR, !strcmp(demos[dx.cur].h->name, "スターピース解説後半"));
+        dm_bs_sw = !strcmp(demos[dx.cur].h->name, "スターピース解説後半"); /* waitAppear: Wait, not Appear */
         return;
     }
     if (!strcmp(cls, "AstroDomeDemoStarter") && type != 1) { adds_action(row, type, part); return; }
@@ -55897,7 +55899,7 @@ enum { T_NONE, T_HANDLE, T_BACK, T_GALAXY }; /* pointing / selected targets (T_G
 static struct {
     int on;                          /* the blue star placed: a dome */
     /* AstroDomeBlueStar */
-    int bs_row; V3 bs_home, bs_pos, bs_zoom; Dn bs; Mx bs_start, host;
+    int bs_row, bs_app; V3 bs_home, bs_pos, bs_zoom; Dn bs; Mx bs_start, host; /* bs_app: 1 + the Appear nerve's step, 0 not in it */
     /* SphereSelector */
     Dn sel; int cand, pointing, selected, invalid; u32 cand_d; int prev_a;
     /* SphereSelectorHandle */
@@ -56650,7 +56652,7 @@ static void dm_bluestar_update(void)
         dm.host = mx_up_front(dm_cam_y(), dm_cam_z(), dm.bs_pos);
 }
 
-static int dome_busy(void) { return dm.on && (!dn_is(&dm.bs, BS_WAIT) || demo_on); } /* !isValidBindStart */
+static int dome_busy(void) { return dm.on && (!dn_is(&dm.bs, BS_WAIT) || dm.bs_app || demo_on); } /* !isValidBindStart */
 
 /* Mario held by the blue star: 1 while bound (update_mario skips his own move) */
 static int dome_hold(Player *m)
@@ -56672,6 +56674,7 @@ static void dome_init(void)
         if (!strcmp(sc->types + 32 * sc->objs[r].type, "AstroDomeBlueStar")) {
             dm.bs_row = (int)r; dm.bs_home = row_pos(&sc->objs[r]);
             if (sc->objs[r].sw[SW_APPEAR] >= 0 && !sw_on(&sc->objs[r], SW_APPEAR)) { sw_set(&sc->objs[r], SW_APPEAR, 1); game_rebind(); }
+            dm_bs_sw = 1;
         }
     for (int i = 0; i < ninsts; i++) {
         const char *n = sc->types + 32 * sc->objs[insts[i].row].type;
@@ -56743,6 +56746,28 @@ static void dome_update(void)
     for (int i = 0; i < dm.ng; i++) { /* dead until the select starts */
         Inst *in = dm_inst(dm.g[i].row);
         if (in && dn_is(&dm.g[i].n, MG_DEAD)) in->invisible = 1;
+    }
+    if (dm.bs_row >= 0) { /* AstroDomeBlueStar::appear (listenStageSwitchOnAppear: TicoDomeLecture's dead switch after
+                           * ドームレクチャー１'s kill) -> exeAppear: the Appear BCK (its Appear effect by the clip),
+                           * TargetLight, SE_SY_GCAPTURE_APPEAR and SE_OJ_GCAPTURE_APPEAR; at the BCK's end Wait (its Wait
+                           * BCK at rate 0.5, TargetLight deleted) */
+        const Row *r = &sc->objs[dm.bs_row];
+        int on = r->sw[SW_APPEAR] < 0 || sw_on(r, SW_APPEAR);
+        Inst *in = dm_inst(dm.bs_row);
+        if (on && !dm_bs_sw) dm.bs_app = 1;
+        dm_bs_sw = on;
+        if (dm.bs_app && in) {
+            if (dm.bs_app++ == 1) {
+                if (!obj_play(in, "Appear", 0, 0) && in->anim) in->anim->done = 1; /* (no clip: Wait next) */
+                se_start(SE_SY_GCAPTURE_APPEAR, NULL);
+                se_start(SE_OJ_GCAPTURE_APPEAR, &in->m[12]);
+            } else if (!in->anim || in->anim->done) { /* setNerveAtBckStopped: Wait */
+                dm.bs_app = 0;
+                obj_play(in, "Wait", 1, 0);
+                if (in->anim) in->anim->speed = 0.5f;
+            }
+            if (dm.bs_app) fx_named("AstroDomeBlueStar", "TargetLight", in->m, NULL, in);
+        }
     }
     { Inst *in = dm_inst(dm.bs_row); if (in) in->invisible = !dn_is(&dm.bs, BS_WAIT) && !dn_is(&dm.bs, BS_TRACTION); } /* BindHold: hideModel */
     if (!dn_is(&dm.sel, SS2_NONE)) { /* the name plates over the galaxies (showNamePlate) */
