@@ -28814,7 +28814,7 @@ static void ride_rush_cancel(void)
         camera_event_end();
         vine_set(k, VN_GROWTHWAITINVALID);
     }
-    if (creeper_ride >= 0) { cr_let_go(creeper_ride); m_power_jump(mario, v3(0, 0, 0)); }
+    if (creeper_ride >= 0) { cr_let_go(creeper_ride); m_end_bind_jump(mario, 2, v3(0, 0, 0), 0); } /* endBindAndPlayerJump(0) */
 }
 static int cr_try_jump(int k) /* tryJump */
 {
