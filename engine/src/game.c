@@ -22390,6 +22390,7 @@ static void m_decide_slip_up(Player *m)
  * itself is in (not a floor nor ceiling) is the wall of its side (0.707 either way). _400 (each frame a front wall
  * while counted down) has no setter in Petari (Mario.cpp only clears it): not kept. ponytail: _F44 (the binder off
  * while through or as Teresa) not kept */
+static int m_front_met; /* checkAllWall met a front face this frame (mFrontWallTriangle set: the MLOG wall column) */
 static V3 m_front_tri_n; /* mFrontWallTriangle's normal, kept when no front wall is met (Mario::checkStep reads it bare) */
 static void m_check_all_wall(Player *m)
 {
@@ -22454,6 +22455,7 @@ static void m_check_all_wall(Player *m)
         walls[facing >= 0.707f ? 2 : facing <= -0.707f ? 0 : 1] = 16;
     }
     mw.w8 = mw.w19 = mw.w1A = mw.w32 = mw.w33 = 0;
+    m_front_met = walls[0] >= 0;
     if (fwd) walls[1] = walls[2] = -1; /* (forwardCheck) */
     if (teresa) /* isPlayerModeTeresa: not from the far side */
         for (int k = 1; k < 3; k++)
@@ -62975,7 +62977,9 @@ void game_update(void)
             if (m_group_on(mario_anim_groups[i].jp)) xan = mario_anim_groups[i].jp;
         printf("m %d %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.4f %u - %s %s %.2f %d %d %d %d j%d h%d s%d l%d b%d f %.4f %.4f %.4f hd %.4f %.4f %.4f vs %.2f bo %.2f %.2f %.2f br %.3f gn %.4f %.4f %.4f wn %.4f %.4f %.4f F%d pm %d jk %d rh %s ho %s %08x\n",
                replay_g, mario->pos.x, mario->pos.y, mario->pos.z, mario->vel.x, mario->vel.y, mario->vel.z, gv.x, gv.y, gv.z,
-               (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping, mario->wall,
+               (unsigned)st, clip, xan, mario_anim ? mario_anim->frame : -1.0f, mario->grounded, mario->jumping,
+               mw.w8 || mw.w19 || mw.w1A || m_front_met, /* the oracle's wall: Mario::getWallPolygon valid (_8, _19, _1A's
+                                                          * triangle, else mFrontWallTriangle), not the binder's */
                mario->walling, mario->jump_kind, mario->hip, mario->squat, mario->launch, mario->bee_wall, mario->face.x,
                mario->face.y, mario->face.z, m_headv.x, m_headv.y, m_headv.z, mario->height, m_2C4.x, m_2C4.y, m_2C4.z, m_984, mario->ground_n.x, mario->ground_n.y, mario->ground_n.z, m_380.x, m_380.y, m_380.z, m_dF, player_mode, mario->jump_kind, m_rush_host(), mlog_held(), mr_seed);
     }
