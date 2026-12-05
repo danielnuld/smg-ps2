@@ -520,6 +520,7 @@ static void dd_init(const Scene *s, const unsigned char *blob), update_dd(void),
 static int dd_shot(V3 at);
 static void sf_init(const Scene *s, const unsigned char *blob), update_sf(void), sf_draw(void); /* skeletal_fish.inc */
 static int sf_jet_hit(V3 p);
+static int sf_shot(V3 p);
 static void sf_rebind_insts(const Scene *s);
 static void kj_init(const Scene *s, const unsigned char *blob), update_kj(void), kj_draw(void); /* KoopaJrShip (koopajr_ship.inc) */
 static int kj_jet_hit(V3 p);
@@ -50795,6 +50796,7 @@ static void update_shots(void)
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
+        if (!hit && sf_shot(s->pos)) hit = 2; /* SkeletalFishBaby: isMsgStarPieceReflect */
         if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
