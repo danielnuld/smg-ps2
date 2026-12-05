@@ -5987,6 +5987,7 @@ static void m_power_jump(Player *m, V3 v);
 static void m_end_bind_jump(Player *m, int mode, V3 v, u32 flags);
 static void m_force_power_jump(Player *m, V3 v, int a2);
 static void mario_away_jump(void);
+static void mario_sound_stop(u32 id);
 /* JumpStand.cpp after Petari: Mario landing on it (isMsgAutoRushBegin on its body) is held (bound, a middle rumble);
  * TrampleBound (Bound, LAND_S; A within its first 5 steps: BoundJump from that frame) throws him at step 5 along
  * -gravity at 26 (TrampolineJumpLow, BOUND_S, PV_JUMP_M) or 32 (TrampolineJumpMiddle, BOUND_M, PV_JUMP_L), then a
@@ -6046,7 +6047,8 @@ static void update_jumpstands(void)
             pad_rumble(RUMBLE_MIDDLE); /* tryToStartBind */
             obj_play(in, hip_hit ? "boundhipdrop" : "bound", 0, 0);
             printf("jump stand %d: %s\n", in->row, hip_hit ? "hip drop" : "trample");
-            se_start(hip_hit ? SE_OJ_JUMP_STAND_LAND_L : SE_OJ_JUMP_STAND_LAND_S, &in->m[12]); /* (HipDrop: stopSound SE_PM_HIPDROP not made) */
+            if (hip_hit) mario_sound_stop(SE_PM_HIPDROP); /* exeHipDropBound: stopSound(mBindedActor, SE_PM_HIPDROP) */
+            se_start(hip_hit ? SE_OJ_JUMP_STAND_LAND_L : SE_OJ_JUMP_STAND_LAND_S, &in->m[12]);
         }
         ++*t;
         int hold = *ph == 3 ? 15 : 5;
@@ -18103,7 +18105,7 @@ static void mario_sound(const char *key)
     for (unsigned i = 0; i < sizeof mario_snd / sizeof mario_snd[0]; i++) {
         if (!strcmp(mario_snd[i].key, key)) {
             switch (mario_snd[i].kind & 3) {
-            case 0: se_start(mario_snd[i].id, at); break;
+            case 0: mario_lv[i] = se_start(mario_snd[i].id, at); break; /* (its handle: mario_sound_stop) */
             case 1: mario_lv[i] = se_level(mario_snd[i].id, at, mario_lv[i]); break;
             case 2: se_start(mario_snd[i].id, NULL); break;
             case 3: mario_lv[i] = se_level(mario_snd[i].id, NULL, mario_lv[i]); break;
@@ -18113,6 +18115,12 @@ static void mario_sound(const char *key)
         }
         if (!strcmp(mario_snd[i].key, voice)) se_start(mario_snd[i].id, at);
     }
+}
+
+static void mario_sound_stop(u32 id) /* MR::stopSound(Mario, name, 0): his last one of that id */
+{
+    for (unsigned i = 0; i < sizeof mario_snd / sizeof mario_snd[0]; i++)
+        if (mario_snd[i].id == id && (mario_snd[i].kind & 3) == 0 && mario_lv[i]) { se_stop(mario_lv[i]); mario_lv[i] = 0; }
 }
 
 static V3 m_jv(const Player *m) { return vadd(m->hvel, vmul(m->up, m->vup)); }
