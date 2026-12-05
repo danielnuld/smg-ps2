@@ -983,7 +983,7 @@ def rim_fit(b, bl, mat, texs, over):
         return None
     mn = tex.material_name(b, m3, mat)
     rs = np.arange(AIR_STEPS) / (AIR_STEPS - 1)
-    gs = []
+    gs, top = [], None
     for lv in (0.0, 0.1):
         o = dict(over or {})
         o[mn] = dict(o.get(mn, {}), tex_level=lv, mat=[1.0, 1.0, 1.0, 1.0])  # RAS: rgb 1 (CLR0, vertex_colour), RASA = r
@@ -994,9 +994,17 @@ def rim_fit(b, bl, mat, texs, over):
             v = tex.tev(b, m3, mat, bl.get(b"TEX1"), texs, None, o)[:3]
             one = v if one is None else one
             rows.append(v - one)
+            top = None if lv == 0.0 else (top or []) + [float(v.max()) * 255]
         gs.append(np.array(rows[::-1]) * 255)
-    g = gs[0].mean(1)
-    if g.max() < 2 or np.ptp(gs[0], 1).max() > 12:
+    g, tint = gs[0].mean(1), None
+    if np.ptp(gs[0], 1).max() > 12:  # tinted (FruitPeelPlanet kaditu's blue): the strongest channel's curve x a colour, if the rest
+        if not RIM_TINT:            # follow it (rim_tint_group: a second, additive pass)
+            return None
+        g = gs[0].max(1)
+        tint = np.array([max(0.0, float(gs[0][k, c] / g[k])) for c in range(3) for k in [int(np.argmax(g))]])
+        if np.abs(gs[0] - g[:, None] * tint).max() > 4:
+            return None
+    if g.max() < 2:
         return None
     ok = g < 250
     if not ok[:-1].any():
@@ -1004,12 +1012,40 @@ def rim_fit(b, bl, mat, texs, over):
     s = max(float(g[k] / (1 - rs[k])) for k in range(len(rs) - 1) if ok[k])
     cap = float(min(255.0, g.max()))
     fit = np.minimum(s * (1 - rs), cap)
-    unsat = gs[1].mean(1) + 0.1 * 255 < 250
-    if s <= 0 or np.abs(fit - g)[ok].max() > 4 or (unsat.any() and np.abs(gs[1].mean(1) - g)[unsat].max() > 4):
+    g1 = gs[1].mean(1) if tint is None else gs[1].max(1)
+    unsat = np.array(top[::-1]) < 250  # the textures at 0.1 where the TEV's sum is not clamped (the material's own
+    # colour counts: DropOfWaterPlanet / BroadBeanPlanet lambert2_v, 2 (APREV + T C0 lerp), were left out)
+    if s <= 0 or np.abs(fit - g)[ok].max() > 4 or (unsat.any() and np.abs(g1 - g)[unsat].max() > 4):
         return None
     ac = tex.u16(b, e + 0x14)
     amb_a = float(b[off(0x2C) + 4 * ac + 3]) / 255 if ac != 0xFFFF else 0.0
-    return (s, amb_a, -127.0 if dfn == 1 else 0.0, cap, src)
+    return (s, amb_a, -127.0 if dfn == 1 else 0.0, cap, src, tint)
+
+
+# tinted planet rims (rim_fit's tint): off unless SMG_RIM_TINT=1 (with SMG_RIM=1): each such group drawn twice
+RIM_TINT = os.environ.get("SMG_RIM_TINT") == "1"
+RIM_WHITE = None  # rim_tint_group's 8 x 8 white texture (tex.to_ps2), made once
+
+
+def rim_tint_group(group, rim):
+    """A tinted rim's second pass (rim_fit's tint t: the TEV adds t x min(s (1 - R), cap)): its group's grey part, min t,
+    stays the HIGHLIGHT2 add (rim scaled by it) and this pass adds the rest, over the same strips with VU1RimStrip: a
+    white texture modulated by the vertex colour (t - min t) x 255, alpha its curve (s and cap x 0x80 / 255: As = Af),
+    blended Cs As + Cd (render.c blend_state: strip 4 blends by its vertex alpha), the colour normalised ((t - min t) /
+    (1 - min t)) and the curve x (1 - min t). -> (the base's rim, the pass's group,
+    its rim)"""
+    global RIM_WHITE
+    if RIM_WHITE is None:
+        RIM_WHITE = tex.to_ps2(np.full((8, 8, 4), 255, np.uint8), 1, 1)
+    s, amb_a, floor, cap, src, tint = rim
+    lo = float(tint.min())
+    verts, tri, uvs, t, slots, cols, blend, nrm, gain = group
+    col = tuple(int((c - lo) / (1 - lo) * 255 + 0.5) for c in tint)  # x (1 - lo) in its alpha
+    k = 0x80 / 255
+    return ((s * lo, amb_a, floor, cap * lo, src, None),
+            (verts, tri, uvs, dict(RIM_WHITE, u_scale=t["u_scale"], v_scale=t["v_scale"]), slots, [col] * len(nrm),
+             (2, 0, 255), nrm, gain),
+            (s * (1 - lo) * k, amb_a, floor, cap * (1 - lo) * k, src, None))
 
 
 # the lit actors' camera rims (lit_rim_fit, VU1LitRim / VU1SkinLitRim): off unless SMG_RIM_LIT=1 (VU1 ~+12 cycles a
@@ -1847,6 +1883,12 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     stats.setdefault("_cull", {})[len(groups)] = cm
                 groups.append((verts, [remap[v] for v in tri], uvs, t, slots, cols, blend, nrm, gain))
                 stats.setdefault("_shape", []).append(info["shape"])  # (bvas_entries: its shape's visibility)
+                if rim and rim[5] is not None:  # a tinted rim: its grey part here, the rest a pass after it
+                    r0, tg, r1 = rim_tint_group(groups[-1], rim)
+                    stats["_rim"][len(groups) - 1] = r0[:4]
+                    stats["_rim"][len(groups)] = r1[:4]
+                    groups.append(tg)
+                    stats["_shape"].append(info["shape"])
                 if layer and (t is not None or ind_layer) and layer["tex"] < len(texs):
                     lkey = ("layer", layer["tex"], mat)
                     if lkey not in ps2:

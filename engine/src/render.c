@@ -904,7 +904,8 @@ static qword_t *blend_states;
 
 static const qword_t *blend_state(const VuGroup *vg)
 {
-    int as = (vg->tex != NO_TEX && tex_scene->tex[vg->tex].e->alpha) || vg->air; /* VU1Air: its alpha per vertex */
+    /* VU1Air: its alpha per vertex; VU1RimStrip: a tinted rim's pass, its curve (tools/slice.py rim_tint_group) */
+    int as = (vg->tex != NO_TEX && tex_scene->tex[vg->tex].e->alpha) || vg->air || vg->strip == 4;
     return blend_states + 4 * ((((vg->blend >= 2 ? vg->blend - 1 : 0) * 2 + !!vg->zwrite) * 2 + as) * 16 + (vg->alpha >> 4));
 }
 
