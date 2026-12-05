@@ -4244,7 +4244,8 @@ static void update_tsuki(void)
  * then Wait / Stare (SW_B off); down, its body pushes Mario.
  * Its BCKs (Stop, Down / RailDown, RevivalStart / RailRevivalStart, Revival / RailRevival: ki_bck) play once its
  * model is packed skinned; Recover lasts the Revival clip's 18 frames.
- * ponytail: no eye BTPs, no BRKs, no SearchLight; no chain (KirairaChain), its shadow. KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
+ * SearchLight while its eyes are open; its shadow sphere 90 (50 from Dead to Recover) dropped 4000.
+ * ponytail: no eye BTPs, no BRKs (not packed); no chain (KirairaChain: its model and SwingRopePoint links). KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
  * turning back within 50 of an end (SE_OJ_LV_KIRAIRA_CHAIN), and stays where it is while down */
 #define KIRA_DOWN 480
 static void hurt_mario(V3 from, float speed);
@@ -4475,6 +4476,11 @@ static void update_kiraira(void)
         V3 up, p = kiraira_pos(in, &up), to = vsub(mario->pos, p);
         float dm = vlen(to);
         int drift = 0;
+        if (row_turn[row] & KI_EYES) { /* openEyes' emitEffect SearchLight, closeEyes' deleteEffect */
+            float em[16];
+            basis_matrix(em, p, up, v3(in->m[8], in->m[9], in->m[10]), 0);
+            fx_named("Kiraira", "SearchLight", em, NULL, in);
+        }
         switch (nrv) {
         case KI_WAIT:
             if (st == 0) { if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0); ki_close(in); }
@@ -64896,6 +64902,9 @@ void game_draw(void)
             if ((row_turn[in->row] & 7) == 5 && !in->anim) continue; /* KI_DEAD without its Down BCK (a pack sliced before Kiraira was skinned): hidden */
             V3 up, p = kiraira_pos(in, &up), fwd = v3(in->m[8], in->m[9], in->m[10]);
             float cm[16];
+            /* initShadowVolumeSphere 90 (setShadowVolumeSphereRadius 50 from Dead until Recover), dropped 4000 */
+            int n = row_turn[in->row] & 7;
+            draw_shadow(p, up, fwd, n >= 5 && n <= 6 ? 50.0f : 90.0f, n >= 5 && n <= 6 ? 50.0f : 90.0f, 0.0f, 0.0f, 4000.0f);
             basis_matrix(cm, p, up, fwd, 0); /* calcMtxFromGravityAndZAxis(mFront) */
             for (int j = 0; j < 12; j++) if (j % 4 != 3) cm[j] *= in->s;
             inst_draw(in, in->md, cm);
