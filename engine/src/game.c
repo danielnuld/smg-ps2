@@ -50568,6 +50568,7 @@ static void update_cursor(void)
  * and meteors only reflect it (isMsgStarPieceReflect). ponytail: no shooter effect / sound, no piece cost if none
  * are left, PackunPetit and JumpSpider ignore it */
 static void butler_lock_on(V3 o, V3 d, V3 *aim);
+static void gw_lock_on(V3 o, V3 d, V3 *aim, float *best);
 /* StarPieceShooter::attackSensor: of the MapObj / Enemy sensors under the pointer that answer isMsgLockOnStarPieceShoot,
  * the nearest becomes the shot's target (_98). ponytail: the pointer's ray within the sensor stands for its search
  * sensor (5 at the pointer's world place), the nearest along the ray for the nearest to it */
@@ -50589,6 +50590,7 @@ static void obj_lock_on(V3 o, V3 d, V3 *aim)
     }
     for (int k = 0; k < ninsts; k++) /* PunchingKinoko: its Head (70 at the Ball joint), not crushed */
         if (insts[k].punch && row_turn[insts[k].row] != 4 && row_shown(insts[k].row)) lock_on(o, d, insts[k].head, 70.0f, aim, &best);
+    gw_lock_on(o, d, aim, &best); /* RunawayRabbit */
 }
 static void shoot_piece(void)
 {
@@ -50599,7 +50601,7 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
-    obj_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: TreasureSpot, PunchingKinoko */
+    obj_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: TreasureSpot, PunchingKinoko, RunawayRabbit */
     butler_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: the Butler takes the shot */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
@@ -58722,8 +58724,15 @@ static void rr_update(GwRabbit *r, int i)
 }
 /* RunawayRabbit::receiveMsgPlayerAttack: a star piece (isMsgStarPieceAttack) on its Body (70 at Spine) while it runs
  * away (isEnableBlow): setVelocitySeparateHV away from the piece (sStarPieceHitAccelH / V 20), limitedStarPieceHitSound
- * (update_shots), its two sounds, BlowDamage. ponytail: no isMsgLockOnStarPieceShoot (the shot is not drawn to it), no
- * isMsgToEnemyAttackBlow / receiveMsgPush from other actors */
+ * (update_shots), its two sounds, BlowDamage. isMsgLockOnStarPieceShoot in any nerve: a shot with the pointer on its
+ * Body flies at it (gw_lock_on). ponytail: no isMsgToEnemyAttackBlow / receiveMsgPush from other actors */
+static void gw_lock_on(V3 o, V3 d, V3 *aim, float *best)
+{
+    for (int i = 0; gw.on && i < gw.nrr; i++) { /* its sensors valid from startRunnaway (Appear) until Stop's kill */
+        const GwRabbit *r = &gw.rr[i];
+        if (r->k.nrv != RR_NOACTIVE && r->k.nrv != RR_HIDE && r->k.nrv != RR_STOP) lock_on(o, d, vadd(r->k.pos, vmul(r->k.qy, 50.0f)), 70.0f, aim, best);
+    }
+}
 static int gw_shot(V3 p)
 {
     if (!gw.on) return 0;
