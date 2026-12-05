@@ -19413,6 +19413,9 @@ static int m_jump_to_hip_drop(Player *m) /* jumpToHipDrop */
     if (spin) { mario_sound("声スピン尻ドロップ"); mario_sound("スピン尻ドロップ回転"); } /* (isNormalDrop, whatever his mode) */
     else mario_sound("声尻ドロップ");
     m->zero_gr = MC.mHipDropZeroGrTime;
+    if (m->rabbit) { m->rb26 = 1; if (m->jump_kind != 12) m->rb68 = 1; } /* mRabbit->forceJump: MarioRabbit's air frames
+                                                                         * then run procJump (procHipDrop) */
+    m->land_type = 0; /* _3E */
     return 1;
 }
 
@@ -26403,7 +26406,8 @@ static void update_mario_(void)
         if (m->grounded && !was && m->jumping) { /* procJump: on the ground, doLanding (the hip drop's) */
             ground_inst = m_gtri.inst; ground_sub = m_gtri.sub; ground_prism = m_gtri.prism; ground_attr = tri_attr(&m_gtri);
             se_map_code(KCL_SOUND(ground_attr));
-            if (m->hip == HIP_FALL) m_hip_land(m);
+            if (m->hip == HIP_FALL && !m->rabbit) m_hip_land(m); /* (MarioRabbit's hip drop lands in its own update: no
+                                                                   * ヒップドロップ着地, _B kept until impact's stopJump) */
             else if (!m->hip && !m->rabbit && !dmg.st) m_do_landing(m);
             m->spin_lock = 0; /* checkTornado: after procJump, on the ground (the spin back for the next jump) */
             if (!m->hip) { m->vup = 0; m->hvel = v3(0, 0, 0); }
