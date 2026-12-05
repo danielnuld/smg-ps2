@@ -42,6 +42,7 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           an entry with no groups and a first pad word k > 0 is an alias: entry k - 1 of the chunk (an earlier one, an
           older engine draws nothing for it) with the same groups, BTK and BVAS, none with SWAP (GStar / StarReturnDemoStarter: one GrandStar), drawn from it
   'LGHT'  the scenario's area lights and its zones' LightID tables (tools/light.py)
+  'CORD'  u32 n, n x u16 OBJS row: the rows in the original's creation order (tools/placeorder.py)
   'TLGT'  u8 per TYPE: its actor light type (tools/lighttype.py, light_types.json: 0 Player 1 Strong 2 Weak 3 Planet, 255)
   'GRAV'  u32 n, n × {u16 kind, u16 flags, s32 priority, s32 inverse, f32 range, f32 distant, f32 m[12] (x, y, z
           axes and translation, world), f32 p[4], s32 OBJS row}  (88 B): grav_record, Petari GravityCreator.cpp per kind; then
@@ -64,6 +65,7 @@ import geom
 import jpa
 import light
 import msg
+import placeorder
 import numpy as np
 from PIL import Image
 import skin
@@ -705,13 +707,14 @@ def scene(fs, galaxy, scenario):
         zid = zone_id.get(s, 0)
         for layer in act[s]:
             for f in ("objinfo", "planetobjinfo", "areaobjinfo", "soundinfo"):  # soundinfo: the SoundEmitter rows (LOGIC)
-                for r in rows(files.get(f"{root}/jmp/placement/{layer}/{f}", b"")):
-                    objs.append(dict(r, zone=zid, planet=f == "planetobjinfo", area=f == "areaobjinfo", info=1 if f == "objinfo" else -1))
+                for k, r in enumerate(rows(files.get(f"{root}/jmp/placement/{layer}/{f}", b""))):
+                    objs.append(dict(r, zone=zid, planet=f == "planetobjinfo", area=f == "areaobjinfo", info=1 if f == "objinfo" else -1,
+                                     src=(s, "placement", layer, f, k)))  # its jmp row (placeorder.py's key)
             for r in rows(files.get(f"{root}/jmp/childobj/{layer}/childobjinfo", b"")):
                 objs.append(dict(r, zone=zid, info=2))  # info: JMapLinkInfo's sInfoNameTable index (a follow target's)
             mp = files.get(f"{root}/jmp/mapparts/{layer}/mappartsinfo", b"")
-            for r in map_parts(mp, rows(mp)):
-                objs.append(dict(r, zone=zid, info=0))
+            for k, r in enumerate(map_parts(mp, rows(mp))):
+                objs.append(dict(r, zone=zid, info=0, src=(s, "mapparts", layer, "mappartsinfo", k)))
             gp = files.get(f"{root}/jmp/generalpos/{layer}/generalposinfo", b"")
             for r, pn, oid in zip(rows(gp), B.bcsv_column(gp, "PosName"), int_or(gp, "Obj_ID", len(B.bcsv_column(gp, "name")), -1)):
                 if pn == HOME_POS and oid >= 0:
@@ -2744,6 +2747,11 @@ def placement(fs, galaxy, scenario):
            chunk(b"OBJS", struct.pack("<I", len(keep)) + b"".join(pack_row(r) for r in keep)),
            chunk(b"STRT", struct.pack("<I", len(starts)) + b"".join(pack_row(r) for r in starts)),
            chunk(b"PATH", struct.pack("<I", len(paths)) + b"".join(path_entry(p) for p in paths))]
+    # CORD: the OBJS rows in the order StageDataHolder::initPlacement makes them (placeorder.py), those it does not
+    # make (child objects, rows of no creator) after, in row order: game.c runs the rows' init draws in it
+    rank = {k: n for n, k in enumerate(placeorder.order(fs, galaxy, scenario))}
+    cord = sorted(range(len(keep)), key=lambda i: (rank.get(keep[i].get("src"), len(rank)), i))
+    out.append(chunk(b"CORD", struct.pack(f"<I{len(cord)}H", len(cord), *cord)))
     AUTO_SKINNED.update({t: arcmap[t] for t in types if (t not in planets or t in ANIM_PLANETS) and t not in SKINNED_OBJ
                          and arcmap.get(t) and "#" not in arcmap[t] and auto_anim(fs, arcmap[t])})
     out.append(obj_anim_chunk(Path(fs), set(types), galaxy))
