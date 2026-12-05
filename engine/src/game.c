@@ -45903,8 +45903,8 @@ static int door_solid(const Inst *in) /* kcl_query: DarknessRoomDoor::control's 
 /* AstroMapObj (AstroDomeEntrance, AstroLibrary: tdoor 4) setStateDoorOpenOrClose: its Open collision once
  * AstroMapObjFunction::isAlreadyOpen (the library: isOnGameEventFlagLibraryRoom; a dome's entrance:
  * getOpenedAstroDomeNum >= its dome, arg0), its Close one till then; its Open BTK (the door's texture matrix, slice.py
- * BTK_NAME) at its end or at 0 with it. ponytail: no Open nerve (the demo's Open BTK played, its BRK: StarLightMat_v's
- * alpha 0 -> 0.5, and SE_OJ_ASTRO_ENTRANCE_OPEN; the door swaps when the grand star's result is over, not in the demo) */
+ * BTK_NAME) at its end or at 0 with it; the demo's Open nerve (update_doors). ponytail: Open's BRK (StarLightMat_v's
+ * alpha 0 -> 0.5) not played: one baked colour */
 static int astro_opened_domes(void);
 static void st_btk_set(const Model *md, float fr);
 static int astro_door_open(const Inst *in)
@@ -45915,9 +45915,9 @@ static int astro_door_open(const Inst *in)
 static void door_place(Inst *in)
 {
     if (in->tdoor == 4) { /* (its Open BTK at its end, 119, or stopped at 0: setAllAnimFrameAtEnd / setAllAnimFrameAndStop) */
-        int open = astro_door_open(in);
+        int t = row_turn ? row_turn[in->row] : 0, open = t == 3 || (t != 2 && astro_door_open(in)); /* (Open: Close till its end) */
         if (in->kcl_open) in->kcl = open ? in->kcl_open : in->kcl_close;
-        if (in->md) st_btk_set(in->md, open ? 119.0f : 0.0f);
+        if (in->md) st_btk_set(in->md, t == 2 ? (float)row_step[in->row] : open ? 119.0f : 0.0f);
         return;
     }
     if (!row_turn || !in->kcl_open) return;
@@ -45928,7 +45928,26 @@ static void update_doors(void)
     FOR_KIND(i, tdoor) {
         Inst *in = &insts[i];
         if (!in->tdoor || !row_shown(in->row)) continue;
-        if (in->tdoor == 4) { door_place(in); continue; }
+        if (in->tdoor == 4) { /* AstroMapObj::exeOpen (row_turn 2, astro_cast_hook): its Open BTK from 0, the entrance's
+                               * Open effect and SE; at the BTK's end (isBtkStopped, 119) the Open collision for the
+                               * Close one and AliveAfterDemo (row_turn 3: open for the rest of the scene). Revival
+                               * (1) ends at its BRK's end (isEndRevival, 119): Alive. tryStartAllAnimAndEffect
+                               * AliveWait: AstroDomeEntranceKitchen's KitchenSmoke (alive, emitted for good) */
+            const char *c = sc->types + 32 * sc->objs[in->row].type;
+            int t = row_turn[in->row];
+            if (t == 1 || t == 2) {
+                if (t == 2 && row_step[in->row] == 0 && !strncmp(c, "AstroDomeEntrance", 17)) {
+                    fx_named("AstroDomeEntrance", "Open", in->m, NULL, NULL);
+                    se_start(SE_OJ_ASTRO_ENTRANCE_OPEN, &in->m[12]);
+                }
+                if (row_step[in->row] < 119) row_step[in->row]++;
+                else if (t == 2) row_turn[in->row] = 3;
+            }
+            if (!strcmp(c, "AstroDomeEntranceKitchen") && (astro_opened_domes() >= 3 || t >= 2 || (t == 1 && row_step[in->row] >= 119)))
+                fx_named("AstroDomeEntrance", "KitchenSmoke", in->m, NULL, &row_turn[in->row]);
+            door_place(in);
+            continue;
+        }
         const Row *r = &sc->objs[in->row];
         signed char *open = &row_turn[in->row];
         unsigned short *st = &row_step[in->row];
@@ -52749,6 +52768,13 @@ static int astro_cast_hook(int row)
         else if (!strcmp(demos[dx.cur].h->name, "ロゼッタ最終決戦デモ")) { V3 p = row_pos(r); se_start(SE_OJ_CDN_PLATE_ONE_TO_ZERO, &p.x); } /* exeCountToZero */
         return 1;
     }
+    if (!strncmp(c, "AstroDomeEntrance", 17) || !strcmp(c, "AstroLibrary")) { /* AstroMapObj::startDemo; row_turn its nerve:
+        * 0 Dead or Alive (isAlreadyRevival), 1 Revival, 2 Open, 3 AliveAfterDemo (update_doors) */
+        int n = astro_opened_domes(), rev = astro_revival_num(c, r->arg[0]);
+        if (!row_turn[row] && n < rev) { if (rev == n + 1) row_turn[row] = 1; } /* Dead: isEnableRevival */
+        else if (r->arg[0] == n + 1) { row_turn[row] = 2; row_step[row] = 0; }   /* isEnableOpen (getNumGrandStarForOpen: its dome) */
+        return 1;
+    }
     int plate = !strncmp(c, "AstroStarPlate", 14);
     if (!plate && strcmp(c, "AstroRotateStepA") && strcmp(c, "AstroRotateStepB")) return 0;
     if (astro_revival_num(c, r->arg[0]) != astro_opened_domes() + 1 || narev >= 8) return 1;
@@ -52760,8 +52786,8 @@ static int astro_cast_hook(int row)
 /* AstroMapObj::exeWait's machine SE (isPlayMachineSE: not in 状況説明[絵本表示], グランドスター帰還[２回目以降], パワースター帰還)
  * and AstroOverlookObj::control (the default game layout off while Mario is in an AstroOverlookArea).
  * ponytail: the Dead / Alive / Revival colours and poses (Revival BRK / BCK / BTK frame 0 or end: the Observatory's
- * pack has no room for a second model of each), Open's door BTK and its Close / Open collision swap, the
- * GalaxyNamePlates, AstroCountDownPlate (its digits are texture matrix offsets the VU1 groups do not take per draw) */
+ * pack has no room for a second model of each), the GalaxyNamePlates, AstroCountDownPlate (its digits are texture
+ * matrix offsets the VU1 groups do not take per draw) */
 int game_test_put_at(const char *cls, float up) /* tests: Mario `up` over the first row of class cls; its row, -1 none */
 {
     int t = scene_type(sc, cls);
