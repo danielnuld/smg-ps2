@@ -35378,7 +35378,7 @@ static void begospike_update(Kuribo *k)
             fx_named(cls, "AttackBlur", fm, NULL, &k->lvt[0]);
         }
         if (st == 10) w_act(k, "Attack"); /* hPursueAnimFrame */
-        if (st >= 10) k->lv2[0] = se_level(baby ? SE_EM_LV_BABYBEGO_DASH : SE_EM_LV_BEGOMAN_DASH, &k->pos.x, k->lv2[0]); /* getSoundBaby / Normal */
+        if (st >= 10) k->lv2[0] = se_level(SE_EM_LV_BEGOMAN_DASH, &k->pos.x, k->lv2[0]); /* *getSoundNormal() (BegomanBaby::exePursue's too) */
         if (st == 18) k->vel = vmul(k->front, 15.0f); /* hPursueDashFrame, hPursueDashVelocity */
         if (bg_fall_next(k)) { w_nrv(k, BG_BRAKE); break; }
         bg_move(k, tgt, 0.4f, 3.0f, 0.97f, 3.0f); bg_rebound(k, st <= 18); /* hPursueParam */
@@ -35592,7 +35592,7 @@ static void begospike_update(Kuribo *k)
     if (k->nrv != BG_ELECTRICDEATH && k->nrv != BG_BROKENPIECE && k->nrv != BG_LAUNCH) { /* checkTouchElectricRail (Launch: its sensors off) */
         V3 at, dir;
         int after_blow = k->nrv == BG_BLOW || (k->nrv == BG_TURN && k->bshow);
-        if (!after_blow && bg_touch_rail(bg_center(k), 2.0f * br * s, &at, &dir)) { /* pushed_rail (Spike 140, Baby 80) */
+        if (!after_blow && !baby && bg_touch_rail(bg_center(k), 2.0f * br * s, &at, &dir)) { /* pushed_rail (Spike / Spring 140; BegomanBaby::control: checkTouchElectricRail(true), never) */
             bg_pushed(k, bg_center(k), at, dir, 0.5f, 0.5f);
             V3 side = vcross(k->qy, k->qz);
             if (k->dir) side = vmul(side, -1.0f);
@@ -35602,7 +35602,7 @@ static void begospike_update(Kuribo *k)
         if (k->lvt[2]) { k->lvt[2] = 0; k->lvt[1]++; } else k->lvt[1] = 0;
     }
     float dep;
-    if (k->nrv != BG_INWATER && k->nrv != BG_BROKENPIECE && in_water(k->pos, k->qy, &dep)) { w_nrv(k, BG_INWATER); bg_fx(k, "WaterColumn", k->pos); }
+    if (k->nrv != BG_INWATER && k->nrv != BG_BROKENPIECE && (k->nrv != BG_NOCALCWAIT || k->kind == WALK_BEGOSPIKE) && in_water(k->pos, k->qy, &dep)) { /* (Baby / Spring: not in NoCalcWait) */ w_nrv(k, BG_INWATER); bg_fx(k, "WaterColumn", k->pos); }
     if (k->on_ground && !k->bind_off && (k->gattr & 0x3F) == 10) { /* control: isBindedGroundDamageFire: killed (Baby: killWithGenItem), the Fall effect */
         V3 at = k->pos;
         if (baby) baby_kill_item(k); else bg_kill(k);
