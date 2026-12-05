@@ -1317,8 +1317,11 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                         o3[mn_] = dict(o3.get(mn_, {}), ras_a=1.0, env_mean=True)
                         cols = tuple(int(c * 255 + 0.5) for c in tex.tev(b, bl[b"MAT3"], mat, bl.get(b"TEX1"), texs, None, o3)[:3])
                         air_rows = air_table(b, bl, mat, texs, over, mn_, cam, lfiles)
-                if not skinned and clr and 11 in info["at"] and mat is not None and tex.vertex_colour(b, bl[b"MAT3"], mat):
-                    # unlit, coloured per vertex (VROrbit's cloud layers fade to black): CLR0 times the flat colour
+                if not skinned and clr and 11 in info["at"] and mat is not None and (
+                        tex.vertex_colour(b, bl[b"MAT3"], mat) or tex.mat_vertex(b, bl[b"MAT3"], mat)):
+                    # unlit, coloured per vertex (VROrbit's cloud layers fade to black): CLR0 times the flat colour;
+                    # lit with CLR0 as material colour (tex.mat_vertex: QuestionCoin, TreasureSpot): the same, VU1
+                    # multiplies it by the light as GX does (skinned groups keep CLR0 below)
                     o, w = info["at"][11]
                     flat = cols or (255, 255, 255)
                     cols = [tuple(f * c // 255 for f, c in zip(flat, clr(info["keys"][v][o] if w == 1 else
