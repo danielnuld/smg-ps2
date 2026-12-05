@@ -121,13 +121,14 @@ typedef struct { V3 pos, vel, up; int state, timer, row, kind; int phase, dir; f
     short ml; /* trySetMoveLimitCollision: the MoveLimit part's row + 1 it binds, -1 none, 0 not looked yet */
     V3 mm[8]; /* Meramera (meramera.inc): _144, _174, _180, _198, _18C, mExtinguishMtx (place, up), its binder's fix */
     u8 pushable; /* Karikari mIsPushable */
+    u8 b2p; /* WalkerStateBindStarPointer alive (w_bind2p): its kill when the host's nerve leaves it */
     u8 on_roof, pressed; /* w_bind: its binder's roof (isBindedRoof), pressed between roof and ground (isPressedRoofAndGround) */
     int gattr; short ginst; /* w_bind: its ground face's codes and instance (the binder's ground: isBindedGround*) */
     short host; /* a BossBegoman follower (initWithoutIter: no placement of its own; its row the boss's): the boss's slot + 1;
                  * -1 a Polta's BombTeresa (BombTeresaHolder, polta.inc) */ } Kuribo; /* walking
                                          * enemies; row: its placement; phase .. len: Takobo's patrol (takobo_update) */
 enum { KURIBO_WALK, KURIBO_STUN, KURIBO_DEAD };
-enum { ASC_STOP, ASC_ANIM, ASC_HIT }; /* AnimScaleController's nerves (asc_core) */
+enum { ASC_STOP, ASC_ANIM, ASC_HIT, ASC_DPD }; /* AnimScaleController's nerves (asc_core; ASC_DPD DpdVibration) */
 static void asc_core(int *nrv, int *t, float *y, float *v, const float p[7]);
 /* a walker's an / at / ay / av AnimScaleController: started (_C.y is 1 whenever it is in Stop), updated (its _C.y
  * drawn by game_draw while it runs) */
@@ -30157,6 +30158,37 @@ static void ap_stagger(Kuribo *k) { w_snrv(k, WS_STAGGER); k->sstep = 0; }
 
 static void w_se(Kuribo *k, u32 id) { float at[3] = {k->pos.x, k->pos.y, k->pos.z}; se_start(id, at); } /* MR::startSound */
 static void w_se_lv(Kuribo *k, u32 id) { float at[3] = {k->pos.x, k->pos.y, k->pos.z}; k->lv = se_level(id, at, k->lv); }
+/* WalkerStateBindStarPointer (WalkerStateBindStarPointer.cpp): the 2P pointer held on the walker (its star pointer
+ * target tp, radius r) with its A keeps it: startDPDHitSound, its Touch effect (PointerTouch when the class has none),
+ * the clip stopped (setBckRate 0), its AnimScaleController's DpdVibration (asc: the walker has one, an / ay), still
+ * (zeroVelocity), SE_EM_LV_DPD_POINT; let go more than sPointCanceBindTime 5 frames: its kill (1: the host's next
+ * nerve). Run on the host's nerve (updateActorStateAndNextNerve: appear on its first step); w_bind2p_end its kill when
+ * the host leaves that nerve otherwise (endBindStarPointer). sstep is mUpdateCounter */
+static void w_bind2p_end(Kuribo *k, int asc)
+{
+    if (!k->b2p) return;
+    k->b2p = 0;
+    if (asc) wa_start(k, ASC_ANIM); /* mScaleController->startAnim */
+    k->act_rate = 1.0f;           /* setBckRate 1 (the effect goes as it is no longer kept) */
+}
+static int w_bind2p(Kuribo *k, V3 tp, float r, int asc)
+{
+    if (k->step == 0) { /* appear, exeBind's first step */
+        k->b2p = 1; k->sstep = 0;
+        dpd_hit_sound();
+        k->act_rate = 0.0f;
+        if (asc) wa_start(k, ASC_DPD); /* startDpdHitVibration */
+    }
+    float m[16];
+    mat_identity(m);
+    m[12] = k->pos.x; m[13] = k->pos.y; m[14] = k->pos.z;
+    if (!fx_named(walker_cls(k), "Touch", m, NULL, &k->b2p)) fx_named(walker_cls(k), "PointerTouch", m, NULL, &k->b2p);
+    w_se_lv(k, SE_EM_LV_DPD_POINT); /* startDPDFreezeLevelSound */
+    k->vel = v3(0, 0, 0);
+    if (p2_press(tp, r)) k->sstep = 0; else k->sstep++;
+    if (k->sstep > 5) { w_bind2p_end(k, asc); return 1; }
+    return 0;
+}
 /* emitEffectHitBetweenSensors(this, its sensor (s, r), Mario's body, 0, nullptr): addEffectHitNormal's HitMarkNormal at
  * calcPosBetweenSensors (jpa.py REGISTERED: the class's hitmarknormal row) */
 /* MR::emitEffectHit(cls, at): its HitMarkNormal at a place (setGlobalTranslation; jpa.py REGISTERED / NAMED rows) */
@@ -30200,11 +30232,11 @@ static void w_kill(Kuribo *k)
  * hip-dropping (AttackSuccess: Hit, turning to him, 60); a trample: FlatDown (20, a coin), a hip drop: HipDropDown (40,
  * a coin), a spin: Stagger, or a kick once 15 into it: BlowDown (36 / 30 away, 30, three star pieces); arg1 0 starts
  * it AppearFromBox (7 / 30 along its front, Land 15 after the ground). Dead in a death area or water, no item;
- * pressed between a roof and the ground: PressDown (HipDropDown, CRASH_S, 180, three star pieces).
- * ponytail: no star pointer bind (BindStarPointer / AnimScaleController), no
- * velocity areas / rail-moving ground, no sounds */
+ * pressed between a roof and the ground: PressDown (HipDropDown, CRASH_S, 180, three star pieces). The 2P pointer
+ * with its A on it (its target 70 x scale at 75 x scale up) in Wander / FindPlayer / Chase / AttackSuccess binds it
+ * (BindStarPointer: w_bind2p, its AnimScaleController's DpdVibration), then Wander */
 enum { KN_NONACTIVE, KN_APPEARFROMBOX, KN_BLOW, KN_BLOWLAND, KN_WANDER, KN_FINDPLAYER, KN_CHASE, KN_ATTACKSUCCESS,
-       KN_STAGGER, KN_FLATDOWN, KN_HIPDROPDOWN, KN_PRESSDOWN, KN_BLOWDOWN };
+       KN_STAGGER, KN_FLATDOWN, KN_HIPDROPDOWN, KN_PRESSDOWN, KN_BLOWDOWN, KN_BINDSTARPOINTER };
 #define KB_G 1.5f, 0.99f, 0.93f
 static int kn_in(const Kuribo *k, int mask) { return (mask >> k->nrv) & 1; }
 #define KNB(n) (1 << (n))
@@ -30232,7 +30264,12 @@ static void kuribo_update(Kuribo *k)
     if (!k->nograv) k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     int st = k->step;
     if (k->bind_off && kn_in(k, KNB(KN_WANDER) | KNB(KN_STAGGER))) k->bind_off = 0; /* endNonActive: onBind, whatever nerve follows */
+    V3 tp = vsub(k->pos, vmul(k->grav, 75.0f * s)); /* initStarPointerTarget(70 x scale, (0, 75 x scale, 0)) */
+    if (k->nrv != KN_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
     switch (k->nrv) {
+    case KN_BINDSTARPOINTER:
+        if (w_bind2p(k, tp, 70.0f * s, 1)) w_nrv(k, KN_WANDER);
+        break;
     case KN_WANDER:
         w_state(k, ap_wander);
         ws_wander(k, KB_G, 120, 120, 0.2f, 3.0f);
@@ -30304,18 +30341,20 @@ static void kuribo_update(Kuribo *k)
     k->step++;
     k->act_t += k->act_rate;
     /* control(): blendQuatFromGroundAndFront 0.05 / 0.5; the AreaMove / RailMove floor's 0.05 (addVelocity); tryDead */
+    wa_update(k, asc_def); /* mScaleController->updateNerve */
     w_blend_quat(k, w_up_ref(k), k->front, 0.05f, 0.5f);
-    { V3 av; if (k->on_ground && area_rail_vel(k->gattr, k->ginst, k->pos, 3, &av)) k->vel = vadd(k->vel, vmul(av, 0.05f)); }
+    { V3 av; if (k->nrv != KN_BINDSTARPOINTER && k->on_ground && area_rail_vel(k->gattr, k->ginst, k->pos, 3, &av)) k->vel = vadd(k->vel, vmul(av, 0.05f)); }
     float depth;
-    if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE) | KNB(KN_STAGGER) | KNB(KN_NONACTIVE) | KNB(KN_ATTACKSUCCESS)) &&
+    if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE) | KNB(KN_STAGGER) | KNB(KN_NONACTIVE) | KNB(KN_ATTACKSUCCESS) | KNB(KN_BINDSTARPOINTER)) &&
         (in_death(k->pos) || (k->on_ground && (k->gattr & 0x3F) == 10) || in_water(k->pos, vmul(k->grav, -1.0f), &depth))) { k->item = 0; w_kill(k); return; } /* tryDead: isInDeath, isBindedGroundDamageFire, isInWater */
-    if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE) | KNB(KN_STAGGER) | KNB(KN_ATTACKSUCCESS)) && k->pressed) {
+    if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE) | KNB(KN_STAGGER) | KNB(KN_ATTACKSUCCESS) | KNB(KN_BINDSTARPOINTER)) && k->pressed) {
         /* tryDead: isPressedRoofAndGround, requestPressDown (requestDead: not NonActive) */
         int upside = k->nrv == KN_STAGGER && !(k->snrv == WS_STAGGEREND && k->sstep - 1 > 15); /* isUpsideDown */
         w_se(k, SE_EM_STOMPED_S);
         w_act(k, upside ? "HipDropDownReverse" : "HipDropDown"); w_nrv(k, KN_PRESSDOWN);
         k->step = 0; k->vel = v3(0, 0, 0); k->bind_off = 1; k->item = 2; /* (set in control: step 0 next frame) zeroVelocity, offBind, setTypeStarPeace(3) */
-    }
+    } else if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE) | KNB(KN_ATTACKSUCCESS)) && p2_press(tp, 70.0f * s)) /* tryStartPointBind */
+        { w_nrv(k, KN_BINDSTARPOINTER); k->step = 0; } /* tryPointBind (isEnablePointBind; set in control: step 0 next frame) */
     w_bind(k, 70.0f * s);
     k->up = k->qy;
     /* sensors: Mario's offence on its body (75 x scale at 75 up), its attack (45 x scale) on him */
@@ -30360,7 +30399,8 @@ static void kuribo_update(Kuribo *k)
 /* KuriboMini.cpp after Petari: KuriboMiniParam (as Kuribo's, wander 0.1, chase 0.2), binder 60, body 60 / attack 40
  * at 60 up (not scaled); Wander / FindPlayer / Chase as Kuribo's, no NonActive; a trample: FlatDown (20), a hip drop:
  * HipDropDown (FlatDown clip, 40), a spin: BlowDown (22 / 25 away, BlowDown clip, 30), each a coin; a kick while it
- * staggers: BlowDown, three star pieces; its effect Death; SW_B makes it vanish. ponytail: as Kuribo's */
+ * staggers: BlowDown, three star pieces; its effect Death; SW_B makes it vanish. The 2P pointer's A on it (its target
+ * 40 at 60 up) in Wander / FindPlayer / Chase binds it (BindStarPointer: w_bind2p), then Wander */
 static void kmini_update(Kuribo *k)
 {
     if (!k->front.x && !k->front.y && !k->front.z) { kuribo_init(k); w_nrv(k, KN_WANDER); k->step = 0; }
@@ -30369,12 +30409,19 @@ static void kmini_update(Kuribo *k)
     int st = k->step;
     float depth;
     int deadmap = in_death(k->pos) || (k->on_ground && (k->gattr & 0x3F) == 10) || in_water(k->pos, vmul(k->grav, -1.0f), &depth); /* tryDeadMap: isInDeath, isBindedGroundDamageFire, isInWater */
+    V3 tp = vsub(k->pos, vmul(k->grav, 60.0f)); /* initStarPointerTarget(40, (0, 60, 0)) */
+    if (k->nrv != KN_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
     switch (k->nrv) {
+    case KN_BINDSTARPOINTER:
+        if (w_bind2p(k, tp, 40.0f, 1)) w_nrv(k, KN_WANDER);
+        else if (deadmap) { k->item = 0; w_kill(k); return; }
+        break;
     case KN_WANDER:
         w_state(k, ap_wander);
         ws_wander(k, KB_G, 120, 120, 0.1f, 3.0f);
         if (w_sight_fan(k, 1000.0f, 70.0f, 30.0f)) w_nrv(k, KN_FINDPLAYER);
         else if (deadmap) { k->item = 0; w_kill(k); return; }
+        else if (p2_press(tp, 40.0f)) w_nrv(k, KN_BINDSTARPOINTER); /* tryPointBind */
         break;
     case KN_FINDPLAYER:
         w_state(k, ap_find);
@@ -30382,6 +30429,7 @@ static void kmini_update(Kuribo *k)
         if (k->snrv == WF_JUMP && k->sstep == 1) w_se(k, SE_EM_KURIBOMINI_FIND); /* isFindJumpBegin */
         if (k->sdead) w_nrv(k, KN_CHASE);
         else if (deadmap) { k->item = 0; w_kill(k); return; }
+        else if (p2_press(tp, 40.0f)) w_nrv(k, KN_BINDSTARPOINTER); /* tryPointBind */
         break;
     case KN_CHASE:
         w_state(k, ap_chase);
@@ -30389,6 +30437,7 @@ static void kmini_update(Kuribo *k)
         if (k->snrv == WC_START && k->on_ground) w_se_lv(k, SE_EM_LV_KURIBOMINI_DASH); /* isRunning */
         if (k->sdead) { w_nrv(k, KN_WANDER); k->tcenter = k->pos; }
         if (deadmap) { k->item = 0; w_kill(k); return; }
+        if (p2_press(tp, 40.0f)) w_nrv(k, KN_BINDSTARPOINTER); /* tryPointBind */
         break;
     case KN_STAGGER:
         if (st == 0 && k->snrv != WS_STAGGER) ap_stagger(k);
@@ -30424,6 +30473,7 @@ static void kmini_update(Kuribo *k)
     }
     k->step++;
     k->act_t += k->act_rate;
+    wa_update(k, asc_def); /* control: mScaleController->updateNerve */
     w_blend_quat(k, w_up_ref(k), k->front, 0.05f, 0.5f);
     w_bind(k, 60.0f);
     k->up = k->qy;
@@ -30488,6 +30538,12 @@ static void asc_core(int *nrv, int *t, float *y, float *v, const float p[7]) /* 
 {
     if (*nrv == ASC_STOP) return;
     ++*t;
+    if (*nrv == ASC_DPD) { /* exeDpdVibration: getReduceVibrationValue(step, _10, _14, _18, _1C), no tryStop */
+        const float *d = p == asc_tight ? (const float[4]){8.0f, 0.8f, 0.08f, 2.2f} : (const float[4]){12.0f, 0.55f, 0.12f, 2.0f};
+        float x = (float)*t, mx = d[1] + d[2], vib = d[2] * 0.5f * (cosf(x * (1.0f / d[3] * 3.14159265f)) - 1.0f);
+        *y = x >= d[0] ? vib + mx : mx + (1.0f - mx) * (1.0f / (d[0] * d[0])) * (x - d[0]) * (x - d[0]) + vib;
+        return;
+    }
     if (*nrv == ASC_HIT) {
         if (*t == 0) { *y = 1.0f; *v = p[4]; } /* resetScale, _18 = _20 */
         asc_scale(y, v, p[5], p[6], p[2], p[3]);
