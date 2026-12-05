@@ -13724,8 +13724,8 @@ static void update_sambos(void)
                 mario_trample();
                 sambo_set(k, CS_PRESSY);
                 printf("coco sambo row %d pressed" "\n", in->row);
-            } else if (mario->spin_timer > 0 && vlen(rel) < 100.0f * q->s + 150.0f) { /* isMsgPlayerHitAll */
-                m_punch(q, q->hpos, 0);
+            } else if ((mario->spin_timer > 0 && vlen(rel) < 100.0f * q->s + 150.0f) || (player_mode == PM_INVINCIBLE && vlen(rel) < 100.0f * q->s + HIT_BODY_R)) { /* isMsgPlayerHitAll (rainbow Mario's too) */
+                if (player_mode == PM_INVINCIBLE) m_invincible_hit(hc); else m_punch(q, q->hpos, 0);
                 V3 tf = vtangent(vsub(mario->pos, q->hpos), q->up);
                 q->hfront = vlen(tf) > 1e-3f ? vnorm(tf) : q->hfront;
                 q->hvel = vadd(vmul(q->up, 20.0f), vmul(q->hfront, -100.0f)); /* cBlowVelocity in its frame */
@@ -13734,18 +13734,25 @@ static void update_sambos(void)
                 printf("coco sambo row %d blown away" "\n", in->row);
             }
         }
-        /* its sensors on Mario: EnemyAttackStrong and a push unless it is down or dying */
+        /* its sensors on Mario: EnemyAttackStrong and a push unless it is down or dying (its head's sensors off from
+         * RecoverWait to Appear; rainbow Mario on its spines: isMsgInvincibleAttack, tryToFallHead) */
         if (!sambo_dying(k) && !sambo_down(k) && q->nrv != CS_HIDEWAIT) {
             for (int j = 0; j < 4; j++) {
+                if (j == 3 && q->nrv == CS_RECOVER) continue;
                 V3 sp = j < 3 ? sambo_joint(k, in, j, v3(40.0f * q->s, 0, 0)) : sambo_head_pos(k, in);
                 float rad = (j < 3 ? 80.0f : 100.0f) * q->s, d = vlen(vsub(c, sp));
                 if (d < rad + HIT_BODY_R) {
+                    if (j < 3 && player_mode == PM_INVINCIBLE && sambo_try_fall(k)) { m_invincible_hit(sp); break; }
                     mario_attack(ATK_STRONG, sp);
                     V3 out = vtangent(vsub(c, sp), q->up);
                     if (vlen(out) > 1e-3f) mario->pos = vadd(mario->pos, vmul(vnorm(out), rad + HIT_BODY_R - d));
                     break;
                 }
             }
+        }
+        if (!sambo_dying(k) && sambo_down(k) && q->hnrv != CH_CONNECTED && q->nrv != CS_RECOVERWAIT) { /* its fallen head's attackSensor (host down): sendMsgPush */
+            V3 hc = vadd(q->hpos, vmul(q->up, 60.0f * q->s));
+            if (vlen(vsub(c, hc)) < 100.0f * q->s + HIT_BODY_R) mario_push_out(hc, 100.0f * q->s);
         }
         if (body) obj_play(in, body, bloop, 4);
         if (q->hnrv == CH_CONNECTED && !head) head = body; /* startBckThisAndHead */
@@ -32800,6 +32807,7 @@ static void jelly_update(Kuribo *k)
  * (WalkerStateBindStarPointer: the 2P pointer), no
  * BRK / BTK clips (Wait / Damage / DangerWait colours), no DangerBrk BAS, no changeShowModelFlagSyncNearClipping 700 */
 enum { JE_WAIT, JE_WAITR, JE_WAITL, JE_DAMAGE, JE_DEATH, JE_ATTACK, JE_RAILGOAL };
+static int je_dying(const Kuribo *k) { return k->nrv == JE_DEATH; }
 static void je_knock(Kuribo *k) /* knockOut */
 {
     if (k->nrv == JE_DEATH) return; /* (its sensors invalidated) */
@@ -32807,7 +32815,6 @@ static void je_knock(Kuribo *k) /* knockOut */
 }
 static void jelec_update(Kuribo *k)
 {
-static int je_dying(const Kuribo *k) { return k->nrv == JE_DEATH; }
     const Row *r = &sc->objs[k->row];
     u32 rn; int rcl;
     const float *rail = w_rail(k, &rn, &rcl);
