@@ -19669,6 +19669,8 @@ static int m_wall_update(Player *m);
  * hard landing over mHardLandingHeight */
 static void m_add_rumble_power(float power, int time);
 static int m_pullback_land; /* Mario::_10._2 (MarioRecovery's end): the next landing is _430 0xE, 引き戻し着地 */
+static void skate_start(Player *m);
+static void m_upper_stop(void);
 static void m_do_landing(Player *m)
 {
     int hard = 0, keep = 0;
@@ -19681,6 +19683,19 @@ static void m_do_landing(Player *m)
     if (swing_perm && m->spin_lock && m->spun && m->jump_kind != 3) { m->spun = 0; m->spin_cool = 0x10; } /* _946 */
     m_reset_tornado(m);
     mario_sound(m->bee_wall ? "ハチ壁くっつき" : "着地"); /* mBeeWallWalk */
+    if ((m_anim_on("スケートアクセルジャンプ") || m_anim_on("スケートジャンプ2") || m_anim_on("スケートジャンプ3")) &&
+        (player_mode == PM_ICE || player_mode == PM_NORMAL)) { /* a skate jump lands back: スケート着地 (IceJumpLand); the stick
+                                                                 * still: stopped (スケート静止着地), else MarioSkate again */
+        mario_named_fx("IceJumpLand", NULL);
+        if (m_sz == 0.0f) { m->hvel = v3(0, 0, 0); m->vup = 0; m_stop_walk(m); m_anim("スケート静止着地"); }
+        else skate_start(m); /* changeStatus(mSkate) */
+        return;
+    }
+    if (m->jump_kind == 5 && m_skatable(m)) { /* _430 5 on a skating floor: squatting on, else スケート静止着地 */
+        if (m_check_squat(m, 0)) { m->squat = 1; m->walk = 1.0f; m_group("しゃがみ基本", -1); }
+        else { m->squat = 0; m_upper_stop(); m_anim("スケート静止着地"); } /* cancelSquatMode, stopAnimationUpper */
+        return;
+    }
     if (m->land_type == 2) { /* ScenarioStarter: stopWalk, the stage-in landing */
         m->land_type = 0;
         m_stop_walk(m);
@@ -57260,7 +57275,7 @@ static int skate_update(Player *m) /* MarioSkate::update: 0 ends it */
     }
     float speed = m->walk;
     if (speed < 1.2f * m_sz) m->walk = 1.2f * m_sz;
-    if (speed > 0.0f && !m_clip_is("wait")) mario_sound("スケート滑り");
+    if (speed > 0.0f && !m_group_on("基本")) mario_sound("スケート滑り");
     if (m->sk19) { m->sk20 += 0.04f; m->sk20 = m->sk20 < -1.0f ? -1.0f : m->sk20 > 1.0f ? 1.0f : m->sk20; }
     else {
         if (m->sk20 == 1.0f) m->sk20 = -1.0f;
