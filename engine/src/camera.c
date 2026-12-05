@@ -984,6 +984,49 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *eye = vsub(w, vmul(nf, d)); *up = nu;
         break;
     }
+    case CAM_FOO_FIGHTER_PLANET: { /* CameraFooFighterPlanet.cpp (CamTranslatorFooFighterPlanet: axis.x / axis.y the least
+                                    * / most distance, angleA the least pitch, eased 0.05 a frame); its own pose. reset:
+                                    * the camera man's turned to the watch point. ponytail: the camera man's roll as 0 */
+        V3 pos = type_eye, u = type_up;
+        if (fresh) {
+            V3 f0 = vsub(type_watch, pos), nf = vsub(w, pos);
+            ow_watch = type_watch;
+            if (!near_zero(f0) && !near_zero(nf)) { u = rotate_between(vnorm(f0), vnorm(nf), u); ow_watch = w; }
+        }
+        V3 s = vcross(t->up, t->front), f = vsub(ow_watch, pos), f2 = vcross(s, t->up);
+        *watch = ow_watch; *eye = pos; *up = u;
+        if (near_zero(f) || near_zero(f2)) break;
+        f = vnorm(f); f2 = vnorm(f2);
+        V3 d = vsub(pos, w), l = v3(vdot(d, s), vdot(d, t->up), vdot(d, f2));
+        float ax = atan2f(l.y, sqrtf(l.x * l.x + l.z * l.z));
+        if (ax < p->angle_a) ax += (p->angle_a - ax) * 0.05f;
+        pos = vadd(w, basis(s, t->up, f2, polar(vlen(l), ax, atan2f(l.x, l.z))));
+        V3 nf = vsub(w, pos);
+        if (near_zero(nf)) break;
+        u = rotate_between(f, vnorm(nf), u);
+        V3 co = vsub(pos, w);
+        float cd = vlen(co);
+        if (cd < p->axis[0]) co = set_len(co, p->axis[0]);
+        else if (cd > p->axis[1]) co = set_len(co, p->axis[1]);
+        pos = vadd(w, co);
+        if (camera_braking && camera_braking()) { /* goRoundBehind: slerped 0.05 to (side, -front, up) */
+            V3 gf = vsub(w, pos);
+            float gd = vlen(gf);
+            if (!near_zero(gf)) {
+                gf = vnorm(gf);
+                u = vtangent(u, gf);
+                if (!near_zero(u)) {
+                    u = vnorm(u);
+                    V3 gs = vcross(u, gf);
+                    frame_slerp(&gs, &u, &gf, s, vmul(t->front, -1.0f), t->up, 0.05f);
+                    pos = vsub(w, vmul(gf, gd));
+                }
+            }
+        }
+        ow_watch = w;
+        *watch = w; *eye = pos; *up = u;
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
