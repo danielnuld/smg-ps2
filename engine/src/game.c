@@ -120,6 +120,7 @@ typedef struct { V3 pos, vel, up; int state, timer, row, kind; int phase, dir; f
     short ml; /* trySetMoveLimitCollision: the MoveLimit part's row + 1 it binds, -1 none, 0 not looked yet */
     V3 mm[8]; /* Meramera (meramera.inc): _144, _174, _180, _198, _18C, mExtinguishMtx (place, up), its binder's fix */
     u8 pushable; /* Karikari mIsPushable */
+    u8 on_roof, pressed; /* w_bind: its binder's roof (isBindedRoof), pressed between roof and ground (isPressedRoofAndGround) */
     int gattr; short ginst; /* w_bind: its ground face's codes and instance (the binder's ground: isBindedGround*) */
     short host; /* a BossBegoman follower (initWithoutIter: no placement of its own; its row the boss's): the boss's slot + 1;
                  * -1 a Polta's BombTeresa (BombTeresaHolder, polta.inc) */ } Kuribo; /* walking
@@ -2664,8 +2665,10 @@ static int lost(V3 p)
 }
 
 /* a walker's Binder (w_bind): its faces by Binder::storeContactPlane (isFloorPolygon / isWallPolygon: a face within 20
- * degrees of upright, the deepest one), not Mario's (mForceWallAngle 85, the deepest face's kind) */
-static int coll_binder;
+ * degrees of upright, the deepest one; any other face its roof, mRoofInfo, the deepest), not Mario's (mForceWallAngle
+ * 85, the deepest face's kind); coll_gh / coll_rh its ground and roof faces, coll_rf a roof bound (isBindedRoof) */
+static int coll_binder, coll_rf;
+static Hit coll_gh, coll_rh;
 static int collide_n(V3 *center, V3 up, float radius, V3 *ground_n, V3 *wall_n, int *wall)
 {
     unsigned int c0 = cycles();
@@ -2691,10 +2694,12 @@ static int collide_n(V3 *center, V3 up, float radius, V3 *ground_n, V3 *wall_n, 
                 ground = 1;
                 if (ground_n) *ground_n = hits[i].n;
                 ground_inst = hits[i].inst; ground_attr = hits[i].attr; ground_sub = hits[i].sub; ground_prism = hits[i].prism;
+                coll_gh = hits[i];
             }
         }
-        for (int i = 0, wd = -1; coll_binder && wall && i < n; i++) {
+        for (int i = 0, wd = -1, rd = -1; coll_binder && wall && i < n; i++) {
             float di = vdot(hits[i].n, up);
+            if (di <= coll_roof && (rd < 0 || hits[i].dist > hits[rd].dist)) { rd = i; coll_rf = 1; coll_rh = hits[i]; }
             if (di <= coll_roof || di >= coll_wall || (wd >= 0 && hits[i].dist <= hits[wd].dist)) continue;
             wd = i; *wall = 1; *wall_n = hits[i].n; wall_attr = hits[i].attr; wall_inst = hits[i].inst;
         }
@@ -2721,6 +2726,7 @@ static int collide_n(V3 *center, V3 up, float radius, V3 *ground_n, V3 *wall_n, 
                 ground = 1;
                 if (ground_n) *ground_n = hits[i].n;
                 ground_inst = hits[i].inst; ground_attr = hits[i].attr; ground_sub = hits[i].sub; ground_prism = hits[i].prism;
+                coll_gh = hits[i];
             }
     }
     kcl_cand_end();
@@ -28028,16 +28034,22 @@ static void w_bind(Kuribo *k, float r)
 {
     V3 up = vmul(k->grav, -1.0f);
     k->pos = vadd(k->pos, k->vel);
-    if (k->bind_off) { k->on_ground = k->on_wall = 0; return; }
+    if (k->bind_off) { k->on_ground = k->on_wall = k->on_roof = k->pressed = 0; return; }
     V3 c = vadd(k->pos, vmul(up, r)), gn = up, wn = up;
     int wall = 0;
     if (!k->ml) k->ml = (short)w_move_limit(k);
     kcl_ml = k->ml > 0 ? k->ml - 1 : -1;
-    coll_binder = 1;
+    coll_binder = 1; coll_rf = 0;
     k->on_ground = collide_n(&c, up, r, &gn, &wn, &wall);
     coll_binder = 0;
     kcl_ml = -1;
     if (k->on_ground) { k->gattr = ground_attr; k->ginst = (short)ground_inst; }
+    k->on_roof = (u8)coll_rf;
+    /* MR::isPressedRoofAndGround: roof and ground bound, one of them a press object's (isSensorPressObj), the roof's
+     * calcForceMovePower less the ground's along the gravity (the roof closing in). Taken at the bind, not at the
+     * next control's call */
+    k->pressed = k->on_roof && k->on_ground && (press_at(coll_rh.inst) || press_at(coll_gh.inst)) &&
+                 vdot(vsub(m_moving_point_vel(&coll_rh), m_moving_point_vel(&coll_gh)), k->grav) > 0.0f;
     k->gn = k->on_ground ? gn : up;
     k->on_wall = wall ? 2 : 0; k->wn = wn;
     k->pos = vsub(c, vmul(up, r));
