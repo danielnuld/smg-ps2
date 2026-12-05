@@ -1169,7 +1169,7 @@ int bsb_shot(V3 at);
 int kj_jr_shot(V3 at);
 static int kj_shells_shot(V3 p); /* koopajr_ship.inc */
 static void spider_thread_scene(const Scene *s);
-static void st_flag_alloc(void), sy_alloc(void); /* statics.inc, syati.inc: their tables, from game_init */
+static void st_flag_alloc(void), sy_alloc(void), ds_alloc(void); /* statics.inc, syati.inc, dharma.inc: their tables, from game_init */
 #define MAX_OROCKS 4
 enum { OR_WAIT, OR_THROWCOCO, OR_THROWFIRE, OR_DOWN, OR_HIDE, OR_HIDEWAIT, OR_SHOW, OR_DEAD };
 static struct {
@@ -1967,6 +1967,7 @@ typedef struct { V3 c; float r; int hint_t, hint_i; } PlantGroupS; /* its boundi
 static PlantGroupS *pgroups; /* per OBJS row */
 static Plant *plants;
 static int *plant_first;           /* per OBJS row: index of its first member in plants, -1 not a group */
+static Anim *plant_a, *stone_a;    /* plant_pose / stone_pose's shared Anim: from the arena where the scene has a group */
 static unsigned char *plant_state; /* per OBJS row */
 static int plant_count(const Row *r);
 static int stone_row(const Row *r);
@@ -3120,6 +3121,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     spider_thread_scene(s);
     st_flag_alloc();
     sy_alloc();
+    ds_alloc();
     memset(&bsb, 0, sizeof bsb); bsb.row = -1; bsb.ki[0] = bsb.ki[1] = bsb.ki[2] = -1;
     memset(&sbp, 0, sizeof sbp); sbp.row = sbp.ki = sbp.nrv = -1; pw.on = 0;
     for (u32 i = 0; i < s->nobjs; i++)
@@ -3564,6 +3566,12 @@ void game_init(const Scene *s, const unsigned char *blob)
             if (t == t_fg || t == t_fb || t == t_cb || stone_row(&s->objs[i])) { plant_first[i] = total; total += plant_count(&s->objs[i]); }
         }
         plants = mem_alloc(MEM_OBJECTS, (total + 1) * sizeof(Plant));
+        plant_a = stone_a = NULL;
+        for (u32 i = 0; i < s->nobjs; i++)
+            if (plant_first[i] >= 0) {
+                Anim **a = stone_row(&s->objs[i]) ? &stone_a : &plant_a;
+                if (!*a) *a = mem_alloc(MEM_PLAYER, sizeof(Anim));
+            }
         for (u32 i = 0; i < s->nobjs; i++) { /* initMember: the first arg1 hold an item, then shuffled (PlantGroup only:
                                               * SmallStone::initMember is place_stones') */
             if (plant_first[i] < 0) continue;
@@ -64049,7 +64057,7 @@ static void inst_draw(const Inst *in, const Model *md, const float m[16])
  * hShakeStartFrame 3 at the nerve's rate) at its step, on one shared Anim (the members are posed one at a time) */
 static Anim *plant_pose(const Inst *in, const Plant *p)
 {
-    static Anim a;
+    Anim *a = plant_a;
     static int last_type = -1, last_nrv = -1;
     static float last_frame = -1;
     static unsigned last_game_frame;
@@ -64058,36 +64066,36 @@ static Anim *plant_pose(const Inst *in, const Plant *p)
     int type = sc->objs[in->row].type;
     float frame = p->nrv >= PL_WEAK ? 3.0f + p->step * rate[p->nrv] : (float)p->step;
     /* members in the same nerve at the same frame share the pose (the Wait ones mostly): posed once */
-    if (a.skin == in->md->skin && type == last_type && p->nrv == last_nrv && frame == last_frame && last_game_frame == game_frame)
-        return &a;
+    if (a->skin == in->md->skin && type == last_type && p->nrv == last_nrv && frame == last_frame && last_game_frame == game_frame)
+        return a;
     char n[48];
     snprintf(n, sizeof n, "%s/%s", sc->types + 32 * type, clip[p->nrv]);
     for (char *c = n; *c; c++) *c = (char)tolower((unsigned char)*c);
-    if (a.skin != in->md->skin) anim_bind(&a, in->md->skin);
-    if (type != last_type || p->nrv != last_nrv) anim_start(&a, n, 0);
-    a.phase = -1.0f;
-    a.speed = 0.0f;
-    a.frame = frame;
-    anim_update(&a);
+    if (a->skin != in->md->skin) anim_bind(a, in->md->skin);
+    if (type != last_type || p->nrv != last_nrv) anim_start(a, n, 0);
+    a->phase = -1.0f;
+    a->speed = 0.0f;
+    a->frame = frame;
+    anim_update(a);
     last_type = type; last_nrv = p->nrv; last_frame = frame; last_game_frame = game_frame;
-    return &a;
+    return a;
 }
 
 /* SmallStoneMember's pose: none started (its bind pose), WindLoop, WindEnd or WindEnd's last frame once stopped */
 static Anim *stone_pose(const Inst *in, const Plant *p)
 {
-    static Anim a;
-    if (a.skin != in->md->skin) anim_bind(&a, in->md->skin);
-    if (!p->wind) { if (a.clip_id >= 0) anim_bind(&a, in->md->skin); return &a; }
+    Anim *a = stone_a;
+    if (a->skin != in->md->skin) anim_bind(a, in->md->skin);
+    if (!p->wind) { if (a->clip_id >= 0) anim_bind(a, in->md->skin); return a; }
     char n[48];
     snprintf(n, sizeof n, "%s/%s", sc->types + 32 * sc->objs[in->row].type, p->wind == 1 ? "windloop" : "windend");
     for (char *c = n; *c; c++) *c = (char)tolower((unsigned char)*c);
-    anim_start(&a, n, 0);
-    a.phase = -1.0f;
-    a.speed = 0.0f;
-    a.frame = p->wf;
-    anim_update(&a);
-    return &a;
+    anim_start(a, n, 0);
+    a->phase = -1.0f;
+    a->speed = 0.0f;
+    a->frame = p->wf;
+    anim_update(a);
+    return a;
 }
 
 /* basis_matrix with its angle's cosine and sine given (the pickups share one angle a frame) */
