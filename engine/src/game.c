@@ -48062,6 +48062,10 @@ static void update_shooting(void)
         const Row *r = &sc->objs[row];
         unsigned short *t = &row_step[row];
         signed char *ph = &row_turn[row];
+        /* exeWaitForNextShoot's validateClipping (no SW_APPEAR; PreShooting invalidates it again): LiveActor's
+         * ClippingActorInfo, a sphere of 300 about mPosition (where it burst), far level 6 (10000); clipped, its nerve
+         * does not run (EggStar 1: its second burst at g 452 the original lacks, its pieces' draws) */
+        if (*ph == 2 && r->sw[SW_APPEAR] < 0 && render_clip_judge(&in->head.x, 300.0f, vg_of(row) & VG_IN ? 1e9f : 10000.0f)) continue;
         ++*t;
         { /* its effects: ShootingStarAppear at exePreShooting's first step, ShootingStarBlur through exeShooting */
             float fk, fm[16];
@@ -48085,7 +48089,7 @@ static void update_shooting(void)
             launch_pieces(p, up, n, 15.0f, 40.0f);
             se_start(n > 0 ? SE_OJ_STAR_PIECE_BURST : SE_OJ_STAR_PIECE_NOT_BURST, &p.x);
             row_hold[row] -= n;
-            *ph = 2; *t = 0;
+            *ph = 2; *t = 0; in->head = p; /* (mPosition, its clipping's centre while it waits) */
             { float bm[16]; memcpy(bm, in->m, 64); bm[12] = p.x; bm[13] = p.y; bm[14] = p.z; fx_named("ShootingStar", "ShootingStarBreak", bm, NULL, NULL); } /* exeWaitForNextShoot's first step */
             if (!row_hold[row]) row_dead[row] = 1;
             printf("shooting star %d burst %d, %d left\n", row, n, row_hold[row]);
