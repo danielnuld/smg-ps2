@@ -437,8 +437,9 @@ def material_tex(b, mat3, m, tex1=None):
 def env_layer(b, mat3, m, tex1, texs, over=None):
     """Material m's last TEV stage when it adds an environment map over the rest: PREV + K x TEXC (a ZERO, d CPREV,
     no bias / scale, into PREV) with its texture on a normal texgen (env_mtx) of another coordinate than stage 0's ->
-    dict(coord, tex (TEX1 index), k (RGB: the TEV with that coordinate read as 1 minus as 0), env), else None. Its
-    layer is drawn as a second, additive pass (tools/slice.py); the base is baked with it at 0 (zero_coord)."""
+    dict(coord, tex (TEX1 index), k (RGB: K, that stage with d ZERO and its texture read as 1), env, ras (K is RASC:
+    the vertex colour scales the layer too)), else None. Its layer is drawn as a second, additive pass
+    (tools/slice.py); the base is baked with it at 0 (zero_coord)."""
     off = lambda k: mat3 + u32(b, mat3 + k)
     e = off(0x0C) + u16(b, off(0x10) + 2 * m) * 0x14C
     ns = b[off(0x58) + b[e + 4]]
@@ -464,12 +465,19 @@ def env_layer(b, mat3, m, tex1, texs, over=None):
     if env is None:
         return None
     mn = material_name(b, mat3, m)
-    zero = dict(over or {})
-    zero[mn] = dict(zero.get(mn, {}), zero_coord=coord)
-    k = np.ones(3, np.float32) if add else np.clip(tev(b, mat3, m, tex1, texs, None, over)[:3] -
-                                                   tev(b, mat3, m, tex1, texs, None, zero)[:3], 0, 4)
+    # K itself: the stage evaluated with d = ZERO and its texture read as 1 (the difference PREV + K minus PREV
+    # clamps where PREV is bright: at all textures 1 DinoPackun's PREV + C2 x TEXC was white either way, K came out 0
+    # and the layer vanished; TreasureSpot's C0 left a third of its K)
+    if add:
+        k = np.ones(3, np.float32)
+    else:
+        bd = bytearray(b)
+        bd[off(0x5C) + 20 * u16(b, e + 0xE4 + 2 * (ns - 1)) + 4] = 15
+        one = dict(over or {})
+        one[mn] = dict(one.get(mn, {}), coord_val={**one.get(mn, {}).get("coord_val", {}), coord: 1.0})
+        k = tev(bytes(bd), mat3, m, tex1, texs, None, one)[:3]
     t = u16(b, off(0x48) + 2 * u16(b, e + 0x84 + 2 * tmap))
-    return dict(coord=coord, tex=t, k=k, env=env, name=mn)
+    return dict(coord=coord, tex=t, k=k, env=env, name=mn, ras=10 in st[2:4])
 
 
 def env_mtx(b, t, typ):

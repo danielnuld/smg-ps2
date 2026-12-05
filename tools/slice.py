@@ -1422,7 +1422,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                         if mats:
                             ln = [tuple(float(x) for x in skin.unit(m_[:3, :3] @ n)) for m_, n in zip(mats, ln)]
                     stats.setdefault("_shape", []).append(info["shape"])
-                    groups.append((verts, [remap[v] for v in tri], [(0.0, 0.0)] * len(used), lt, slots, None,
+                    # K = RASC on a CLR0 material (BroadBeanPlanetB's BeanFace: PREV + RASC x TEXC): its CLR0 too
+                    lc = vc if layer.get("ras") and ras_mean else None
+                    groups.append((verts, [remap[v] for v in tri], [(0.0, 0.0)] * len(used), lt, slots, lc,
                                    (2, 0, 255), ln, 1))
                     if skinned:
                         gtab.append(tables[(info["shape"], info["group"])])
