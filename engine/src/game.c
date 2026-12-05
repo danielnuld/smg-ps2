@@ -56606,6 +56606,7 @@ static void dm_selector_update(void)
         if (FIRST(&dm.sel)) { dm.pointing = dm.cand = 0; }
         if (dm.pointing && a && !demo_on) dm_send_selected(dm.pointing);
         else if (held && !demo_on && dm.hd.cur != HD_DEAD) dm_send_selected(T_HANDLE); /* isPadButton, handle.isPointing */
+        if (dm.cand && dm.cand != dm.pointing && dm.cand != T_HANDLE) pad_rumble(RUMBLE_WEAK); /* tryRumblePadWeak: a new target */
         dm.pointing = dm.cand; dm.cand = 0; /* the pointing result a frame late */
         break;
     case SS2_SELECTCANCEL:
@@ -56621,7 +56622,7 @@ static void dm_selector_update(void)
         if (dm.sel.step == 45) dn_set(&dm.sel, SS2_SELECTWAIT);
         break;
     case SS2_CONFIRMED:
-        if (FIRST(&dm.sel)) dm_msg(M_CONFIRMED);
+        if (FIRST(&dm.sel)) { dm_msg(M_CONFIRMED); bgm_stop(90); } /* exeConfirm: stopStageBGM(90) */
         break;
     }
     dn_end(&dm.sel);
