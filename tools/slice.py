@@ -408,6 +408,10 @@ EXTRA = {"ConcreteBlock": ("ConcreteBlockBreak",),  # SimpleBreakableObj: its br
          "WoodBox": ("#WoodBox", "WoodBoxBreak"), "HipDropRock": ("#BreakLevel", "HipDropRockBreak"), "KoopaStatue": ("#Break", "KoopaStatueBreak"), "CrystalCageS": ("#CrystalCageS", "CrystalCageSBreak"),
          "CrystalCageM": ("#CrystalCageM", "CrystalCageSBreak"), "CrystalCageL": ("#CrystalCageL:1", "#CrystalCageL", "CrystalCageLBreak"), "RingBeamer": ("JumpBeamerBeam",), "BallBeamer": ("JumpBeamerBeam",), "SubmarineVolcanoBigColumn": ("SubmarineVolcanoBigColumnBreak",), "Mogu": ("MoguStone", "MoguHole"), "Mogucchi": ("MogucchiHole", "MogucchiHillA", "MogucchiHillB", "MogucchiHillC"), "WaterPressure": ("WaterBullet",), "FirePressure": ("FireBullet",), "EyeBeamer": ("EyeBeamerBeam",), "BeamGoRoundPlanet": ("BeamGoRoundBeam",), "FishGroupA": ("FishA",), "FishGroupB": ("FishB",), "FishGroupC": ("FishC",), "FishGroupD": ("FishD",), "FishGroupE": ("FishE",), "FishGroupF": ("FishF",), "SeaGullGroup": ("SeaGull",), "SunakazeKun": ("SunakazeKunTrap",), "ChooChooTrain": ("ChooChooTrainBody",), "BigFan": ("BigFanWind",), "BigFanNoLeg": ("BigFanWind",), "BombHeiLauncher": ("BombHei",), "BombBird": ("BombBirdBomb",), "WaterBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "WaterBazookaBreak", "WaterBullet"), "ElectricBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "ElectricBazookaBreak", "ElectricBullet"), "BombLauncher": ("BombHei",), "JumpBeamer": ("JumpBeamerBeam", "JumpBeamerHead"), "JumpGuarder": ("JumpGuarderHead", "BegomanBaby")}
 # MorphItemObjNeo::makeArchiveList: Mario's (and Luigi's: the packs serve both) model of the power-up, then the container by arg3 (0 ItemBubble, -1 CrystalBox + CrystalBoxBreak; none for BenefitItemInvincible).; IceMarioHandL / R, InvincibleMarioHandL / R (initHand: game.c hands)
+EXTRA["CocoNut"] = EXTRA.get("CocoNut", ()) + ("Watermelon",)  # CocoNut::getModelName: Watermelon once StarPieceCounterStop is on (game.c coco_spawn)
+EXTRA["MeteorStrike"] = EXTRA.get("MeteorStrike", ()) + ("MeteorStrikeBreak",)  # MeteorStrike::initModel: its broken model (game.c ms_move: a wreck)
+EXTRA["MeteorCannon"] = EXTRA.get("MeteorCannon", ()) + ("MeteorCannonBreak",)
+SKINNED_OBJ += ("MeteorCannonBreak",)  # its Break clip (MeteorStrikeBreak's is with Koopa's)
 EXTRA["RainCloud"] = ("RainCloudCylinder",)  # RainCloud::makeArchiveList: its rain's cylinder (game.c rc_draw); RainCloudLow / RainCloudVolume not used
 SKINNED_OBJ += ("RainCloud",)  # RainCloud.cpp: Wait / Appear / Disappear / OnBee, the Shadow joint, its Splash / Line10 / Line20 effects (game.c update_rainclouds)
 MORPH_ARCS = {"MorphItemNeoHopper": ("HopperMario", "HopperLuigi"), "MorphItemNeoBee": ("BeeMarioWing", "BeeMario", "BeeLuigi"),
@@ -772,7 +776,7 @@ BRK_ARG = {"Butterfly": ("butterfly", 0), "TicoReading": ("colorchange", 0),  # 
            "Tico": ("colorchange", 0), "Penguin": ("colorchange", 7),
            "PenguinRacer": ("colorchange", 7), "PenguinRacerLeader": ("colorchange", 7),  # PenguinRacer::initColor: ColorChange at arg7 (NoInit 0)
            "PenguinSkater": ("colorchange", 7),  # PenguinSkater::init: ColorChange at frame 0 (its arg7 is -1 in every placement: 0)
-           "NokonokoLand": ("nokonokoland", 0)}  # NokonokoLand::init: startBrk NokonokoLand, setBrkFrameAndStop(mTurtleType)  # Tico arg0, Penguin::init arg7
+           "NokonokoLand": ("nokonokoland", 0), "JetTurtle": ("koura", 0)}  # NokonokoLand::init: startBrk NokonokoLand, setBrkFrameAndStop(mTurtleType)  # Tico arg0, Penguin::init arg7
 # MR::initDLMakerMatColor0 per instance: one model per colour, "<class>@<k>" with material colour 0 = the k-th colour
 # (game.c picks it). StarPiece.cpp initColors (arg3 if 0..5, else random; StarPieceDirector's pieces in turn).
 # ponytail: GhostMario / GhostLuigi's materials take their BackG / Noizu / BackGStar textures on position texgens
