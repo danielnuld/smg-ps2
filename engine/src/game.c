@@ -9022,6 +9022,12 @@ int game_jet_state(void) { return jet.phase; }
 
 int game_test_key(void)
 {
+    for (int k = 0; k < MAX_OKEYS; k++) /* a key out (okeys: an owner's, a placed one in Wait) */
+        if (okeys[k].on && okeys[k].nrv == 2 /* OK_WAIT */) {
+            mario->pos = okeys[k].pos;
+            mario->hvel = v3(0, 0, 0); mario->vup = 0;
+            return okeys[k].owner;
+        }
     for (int i = 0; i < ninsts; i++)
         if (insts[i].item == ITEM_KEY) {
             mario->pos = v3(insts[i].m[12], insts[i].m[13], insts[i].m[14]);
@@ -9036,7 +9042,11 @@ int game_test_key(void)
 int game_key_taken(void)
 {
     int t = scene_type(sc, "KeySwitch"), n = 0;
-    for (u32 i = 0; t >= 0 && i < sc->nobjs; i++) n += sc->objs[i].type == t && row_dead[i];
+    for (u32 i = 0; t >= 0 && i < sc->nobjs; i++) {
+        int out = 0; /* (handed to okeys, not taken yet) */
+        for (int k = 0; k < MAX_OKEYS; k++) out |= okeys[k].on && okeys[k].owner == (int)i;
+        n += sc->objs[i].type == t && row_dead[i] && !out;
+    }
     return n;
 }
 
