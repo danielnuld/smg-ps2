@@ -969,9 +969,9 @@ enum { CS_HIDEWAIT, CS_APPEAR, CS_WAIT, CS_HIDE, CS_ATTACK, CS_ATTACKINT, CS_FAL
 enum { CH_CONNECTED, CH_FALL, CH_FALLLAND, CH_SWOON, CH_SWOONEND, CH_BLOW };
 #define MAX_SAMBOS 4
 static struct {
-    int row, nrv, t, hnrv, ht;
+    int row, nrv, t, hnrv, ht, ascn, asct;
     V3 front, up, pos, hpos, hvel, hfront;
-    float s;
+    float s, ascy, ascv; /* mAnimScaleController: nerve, step, _C.y, _18 */
     Anim *head;
 } sambos[MAX_SAMBOS];
 static int nsambos;
@@ -1780,6 +1780,7 @@ static int trs_hold(Player *m); static void trs_update(void), trs_init(void), tr
 static void ljs_init(void), ljs_update(void); /* LavaJamboSunPlanet (lava_jambo_sun.inc) */
 static void lpt_init(void), lpt_update(void); /* LavaProminenceTriple (lava_prominence_triple.inc) */
 static void update_banekiti(void); static int bnk_shot(V3 p); /* banekiti.inc */
+static void bnk_alloc(void); static int bnk_mtx(const Inst *in, float m[16]);
 static void update_bump_planet(void); /* bump_appear_planet.inc */
 static int glr_hold(Player *m); static void glr_update(void), glr_init(void); /* GravityLightRoad (gravity_light_road.inc) */
 static int wrd_hold(Player *m); static void wrd_update(void), draw_water_road(void), wrd_init(void), wrd_cast_hook(int type); /* WaterRoad (water_road.inc) */
@@ -3098,6 +3099,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     npurple = count_type("PurpleCoin", 0) + count_type("CirclePurpleCoinGroup", 1) + count_type("PurpleRailCoin", 1);
     ngroup_wait = 0; ndone_shown = 0; ncgroups = 0;
     nfats = 0; test_feed = 0; nsambos = 0; ndrings = -1;
+    bnk_alloc();
     sambo_heads = row_table("CocoSambo", MAX_SAMBOS, sizeof(Anim));
     for (u32 i = 0; i < s->nobjs; i++) { /* the spin drivers a TicoFat's group brings out */
         const char *tn = s->types + 32 * s->objs[i].type;
@@ -13547,7 +13549,8 @@ void ota_lfoot_mtx(int k, float out[16])
  * back on the body) while the body hides (FallHeadHide, RecoverWait 90, Recover, Appear). On the swooning head (Land,
  * Swoon, SwoonEnd's first 60) a stomp / hip drop presses it (PressY, cPressFrame 35) and a spin blows it away (Blow:
  * (0, 20, -100) in its frame, cBlowFrame 20): dead, its dead switch. ponytail: no star pointer (DpdPointing), no anim
- * scale reactions, no needle material hiding, no effects */
+ * scale reactions but the star piece's, no needle material hiding, no effects */
+static const float sambo_asc[7] = {0.2f, 0.91f, 0.2f, 1.8f, 0.06f, 0.4f, 0.8f}; /* SamboFunction::createAnimScaleController */
 static void sambo_set(int k, int n) { sambos[k].nrv = n; sambos[k].t = 0; }
 static void sambo_hset(int k, int n) { sambos[k].hnrv = n; sambos[k].ht = 0; }
 static int sambo_dying(int k) { return sambos[k].nrv == CS_PRESSY || sambos[k].nrv == CS_BLOW; }
@@ -13558,10 +13561,11 @@ static int sambo_swoon(int k) /* CocoSamboHead::isNerveSwoon */
 }
 static int sambo_of(int row) { for (int k = 0; k < nsambos; k++) if (sambos[k].row == row) return k; return -1; }
 static V3 sambo_hpos(int k) { return sambos[k].hpos; }
-static void sambo_body_mtx(int k, float m[16]) /* calcAndSetBaseMtx: up / front at its place, its scale */
+static void sambo_body_mtx(int k, float m[16]) /* calcAndSetBaseMtx: up / front at its place, setBaseScale(_C x mScale) */
 {
+    float sy = sambos[k].ascn != ASC_STOP && sambos[k].ascy > 0.0f ? sambos[k].ascy : 1.0f, sx = sqrtf(1.0f / sy);
     basis_matrix(m, sambos[k].pos, sambos[k].up, sambos[k].front, 0);
-    for (int j = 0; j < 12; j++) m[j] *= sambos[k].s;
+    for (int j = 0; j < 12; j++) m[j] *= sambos[k].s * (j / 4 == 1 ? sy : sx);
 }
 /* a body joint's point (+ local offset), its head's sensor centre */
 static V3 sambo_joint(int k, const Inst *in, int j, V3 off)
@@ -13581,8 +13585,7 @@ static V3 sambo_head_pos(int k, const Inst *in)
 }
 /* CocoSambo / CocoSamboHead::receiveMsgPlayerAttack: a star piece (30) on its spines (80 x scale) or its head (100 x
  * scale; its sensors off from HideWait / RecoverWait to the next Appear) is reflected unless it is dying (PressY, Blow:
- * tryStarPieceReflect, isMsgStarPieceReflect): 1 reflected. ponytail: its AnimScaleController's hit reaction left out
- * (no scale controller here) */
+ * tryStarPieceReflect, isMsgStarPieceReflect): 1 reflected, its scale controller's startHitReaction (no DpdPointing here) */
 static int sambo_shot(V3 p)
 {
     for (int k = 0; k < nsambos; k++) {
@@ -13592,7 +13595,7 @@ static int sambo_shot(V3 p)
         for (int j = 0; j < 4; j++) {
             if (j == 3 && !head) continue;
             V3 sp = j < 3 ? sambo_joint(k, in, j, v3(40.0f * sambos[k].s, 0, 0)) : sambo_head_pos(k, in);
-            if (vlen(vsub(p, sp)) <= (j < 3 ? 80.0f : 100.0f) * sambos[k].s + 30.0f) return 1;
+            if (vlen(vsub(p, sp)) <= (j < 3 ? 80.0f : 100.0f) * sambos[k].s + 30.0f) { sambos[k].ascn = ASC_HIT; sambos[k].asct = -1; return 1; }
         }
     }
     return 0;
@@ -13660,6 +13663,7 @@ static void update_sambos(void)
         }
         typeof(&sambos[0]) q = &sambos[k];
         if (q->nrv == CS_DEAD) continue;
+        asc_core(&q->ascn, &q->asct, &q->ascy, &q->ascv, sambo_asc); /* control: updateNerve */
         q->t++; q->ht++;
         float search = r->arg[0] > 0 ? (float)r->arg[0] : 1800.0f, dm = vlen(vsub(mario->pos, q->pos));
         const char *body = NULL, *head = NULL;
@@ -64748,6 +64752,7 @@ void game_draw(void)
             }
             continue;
         }
+        if (bnk_mtx(in, m)) { inst_draw(in, in->md, m); continue; } /* Banekiti in a hit reaction */
         if (in->npc && !(in->dnpc == 3 && ros_demo)) { /* setBaseTRMtx(_A0) */
             float cm[16];
             basis_matrix(cm, v3(in->m[12], in->m[13], in->m[14]), in->nu, in->nf, 0);
