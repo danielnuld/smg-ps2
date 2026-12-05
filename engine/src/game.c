@@ -53476,7 +53476,7 @@ static void astro_tint_update(void)
  * update_astro_objs. ponytail: the sounds alone (its note below); isEndRevival is the Revival BCK's frame count read
  * off the disc (the clips are not in the pack): the plates' by dome, 179 for the steps */
 static struct { int row, step, len; } arev[8];
-static int narev, cdn_lit;
+static int narev, cdn_lit, cdn_zero = -1; /* cdn_zero: CountToZero's step, -1 not in it */
 static int astro_cast_hook(int row)
 {
     atint_revive(row); /* AstroMapObj::startDemo (its Revival colours: astro_tint) */
@@ -53485,7 +53485,7 @@ static int astro_cast_hook(int row)
     const char *c = sc->types + 32 * r->type;
     if (!strcmp(c, "AstroCountDownPlate")) {
         if (!strcmp(demos[dx.cur].h->name, "ロゼッタカウントダウン開始デモ")) cdn_lit = 1; /* exeRevival: _1B4 */
-        else if (!strcmp(demos[dx.cur].h->name, "ロゼッタ最終決戦デモ")) { V3 p = row_pos(r); se_start(SE_OJ_CDN_PLATE_ONE_TO_ZERO, &p.x); } /* exeCountToZero */
+        else if (!strcmp(demos[dx.cur].h->name, "ロゼッタ最終決戦デモ")) { V3 p = row_pos(r); se_start(SE_OJ_CDN_PLATE_ONE_TO_ZERO, &p.x); cdn_zero = 0; } /* exeCountToZero */
         return 1;
     }
     if (!strncmp(c, "AstroDomeEntrance", 17) || !strcmp(c, "AstroLibrary")) { /* AstroMapObj::startDemo; row_turn its nerve:
@@ -53506,8 +53506,7 @@ static int astro_cast_hook(int row)
 /* AstroMapObj::exeWait's machine SE (isPlayMachineSE: not in 状況説明[絵本表示], グランドスター帰還[２回目以降], パワースター帰還)
  * and AstroOverlookObj::control (the default game layout off while Mario is in an AstroOverlookArea).
  * ponytail: the Dead / Alive / Revival poses (Revival BCK / BTK frame 0 or end; its BRK's colours: astro_tint), the
- * Open BRK (StarLightMat's glow on an open door), the GalaxyNamePlates, AstroCountDownPlate (its digits are texture
- * matrix offsets the VU1 groups do not take per draw) */
+ * Open BRK (StarLightMat's glow on an open door), the GalaxyNamePlates (AstroCountDownPlate's digits: cdn_draw) */
 int game_test_put_at(const char *cls, float up) /* tests: Mario `up` over the first row of class cls; its row, -1 none */
 {
     int t = scene_type(sc, cls);
@@ -53729,7 +53728,8 @@ static void update_astro_objs(void)
     static const Scene *seen;
     static int t_over, t_cdn;
     static u32 path_lv, cdn_lv;
-    if (seen != sc) { seen = sc; t_over = scene_type(sc, "AstroOverlookObj"); t_cdn = scene_type(sc, "AstroCountDownPlate"); astro_overlook = 0; narev = 0; cdn_lit = 0; }
+    if (seen != sc) { seen = sc; t_over = scene_type(sc, "AstroOverlookObj"); t_cdn = scene_type(sc, "AstroCountDownPlate"); astro_overlook = 0; narev = 0; cdn_lit = 0; cdn_zero = -1; }
+    if (cdn_zero >= 0 && ++cdn_zero > 50) cdn_zero = -1; /* exeCountToZero: sStepForCountToZero, then Alive */
     for (int k = 0; k < narev; k++) { /* AstroMapObj::exeRevival */
         const char *c = sc->types + 32 * sc->objs[arev[k].row].type;
         Inst *in = row_inst(arev[k].row);
@@ -53744,6 +53744,8 @@ static void update_astro_objs(void)
         if ((int)sc->objs[i].type == t_cdn && (cdn_lit || astro_opened_domes() >= 5)) {
             V3 p = row_pos(&sc->objs[i]);
             cdn_lv = se_level(SE_OJ_LV_CDN_PLATE_LIGHT, &p.x, cdn_lv);
+            Inst *in = row_inst((int)i);
+            if (in) fx_named("AstroCountDownPlate", "Light", in->m, NULL, in); /* emitEffect Light (Alive / Revival) */
             break;
         }
     astro_overlook = t_over >= 0 && area_obj("AstroOverlookAreaCylinder", mario->pos) >= 0;
@@ -57766,6 +57768,38 @@ static void dome_update(void)
     }
 }
 
+/* AstroCountDownPlate's digits (initTextureAtNumLeftStar / setNumLeftStar: StarNumber01_v_x the ones, (2) the tens at
+ * getPowerStarLeftToDisplayCountDownPlate, texture translation Y digit x 0.1) baked per digit and colour (slice.py
+ * CDN_PLATE: "CdnPlate<R / G><O / T><d>", the Red / Green BRK at frame 0); hidden while Dead (setupStateWait); Red
+ * before ViewNormalEnding, else Green. CountToZero: the ones at getConvergeVibrationValue(rate, 0.1, 0, 0.3, 4) to the
+ * nearest digit (ponytail: the texture does not scroll between digits); Revival in the Red colours (its BRK not
+ * played). Old packs: the plate as placed */
+static void cdn_draw(void)
+{
+    int t = scene_type(sc, "AstroCountDownPlate");
+    if (t < 0) return;
+    for (int i = 0; i < ninsts; i++) {
+        Inst *in = &insts[i];
+        if ((int)sc->objs[in->row].type != t || !scene_model(sc, "CdnPlateRO0")) continue;
+        in->invisible = 1;
+        if (!row_shown(in->row) || !(cdn_lit || astro_opened_domes() >= 5)) continue; /* Dead: hideMaterial both */
+        int n = gd_cdn_plate_left(), ones = n % 10, tens = n / 10 % 10;
+        if (cdn_zero >= 0) { /* exeCountToZero */
+            float x = cdn_zero / 50.0f, t1 = 1.0f - x, v = (1.0f - t1 * t1 * t1 * t1) + sinf(3.14159265f * (x + 4.0f * x * x * x * x)) * 0.3f * t1;
+            float ty = 0.1f + (0.0f - 0.1f) * v;
+            ones = (int)floorf(ty * 10.0f + 0.5f + 10.0f) % 10; tens = 0;
+        }
+        char nm[24];
+        char c = gd_flag_is_on("ViewNormalEnding") ? 'G' : 'R';
+        snprintf(nm, sizeof nm, "CdnPlate%cO%d", c, ones);
+        const Model *o = scene_model(sc, nm);
+        snprintf(nm, sizeof nm, "CdnPlate%cT%d", c, tens);
+        const Model *tm = scene_model(sc, nm);
+        use_row_light(in->row, v3(in->m[12], in->m[13], in->m[14]), LIGHT_PLANET);
+        if (o) render_model(o, in->m, 0x80, 0x80, 0x80);
+        if (tm) render_model(tm, in->m, 0x80, 0x80, 0x80);
+    }
+}
 static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed galaxy's select ring */
 {
     if (!dm.on || dn_is(&dm.sel, SS2_NONE)) return;
@@ -66828,6 +66862,7 @@ mario_model:
         render_model(m_note, m, 0x80, 0x80, 0x80);
     }
     draw_waterplants();
+    cdn_draw();
     dome_draw();
     RESTQ(5);
     {

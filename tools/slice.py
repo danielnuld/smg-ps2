@@ -213,6 +213,14 @@ def mini_extra(t, n=None):
     return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
 
 
+# AstroCountDownPlate::setNumLeftStar's digits (game.c cdn_draw): "CdnPlate<R / G><O / T><d>", each the plate with
+# only its ones (StarNumber01_v_x) or tens (StarNumber01_v_x(2)) material at digit d ("$": star_number digits), baked
+# at its Red / Green BRK (setupStateWait)
+CDN_PLATE = {f"CdnPlate{c}{w}{d}": f"AstroCountDownPlate${d if w == 'O' else 10 * d}!StarNumber01_v_x{'(2)' if w == 'O' else ''}~{b}:0"
+             for c, b in (("R", "red"), ("G", "green")) for w in "OT" for d in range(10)}
+MODEL_ARC.update(CDN_PLATE)
+
+
 _OPEN_STARS = {}
 def open_stars(fsp):
     """cGalaxyInfoTable's PowerStarNum by galaxy (MR::getPowerStarNumToOpenGalaxy)."""
@@ -424,6 +432,7 @@ EXTRA = {"ConcreteBlock": ("ConcreteBlockBreak",),  # SimpleBreakableObj: its br
          "CrystalCageM": ("#CrystalCageM", "CrystalCageSBreak"), "CrystalCageL": ("#CrystalCageL:1", "#CrystalCageL", "CrystalCageLBreak"), "RingBeamer": ("JumpBeamerBeam",), "BallBeamer": ("JumpBeamerBeam",), "SubmarineVolcanoBigColumn": ("SubmarineVolcanoBigColumnBreak",), "Mogu": ("MoguStone", "MoguHole"), "Mogucchi": ("MogucchiHole", "MogucchiHillA", "MogucchiHillB", "MogucchiHillC"), "WaterPressure": ("WaterBullet",), "FirePressure": ("FireBullet",), "EyeBeamer": ("EyeBeamerBeam",), "BeamGoRoundPlanet": ("BeamGoRoundBeam",), "FishGroupA": ("FishA",), "FishGroupB": ("FishB",), "FishGroupC": ("FishC",), "FishGroupD": ("FishD",), "FishGroupE": ("FishE",), "FishGroupF": ("FishF",), "SeaGullGroup": ("SeaGull",), "SunakazeKun": ("SunakazeKunTrap",), "ChooChooTrain": ("ChooChooTrainBody",), "BigFan": ("BigFanWind",), "BigFanNoLeg": ("BigFanWind",), "BombHeiLauncher": ("BombHei",), "BombBird": ("BombBirdBomb",), "WaterBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "WaterBazookaBreak", "WaterBullet"), "ElectricBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "ElectricBazookaBreak", "ElectricBullet"), "BombLauncher": ("BombHei",), "JumpBeamer": ("JumpBeamerBeam", "JumpBeamerHead"), "JumpGuarder": ("JumpGuarderHead", "BegomanBaby")}
 # MorphItemObjNeo::makeArchiveList: Mario's (and Luigi's: the packs serve both) model of the power-up, then the container by arg3 (0 ItemBubble, -1 CrystalBox + CrystalBoxBreak; none for BenefitItemInvincible).; IceMarioHandL / R, InvincibleMarioHandL / R (initHand: game.c hands)
 EXTRA["RainCloud"] = ("RainCloudCylinder",)  # RainCloud::makeArchiveList: its rain's cylinder (game.c rc_draw); RainCloudLow / RainCloudVolume not used
+EXTRA["AstroCountDownPlate"] = tuple(CDN_PLATE)  # its digits (CDN_PLATE)
 SKINNED_OBJ += ("RainCloud",)  # RainCloud.cpp: Wait / Appear / Disappear / OnBee, the Shadow joint, its Splash / Line10 / Line20 effects (game.c update_rainclouds)
 MORPH_ARCS = {"MorphItemNeoHopper": ("HopperMario", "HopperLuigi"), "MorphItemNeoBee": ("BeeMarioWing", "BeeMario", "BeeLuigi"),
               "MorphItemNeoTeresa": ("TeresaMario", "TeresaLuigi"), "MorphItemNeoIce": ("IceMario", "IceLuigi", "IceMarioHandL", "IceMarioHandR"),
@@ -1640,7 +1649,8 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                         if hit:
                             m = btk_matrix(hit, btk_pose[1], mt.get("maya", 0))
                     if digits is not None:  # MiniatureGalaxy::initPartsModel: the star count's digits as setTexMtx
-                        d_ = {"StarNumber1": digits % 10, "StarNumber01": digits % 10, "StarNumber10": digits // 10}
+                        d_ = {"StarNumber1": digits % 10, "StarNumber01": digits % 10, "StarNumber10": digits // 10,  # (and AstroCountDownPlate:
+                              "StarNumber01_v_x": digits % 10, "StarNumber01_v_x(2)": digits // 10}  # setNumLeftStar)
                         d_ = d_.get(tex.material_name(b, bl[b"MAT3"], mat))  # (translation Y = digit x 0.1 only)
                         m = ((1.0, 0.0, 0.0), (0.0, 1.0, d_ * 0.1)) if d_ is not None else m
                     uvs = []

@@ -34,6 +34,7 @@ int gd_galaxy_count(void);                      /* cGalaxyInfoTable's rows */
 void gd_galaxy_at(int i, const char **name, const char **map_pane);
 int gd_flag_can_on(const char *name);           /* GameEventFlagChecker */
 int gd_flag_is_on(const char *name);
+int gd_cdn_plate_left(void);                    /* getPowerStarLeftToDisplayCountDownPlate */
 int gd_green_num(void);                         /* calcCurrentGreenStarNum: the green stars got */
 int gd_tico_galaxy(int i, const char **g, int *given, int *max); /* the i-th hungry Luma's galaxy, star pieces given / needed */
 const char *gd_flag_galaxy(const char *name);    /* GameEventFlagAccessor::getGalaxyName (a special star's galaxy), NULL none */
