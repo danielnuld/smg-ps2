@@ -191,6 +191,7 @@ static void mk_update(Kuribo *k), mk_demo_update(void), mk_draw(Kuribo *k, const
 static int mk_noclip(const Kuribo *k);
 int mk_shot(V3 p); /* IceMerameraKing (ice_meraking.inc) */
 static void ds_update(Kuribo *k), ds_draw(Kuribo *k, const Model *md, Anim *a); /* DharmaSambo (dharma.inc) */
+static int ds_shot(Kuribo *k, V3 at);
 static void st_mirror_pass(V3 ce, V3 cw, V3 cu);
 static int st_mapboard; /* AstroMapBoard shown: 1 its picture to capture (game_draw), 2 done */
 static void st_sstep_blast(V3 at, float rad); static int st_flag_class(const char *n), st_cast_hook(int row, int type, int part), st_rail_obj(const char *n), st_star_out(int row); static void st_update(void), st_draw(void), st_init(const Scene *s); static int st_shot(V3 p), st_jet_hit(V3 p); static void st_column_strike(V3 c, float r); /* statics.inc */
@@ -50636,6 +50637,7 @@ static void update_shots(void)
             if (e->kind == WALK_TERESA) { if (!e->lvt[0] && vlen(vsub(s->pos, e->pos)) <= 85.0f * sc->objs[e->row].scale[0] && ts_star(e)) hit = 1; continue; } /* isMsgLockOnStarPieceShoot: isEnableStarPieceStop, Stop */
             if (e->kind == WALK_MERAMERA) { if (vlen(vsub(s->pos, e->pos)) <= 55.0f * w_scale(e) && mm_star(e)) hit = 1; continue; } /* its body 55: isMsgStarPieceAttack */
             if (e->kind == WALK_MERAKING) { hit = mk_shot(s->pos); continue; } /* its ices, its body (isMsgStarPieceReflect) */
+            if (e->kind == WALK_DHARMA) { if (ds_shot(e, s->pos)) hit = 2; continue; } /* its parts: isMsgStarPieceReflect */
             if (e->kind == WALK_BEGOLAUNCH || vlen(vsub(s->pos, vadd(e->pos, vmul(e->up, 50.0f)))) > 90.0f) continue; /* (BegomanLauncher: no sensor) */
             hit = 1;
             if (e->kind == WALK_TAKOBO) { /* isMsgStarPieceAttack: StunStart (not while pressed / blown) */
