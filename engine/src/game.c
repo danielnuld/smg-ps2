@@ -7251,8 +7251,13 @@ void game_zone_sets(const unsigned char *full, unsigned char *need, unsigned cha
         if (mario->launch < 0 ? d < 5000.0f : vlen(vsub(fly, zone_c[z])) - zone_r[z] < 1500.0f) soon[z] = 1;
     }
     int on_full = 0;
-    for (int i = 0; i < ninsts; i++) { /* standing in a full zone's model: it stays (no going low and back) */
+    for (int i = 0; i < ninsts; i++) { /* standing in a full zone's model: it stays (no going low and back); not the
+                                          * skies and suns drawn at the camera (zone_grow), whose reach (EggStar's sky
+                                          * 793868) put him in a full model everywhere: no zone was ever wanted at once,
+                                          * and a launch star landed him on a planet whose collision the disc had not
+                                          * brought in yet (sunk into it for good: the console's freeze in EggStar 3) */
         const Inst *in = &insts[i];
+        if (in->sky || in->sun || zone_free_row(&sc->objs[in->row])) continue;
         V3 d = vsub(mario->pos, v3(in->m[12], in->m[13], in->m[14]));
         if (in->zone < MAX_ZONES && full[in->zone] && vdot(d, d) < in->reach * in->reach) {
             need[in->zone] = 1;
