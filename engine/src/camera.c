@@ -876,6 +876,24 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         if (p->num1) arrange_fovy(eye, *watch, reg, 200.0f);
         break;
     }
+    case CAM_2D_SLIDE_: { /* CameraSlide.cpp + CamTranslatorSlide (axis the slide, unit, zero: X; up, along the axis: Y
+                           * turned as X to the axis; wpoint; angleA degrees the slide turned about the front; dist):
+                           * the watch point slides with the target along the axis through wpoint */
+        V3 axis = vec(p->axis), u = vec(p->up);
+        if (near_zero(axis)) axis = v3(1, 0, 0);
+        axis = vnorm(axis);
+        if (near_zero(axis) || (fabsf(axis.y * u.z - axis.z * u.y) <= 0.01f && fabsf(axis.z * u.x - axis.x * u.z) <= 0.01f &&
+                                fabsf(axis.x * u.y - axis.y * u.x) <= 0.01f)) /* isSameDirection */
+            u = rotate_between(v3(1, 0, 0), axis, Y);
+        V3 f = vcross(axis, vnorm(u));
+        if (near_zero(f)) { *eye = type_eye; *up = type_up; break; }
+        f = vnorm(f);
+        V3 s = rot_axis(axis, f, p->angle_a * PI / 180.0f), wp = vec(p->wpoint);
+        *watch = vadd(vadd(vmul(s, vdot(s, vsub(t->pos, wp))), wp), vsub(w, t->pos));
+        *eye = vadd(*watch, vmul(f, p->dist));
+        *up = vnorm(vcross(f, axis));
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
