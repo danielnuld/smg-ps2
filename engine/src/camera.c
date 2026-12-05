@@ -587,6 +587,7 @@ static int rw_dir = 1;        /* CameraRailWatch::mDirection */
 static V3 ow_watch;           /* the own watch point of CameraRaceFollow / CameraFooFighter(Planet) (zone frame) */
 static int ff_count;          /* CameraFooFighter::mCollideCount, mTargetLastMoveDir (mAngleXRate is never read) */
 static V3 ff_dir;
+static int sd_timer;           /* CameraSpiral::mTimer */
 static V3 it_pos;                /* CameraInwardTower::mPos (the last watch point; the eye at a reset) */
 static float it_angle_y;         /* CameraInwardTower::mAngleY */
 static int it_resetting;         /* CameraInwardTower::mIsResetting */
@@ -1492,6 +1493,23 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *watch = w; *eye = pos; *up = u;
         break;
     }
+    case CAM_SPIRAL_DEMO: { /* CameraSpiral.cpp (CamTranslatorSpiral: num1's high half mEndTime, its low half mStartTime,
+                             * num2 the ease (0 linear, 1 in-out), wpoint / axis the start / end of the angle (x),
+                             * height (y) and distance (z)): from the start time to the end the eye turns round the
+                             * target in its (side, up, front) frame, eased; the up turned with it */
+        int end = (short)((unsigned)p->num1 >> 16), start = (short)(p->num1 & 0xFFFF);
+        if (fresh) sd_timer = 0; /* reset */
+        float et = sd_timer < start ? 0.0f : (float)(sd_timer - start), r = end != start ? et / (float)(end - start) : 1.0f;
+        if (p->num2 == 1) r = r * r * r * (r * (r * 6.0f - 15.0f) + 10.0f); /* EaseType_InOut */
+        float ir = 1.0f - r, oy = p->axis[1] * r + p->wpoint[1] * ir, a = p->axis[0] * r + p->wpoint[0] * ir,
+              d = p->axis[2] * r + p->wpoint[2] * ir;
+        V3 sd = v3(sinf(a), 0.0f, cosf(a)), off = v3(sd.x * d, oy, sd.z * d), s = t_side(t);
+        off = basis(s, t->up, t->front, off); sd = basis(s, t->up, t->front, sd);
+        *eye = vadd(w, off);
+        *up = near_zero(off) ? t->up : rotate_between(sd, vnorm(off), t->up);
+        if (++sd_timer > end) sd_timer = end;
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
@@ -2098,7 +2116,7 @@ const char *camera_type_name(void)
                               "WATER FOLLOW", "WATER PLANET", "WATER PLANET BOSS", "INWARD TOWER", "GROUND", "INNER CYLINDER",
                               "RAIL WATCH", "MEDIAN PLANET", "CHARMED VECREG", "CHARMED VECREG TOWER", "2D SLIDE",
                               "RACE FOLLOW", "MTXREG PARALLEL", "MEDIAN TOWER", "TWISTED PASSAGE", "FOO FIGHTER",
-                              "FOO FIGHTER PLANET"};
+                              "FOO FIGHTER PLANET", "SPIRAL DEMO"};
     const CamParam *p = param();
     return p->type < sizeof n / sizeof *n ? n[p->type] : "OTHER";
 }
