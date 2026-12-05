@@ -101,6 +101,9 @@ void render_mesh2d_filter(const float (*xy)[2], const float (*uv)[2], int nvert,
 void render_clip_begin(void);
 void render_clip_volume(const float (*pos)[3], int nvert, const u16 *idx, int ntri, int inside);
 void render_clip_fill(void);
+/* VolumeModelDrawer: a closed volume (world triangles wound outward; inside: the eye in it) lighting the scene's
+ * surfaces within it by c0.rgb x (c0.a / 255)^2, added (the frame's alpha bit: after ClipArea's pass) */
+void render_light_volume(const float (*pos)[3], int nvert, const u16 *idx, int ntri, int inside, const u8 c0[4]);
 void render_text(float x, float y, const char *s);
 /* a fatal error printed and shown on screen for good (printf format); it does not return */
 void render_fatal(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));

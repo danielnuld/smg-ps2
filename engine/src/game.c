@@ -66584,6 +66584,7 @@ mario_model:
     draw_ice_steps();
     snow_draw(ce);
     foot_draw();
+    st_light_volumes(ce); /* DrawType_VolumeModel: LightCylinder's VolumeModelDrawer over the opaque scene */
     RESTQ(7);
     PROF(5);
     { float e3[3] = {ce.x, ce.y, ce.z}; fx_set_eye(e3); }

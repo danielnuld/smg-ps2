@@ -432,7 +432,7 @@ for _box, _item in (("TreasureBoxBlueChip", "BlueChip"), ("TreasureBoxYellowChip
 # WaterLeakPipe::init: its IceStepNoSlip (a ModelObj on its Top joint, its own collision, Start / End clips: game.c
 # update_leakpipes)
 EXTRA["WaterLeakPipe"] = EXTRA.get("WaterLeakPipe", ()) + ("IceStepNoSlip",)
-EXTRA.update({"TeresaMansionLightA": ("TeresaMansionGlaringLightA",), "TeresaMansionLightB": ("TeresaMansionGlaringLightB",),
+EXTRA.update({"TeresaMansionLightA": ("TeresaMansionGlaringLightA",), "TeresaMansionLightB": ("TeresaMansionGlaringLightB", "TeresaMansionGlaringLightBBloom"),
               "SandRiverLightA": ("SandRiverGlaringLightA",)})  # SwingLight::makeSubModels: its LightCylinder (statics.inc st_swlights_draw)
 SKINNED_OBJ += ("IceStepNoSlip",)
 SKINNED_OBJ += ("SandCapsulePressGround",)  # its MoveAway clip (DisappearDemo: game.c statics.inc st_scpress)
@@ -2750,6 +2750,7 @@ def placement(fs, galaxy, scenario):
     out.append(obj_anim_chunk(Path(fs), set(types), galaxy))
     out.append(btp_chunk(Path(fs), set(types)))
     out.append(brkc_chunk(Path(fs)))
+    out.append(volume_chunk(Path(fs), set(types)))
     wire = []
     grav = [g for g in (grav_record(o, paths, wire, i) for i, o in enumerate(keep)) if g]
     out.append(chunk(b"GRAV", struct.pack("<I", len(grav)) + b"".join(grav) + struct.pack(f"<{len(wire)}f", *wire)))
@@ -3154,6 +3155,52 @@ def brkc_chunk(fsp):
         if tr:
             out.append(name32(a) + struct.pack("<BBH", tr[0], 0, len(tr[1])) + b"".join(bytes(c) + b"\0" for c in tr[1]))
     return chunk(b"BRKC", struct.pack("<I", len(out)) + b"".join(out))
+
+
+# LightCylinder::initLightVolume: the placed class's "<class>LightVolume" model, VolumeModelDrawer's (render.c
+# render_light_volume)
+LIGHT_VOLUME = ("TeresaMansionLightA", "TeresaMansionLightB", "SandRiverLightA", "GravityLightA")
+
+
+def volume_mesh(bdl):
+    """a closed model's triangles (MR::drawSimpleModel: its shapes' positions as stored, the host's matrix alone) ->
+    (welded positions, triangles), wound outward (cross(b - a, c - a) out of the volume: its signed volume > 0)"""
+    import geom
+    col, pos, tris, ix = [], [], [], {}
+    geom.model(bdl, collect=col)
+    for p, tri, _ in col:
+        p = np.array(p, np.float64).reshape(-1, 3)
+        ids = []
+        for v in p:
+            k = tuple(np.round(v, 1))
+            if k not in ix:
+                ix[k] = len(pos)
+                pos.append(v)
+            ids.append(ix[k])
+        tris += [(ids[tri[i]], ids[tri[i + 1]], ids[tri[i + 2]]) for i in range(0, len(tri), 3)]
+    pos = np.array(pos)
+    vol = sum(np.dot(pos[a], np.cross(pos[b], pos[c])) for a, b, c in tris)
+    if vol < 0:
+        tris = [(a, c, b) for a, b, c in tris]
+    return pos, tris
+
+
+def volume_chunk(fsp, classes):
+    """VOLM: {u32 n}, n x {char model[32], u16 nv, u16 nt, f32 pos[nv][3], u16 idx[nt][3], padded to 4}"""
+    out = []
+    for c in LIGHT_VOLUME:
+        p = fsp / "ObjectData" / f"{c}LightVolume.arc"
+        if c not in classes or not p.exists():
+            continue
+        lfiles = {n.rsplit("/", 1)[-1].lower(): b for n, b in B.rarc_files(p.read_bytes())}
+        bdl = next((v for k, v in lfiles.items() if k.endswith((".bdl", ".bmd"))), None)
+        if bdl is None:
+            continue
+        pos, tris = volume_mesh(bdl)
+        e = name32(f"{c}LightVolume") + struct.pack(f"<HH{3 * len(pos)}f{3 * len(tris)}H", len(pos), len(tris),
+                                                    *pos.reshape(-1), *[i for t in tris for i in t])
+        out.append(e + bytes(-len(e) % 4))
+    return chunk(b"VOLM", struct.pack("<I", len(out)) + b"".join(out))
 
 
 def btp_chunk(fsp, classes):
