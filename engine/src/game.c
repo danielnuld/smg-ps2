@@ -189,6 +189,7 @@ static int walker_new_kind(const char *cls)
 static const Model *walker_new_model(int row);
 static void mk_update(Kuribo *k), mk_demo_update(void), mk_draw(Kuribo *k, const Model *md, Anim *a), mk_draw_extras(void), mk_begin_demo(int row);
 static int mk_noclip(const Kuribo *k);
+static int w_noclip_b(const Kuribo *k);
 int mk_shot(V3 p); /* IceMerameraKing (ice_meraking.inc) */
 static void ds_update(Kuribo *k), ds_draw(Kuribo *k, const Model *md, Anim *a); /* DharmaSambo (dharma.inc) */
 static int ds_shot(Kuribo *k, V3 at);
@@ -33060,9 +33061,9 @@ static void kanina_update(Kuribo *k)
         if (st == 0) {
             k->vel = vadd(vmul(k->ttarget, 6.0f), vmul(k->qy, 20.0f)); /* sWallHitReboundAcc / AccY */
             V3 v = vtangent(k->ttarget, k->qy);
-            if (vlen(v) > 1e-6f) k->front = vnorm(vcross(vnorm(v), k->qy)); /* makeQuatSideUp(v, up) */
+            if (vlen(v) > 1e-6f) k->qz = vnorm(vcross(vnorm(v), k->qy)); /* makeQuatSideUp(&_A4, v, up): the pose, not _D0 */
         }
-        w_se_lv(k, SE_EM_LV_KANINA_AWAY);
+        if (!red) w_se_lv(k, SE_EM_LV_KANINA_AWAY); /* startRunAwayLevelSound: a red one only in RunAwayReboundDirection */
         if (st > 10 && k->on_ground) w_nrv(k, KA_RUNREB);
         break;
     case KA_REBOUNDEACH:
@@ -33130,7 +33131,8 @@ static void kanina_update(Kuribo *k)
     /* sensors at Body: body 100, attack 80 */
     V3 body = w_joint(k, walker_new_model(k->row), 2, v3(0, 0, 0));
     int msg = mario_offence(k, body, 100.0f, k->grav);
-    if (player_mode == PM_INVINCIBLE && (msg == MSG_TRAMPLE || mario_touch(body, 100.0f))) { m_invincible_hit(body); ka_item(k); ka_kill(k); return; } /* invincible */
+    if (player_mode == PM_INVINCIBLE && msg == MSG_TRAMPLE) { mario_trample(); ka_item(k); ka_kill(k); return; } /* isMsgPlayerTrample while invincible: appearItemPunch, kill */
+    if (player_mode == PM_INVINCIBLE && mario_touch(body, 100.0f)) { m_invincible_hit(body); ka_blow(k, mario->pos); return; } /* receiveInvincibleAttack: doDamageFireBall */
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) { /* receiveTrample / receiveHipDrop: it guards */
         if (k->nrv != KA_ATTACK) {
             w_nrv(k, KA_GUARD);
@@ -38298,7 +38300,7 @@ static void update_kuribo(void)
 #endif
         Kuribo *k = &kuribo[i];
         if (k->state == KURIBO_DEAD || !row_shown(k->row)) continue;
-        if (k->clipped && k->kind != WALK_KARIKARI && !test_noclip && !(k->kind == WALK_BOMBTERESA && !k->lvt[1]) && !(k->kind == WALK_MERAKING && mk_noclip(k)) && !(k->kind == WALK_MERAMERA && k->lvt[2]) && !(k->kind == WALK_TERESA && k->lvt[1]) && !(k->kind == WALK_MKOOPA && k->lvt[2]) && !(k->kind == WALK_BOMBBIRD && bbd_noclip(k)) && !(k->kind == WALK_POIHANA && k->dir) && !(k->kind == WALK_GESSO && k->nrv == GE_WAIT && k->step >= 2) && !(k->kind == WALK_KARON && kr_pursuing(k)) && !(k->kind == WALK_BASABASA && k->nrv != BB_WAIT && k->nrv != BB_AIRWAIT)) { if (k->kind == WALK_MERAMERA) k->sstep = -1; continue; } /* (Karon's Pursue, BasaBasa out of Wait / AirWait: invalidateClipping) */ /* startClipped: no movement (Karikari may ride on Mario; a BombTeresa's invalidateClipping: lvt[1] 0) */
+        if (k->clipped && k->kind != WALK_KARIKARI && !test_noclip && !(k->kind == WALK_BOMBTERESA && !k->lvt[1]) && !(k->kind == WALK_MERAKING && mk_noclip(k)) && !(k->kind == WALK_MERAMERA && k->lvt[2]) && !(k->kind == WALK_TERESA && k->lvt[1]) && !(k->kind == WALK_MKOOPA && k->lvt[2]) && !(k->kind == WALK_BOMBBIRD && bbd_noclip(k)) && !(k->kind == WALK_POIHANA && k->dir) && !(k->kind == WALK_GESSO && k->nrv == GE_WAIT && k->step >= 2) && !(k->kind == WALK_KARON && kr_pursuing(k)) && !(k->kind == WALK_BASABASA && k->nrv != BB_WAIT && k->nrv != BB_AIRWAIT) && !w_noclip_b(k)) { if (k->kind == WALK_MERAMERA) k->sstep = -1; continue; } /* (Karon's Pursue, BasaBasa out of Wait / AirWait: invalidateClipping) */ /* startClipped: no movement (Karikari may ride on Mario; a BombTeresa's invalidateClipping: lvt[1] 0) */
         u32 c0 = cycles();
         update_kuribo_one(k);
         kprof[k->kind] += cycles() - c0; kprof_n[k->kind]++;
@@ -38377,6 +38379,11 @@ static int kr_fall_next(const Kuribo *k, int by_vel) /* isFallNextMove: isFallOr
 }
 static void kr_pieces(Kuribo *k) { drop_pieces(k->pos, vmul(k->grav, -1.0f), 3); w_se(k, SE_OJ_STAR_PIECE_BURST); } /* appearStarPiece 3, 10, 40 */
 static int kr_pursuing(const Kuribo *k) { return k->nrv == KR_PURSUE; } /* exePursue: invalidateClipping */
+static int w_noclip_b(const Kuribo *k) /* the walkers' invalidateClipping nerves (audit group B) */
+{
+    if (k->kind == WALK_KANINA) return k->nrv == KA_DAMAGEFB; /* exeDamageFireBall */
+    return 0;
+}
 static int kr_jet(Kuribo *k) /* isMsgJetTurtleAttack: startBlowHitSound, Broken */
 {
     if (k->nrv == KR_BROKEN || k->nrv == KR_STEPBROKEN || k->nrv == KR_DEATH || k->nrv == KR_SINKDOWN) return 0;
