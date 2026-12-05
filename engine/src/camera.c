@@ -822,6 +822,36 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = vadd(vadd(vmul(rs, y.x), vmul(ru, y.y)), vmul(rf, y.z));
         break;
     }
+    case CAM_CHARMED_TRIPOD_BOSS: { /* CameraCharmedTripodBoss.cpp calc (CamTranslatorCharmedTripodBoss: num1 the joint,
+                                     * up (unit; zero: Y) turned by the joint, wpoint the eye and axis.x / .y the turn
+                                     * about -X / Y in the frame at Mario looking away from the joint); in the world */
+        V3 u = near_zero(vec(p->up)) ? Y : vnorm(vec(p->up)), jp = v3(0, 0, 0);
+        float m[16];
+        if (p->num1 >= 0 && camera_tripod_joint && camera_tripod_joint(p->num1, m)) {
+            jp = v3(m[12], m[13], m[14]);
+            u = to_world(m, u, 0);
+        }
+        V3 tp = world_t->pos, f = vsub(tp, jp);
+        if (near_zero(f)) { *eye = type_eye; *up = type_up; break; } /* the pose kept */
+        f = vnorm(f);
+        V3 s = vcross(u, f);
+        if (near_zero(s)) { *eye = type_eye; *up = type_up; break; }
+        s = vnorm(s);
+        u = vcross(f, s);
+        /* mtx = (side, up, front | Mario) x RotY(axis.y) x Rot(-X, axis.x) */
+        V3 mx = v3(-1, 0, 0), wp = vec(p->wpoint);
+        V3 lz = rot_axis(rot_axis(v3(0, 0, 1), mx, p->axis[0]), Y, p->axis[1]);
+        V3 ly = rot_axis(rot_axis(Y, mx, p->axis[0]), Y, p->axis[1]);
+        V3 lp = rot_axis(rot_axis(wp, mx, p->axis[0]), Y, p->axis[1]);
+        V3 nf = vadd(vadd(vmul(s, lz.x), vmul(u, lz.y)), vmul(f, lz.z));
+        V3 nu = vadd(vadd(vmul(s, ly.x), vmul(u, ly.y)), vmul(f, ly.z));
+        V3 e = vadd(tp, vadd(vadd(vmul(s, lp.x), vmul(u, lp.y)), vmul(f, lp.z)));
+        V3 ww = vsub(e, vmul(nf, wp.z));
+        *eye = pose_m ? to_local(pose_m, e, 1) : e;
+        *watch = pose_m ? to_local(pose_m, ww, 1) : ww;
+        *up = pose_m ? to_local(pose_m, nu, 0) : nu;
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {

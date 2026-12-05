@@ -164,6 +164,19 @@ int main(void)
         assert(near_v(e, vadd(t.pos, v3(0, 1500 * sinf(0.3f), -1500 * cosf(0.3f))), 0.5f));
         assert(near_v(u, v3(0, cosf(0.3f), sinf(0.3f)), 1e-3f));
     }
+    { /* CAM_CHARMED_TRIPOD_BOSS: from joint 5 (its up the world's Z) to Mario on X: wpoint in (side Y, up Z, front X) */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_CHARMED_TRIPOD_BOSS; c.num1 = 5; c.up[1] = 1; c.wpoint[1] = 200; c.wpoint[2] = -800; c.flags = 12;
+        c.fovy = 45;
+        CamTarget t = {v3(1000, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        V3 e, w, u;
+        cam_run(&c, &t, 1, 3, &e, &w, &u);
+        assert(near_v(e, v3(200, 0, 200), 0.5f) && near_v(w, v3(1000, 0, 200), 0.5f) && near_v(u, v3(0, 0, 1), 1e-3f));
+        c.axis[1] = 1.5707963f; /* a quarter turn about Y: the eye's front from the side */
+        cam_run(&c, &t, 1, 3, &e, &w, &u);
+        assert(near_v(e, v3(1000, -800, 200), 0.5f) && near_v(w, v3(1000, 0, 200), 0.5f));
+    }
     camera_tripod_joint = NULL;
     printf("test_camera ok\n");
     return 0;
