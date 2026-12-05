@@ -1108,7 +1108,7 @@ static void kp_init(const Scene *s, const unsigned char *blob), kp_rebind(const 
 static int kp_blow(V3 c, float r, V3 *at); /* koopa.inc: a blow (sendMsgToEnemyAttackBlow) on Koopa's sensors */
 static int kp_demo(void);
 static int kp_shot(V3 p); /* koopa.inc: a star piece on its push sensors (tryKoopaReflectStarPiece) */
-static int bk_shot(V3 p);
+static int bk_shot(V3 p), tsp_shot(V3 p);
 static int bk_demo(void);
 enum { TN_WAITPLAYER, TN_GATEOPEN, TN_COCOON, TN_COCOONBREAK, TN_1STSTART, TN_1STJUMP, TN_ACTION1ST, TN_1STEND, TN_2NDSTART,
        TN_ACTION2ND, TN_DEATH, TN_WAITDEMO, TN_END };
@@ -50812,6 +50812,7 @@ static void update_shots(void)
         if (!hit && shell_shot(s->pos)) hit = 1; /* KoopaJrShipCannonShell: isMsgStarPieceAttack */
         if (!hit && kp_shot(s->pos)) hit = 2; /* Koopa: tryKoopaReflectStarPiece */
         if (!hit && bk_shot(s->pos)) hit = 2; /* BossKameck: isMsgStarPieceReflect */
+        if (!hit && tsp_shot(s->pos)) hit = 2; /* TombSpider: isMsgStarPieceReflect */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
@@ -61989,6 +61990,15 @@ static void tsp_sensors(void)
     float a = (tsp.rotz - 90.0f) * 0.0174533f;
     tsp_attack_pos(&tsp.spos[TSS_ATK], tsp.pos, v3(cosf(a), sinf(a), 0));
     for (int k = 0; k < 3; k++) { tsp_vital_mtx(k, m); tsp.spos[TSS_VITAL + k] = v3(m[12], m[13], z); }
+}
+/* TombSpider::receiveMsgPlayerAttack: a star piece (30) on any of its valid sensors is reflected (isMsgStarPieceReflect).
+ * The Mouth one left out (tsp_sensors: never placed here) */
+static int tsp_shot(V3 p)
+{
+    if (tsp.row < 0 || tsp.hidden) return 0;
+    for (int k = 0; k < TSS_N; k++)
+        if (k != TSS_MOUTH && tsp.sens[k] && vlen(vsub(p, tsp.spos[k])) <= tss_rad[k] + 30.0f) return 1;
+    return 0;
 }
 /* the sling attack's messages to its sensor k (TombSpider::receiveOtherMsg, by nerve) */
 static int tsp_chance_damage(void);
