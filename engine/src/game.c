@@ -1839,8 +1839,8 @@ static Anim *mario_anim;
 static Anim *mario_upper; /* MarioAnimator::mXanimePlayerUpper (m_upper) */
 /* ElectricRail (Petari ElectricRail.cpp, ElectricRailHolder.cpp): one segment per pair of rail points, arg0 rails
  * stacked 100 apart against gravity (default 1) */
-typedef struct { V3 a, b, c; int h, row, on; u32 lv; float s0; int mv; } Spark; /* c: its rail's box centre (calcRailClippingInfo), its sound's place;
-                                                                         * s0 its rail coord at a, mv its ElectricRailMoving + 1 */
+typedef struct { V3 a, b, c; int h, row, on; u32 lv; float s0; int mv, t; } Spark; /* c: its rail's box centre (calcRailClippingInfo);
+                                                                         * s0 its rail coord at a, mv its ElectricRailMoving + 1, t its Disappear's step (-1 Wait, over 20 Disappeared) */
 static Spark *erails;
 static int nerails;
 static const Model *m_erail, *m_fireball, *m_rock, *m_ermv, *m_erpoint;
@@ -1854,7 +1854,7 @@ static int nermv;
  * point arg0, arg0 (mRailHeight) of them stacked 100 apart against gravity, only the lowest with a shadow; and
  * ElectricRail::initShadow (arg1 > 0 or arg2 > 0): cylinders of 20 at the rail's start / end dropped arg2 (else arg1),
  * joined by a volume line (arg1) or the separators' strip, 40 wide and 300 deep along gravity (arg2) */
-typedef struct { V3 p; int row; char shadow; } ERPoint;
+typedef struct { V3 p; int row; char shadow, off; } ERPoint; /* off: its rail gone (mIsActive false: a push) */
 static ERPoint *erpts;
 static int nerpts;
 typedef struct { int row, strip; float drop; const float *pts; u32 np; int closed; } ERShadow;
@@ -3512,7 +3512,7 @@ void game_init(const Scene *s, const unsigned char *blob)
                 int h = r->type == t_ermv ? r->arg[3] : r->arg[0]; /* (ElectricRailMoving: arg3) */
                 erails[n].h = h > 0 ? (h < 8 ? h : 8) : 1;
                 erails[n].row = i;
-                erails[n].c = vmul(vadd(lo, hi), 0.5f); erails[n].on = 0; erails[n].lv = 0;
+                erails[n].c = vmul(vadd(lo, hi), 0.5f); erails[n].on = 0; erails[n].lv = 0; erails[n].t = -1;
                 erails[n].s0 = s0; s0 += vlen(vsub(erails[n].b, erails[n].a));
                 erails[n].mv = r->type == t_ermv ? nm + 1 : 0;
             }
@@ -3536,7 +3536,7 @@ void game_init(const Scene *s, const unsigned char *blob)
                     if (!pass) continue;
                     V3 p = v3(raw[3 * k], raw[3 * k + 1], raw[3 * k + 2]);
                     erpts[n].p = vadd(p, vmul(up_at(p, v3(0, 1, 0)), 100.0f * j));
-                    erpts[n].row = i; erpts[n].shadow = j == 0;
+                    erpts[n].row = i; erpts[n].shadow = j == 0; erpts[n].off = 0;
                 }
             }
             if (r->arg[1] > 0 || r->arg[2] > 0) {
@@ -48397,13 +48397,40 @@ static void update_pipes(void)
 /* ElectricRail: sensors of radius 30 at the rail point nearest Mario (and every 100 above it for stacked rails) shock
  * him unless he squats; SW_A on makes it vanish (listenStageSwitchOnA: disappear). ElectricRailMoving: the same sensors
  * only on its lit sections, its ElectricRailPoints at their ends; it vanishes in 20 frames (the planes 30 -> 0 wide,
- * calcNerveEaseInValue), its points stay. ponytail: ElectricRail's 20-frame shrink; ElectricRailMoving drawn as its
+ * calcNerveEaseInValue), its points stay (pushing, no longer shocking). ElectricRail the same (exeDisappear: SW_A or
+ * its demo action), its sound at the rail point nearest Mario (setTrans(_94): updateHitSensorPos). ponytail:
+ * ElectricRailMoving drawn as its
  * model stretched over its lit sections (not two planes along the whole rail, its texture scrolled by _9C, its alpha
  * _CC), its arg4 colour (BRK frame 0 / 1) not baked */
+static V3 erail_near(int i, V3 c) /* updateHitSensorPos: the point of rail i's row (from its first segment i) nearest c */
+{
+    V3 best = erails[i].a;
+    float bd = 3.4e38f;
+    for (int k = i; k < nerails && erails[k].row == erails[i].row; k++) {
+        V3 ab = vsub(erails[k].b, erails[k].a);
+        float t = fminf(fmaxf(vdot(vsub(c, erails[k].a), ab) / fmaxf(vdot(ab, ab), 1e-3f), 0.0f), 1.0f), d;
+        V3 q = vadd(erails[k].a, vmul(ab, t));
+        if ((d = vlen(vsub(c, q))) < bd) { bd = d; best = q; }
+    }
+    return best;
+}
+static void erail_vanish(int row) /* exeDisappear's first step: SE_OJ_ELEC_RAIL_VANISH, its sensors off, its points inactive */
+{
+    for (int i = 0; i < nerails; i++) {
+        if (erails[i].row != row) continue;
+        if (erails[i].t >= 0) return;
+        V3 q = erail_near(i, msens.c);
+        if (row_shown(row)) se_start(SE_OJ_ELEC_RAIL_VANISH, &q.x);
+        for (int k = i; k < nerails && erails[k].row == row; k++) erails[k].t = 0;
+        break;
+    }
+    for (int k = 0; k < nerpts; k++) if (erpts[k].row == row) erpts[k].off = 1;
+}
 static int erail_on(const Spark *e)
 {
     const Row *r = &sc->objs[e->row];
-    return row_shown(e->row) && !(r->sw[SW_A] >= 0 && sw_on(r, SW_A));
+    if (e->t < 0 && row_shown(e->row) && r->sw[SW_A] >= 0 && sw_on(r, SW_A)) erail_vanish(e->row); /* listenStageSwitchOnA */
+    return row_shown(e->row) && e->t < 0;
 }
 static float ermv_rep(const ERMove *m, float c) { c = fmodf(c, m->tot); return c < 0 ? c + m->tot : c; } /* getRepeatedCoord */
 static int ermv_valid(const ERMove *m, float c) /* isValidCoord: c within a lit section */
@@ -48451,24 +48478,27 @@ static void update_electric(void)
         Spark *e = &erails[i];
         if (i && erails[i - 1].row == e->row) continue;
         int on = erail_on(e);
-        if (on) e->lv = se_level(SE_OJ_LV_ELEC_RAIL_HAM, &e->c.x, e->lv);
-        else if (e->on && row_shown(e->row)) se_start(SE_OJ_ELEC_RAIL_VANISH, &e->c.x);
+        if (on) { V3 q = erail_near(i, msens.c); e->lv = se_level(SE_OJ_LV_ELEC_RAIL_HAM, &q.x, e->lv); } /* exeWait (at _94) */
         e->on = on;
     }
+    for (int i = 0; i < nerails; i++) if (erails[i].t >= 0 && erails[i].t <= 20) erails[i].t++; /* exeDisappear: Disappeared at step 20 */
     V3 c = msens.c;
     for (int i = 0; i < nermv; i++) { /* exeWait / exeDisappear: move; the points (35) shock even a squat, not once vanishing (_8D) */
         ERMove *m = &ermv[i];
         const Row *r = &sc->objs[m->row];
         if (!row_shown(m->row)) continue;
         if (m->t < 0 && r->sw[SW_A] >= 0 && sw_on(r, SW_A)) m->t = 0; /* listenStageSwitchOnA: disappear */
-        if (m->t > 20) continue; /* Disappeared */
-        ermv_move(m);
-        if (m->t >= 0) { m->t++; continue; }
+        if (m->t <= 20) ermv_move(m); /* (Disappeared: no move) */
+        if (m->t >= 0 && m->t <= 20) m->t++;
         V3 pt[2 * 64 + 2];
         int ends, n = m->nseg <= 64 ? ermv_points(m, pt, &ends) : 0, h = r->arg[3] > 0 ? (r->arg[3] < 8 ? r->arg[3] : 8) : 1;
         for (int k = 0; k < n; k++)
-            for (int j = 0; j < h; j++)
-                if (vlen(vsub(c, vadd(pt[k], vmul(up_at(pt[k], mario->up), 100.0f * j)))) < 35.0f + HIT_BODY_R) { mario_attack(ATK_ELECTRIC, pt[k]); return; }
+            for (int j = 0; j < h; j++) {
+                V3 q = vadd(pt[k], vmul(up_at(pt[k], mario->up), 100.0f * j));
+                if (vlen(vsub(c, q)) >= 35.0f + HIT_BODY_R) continue;
+                if (m->t < 0) { mario_attack(ATK_ELECTRIC, pt[k]); return; }
+                mario_push_out(q, 35.0f); /* ElectricRailMovingPoint::attackSensor: _8D off (exeDisappear) a push */
+            }
     }
 #ifdef ERPOINT_TEST
     { static int tt; static const Scene *ts; if (ts != sc) { ts = sc; tt = 0; }
@@ -48485,8 +48515,7 @@ static void update_electric(void)
                                      * rail has disappeared (mIsActive off) a push */
         const ERPoint *q = &erpts[i];
         if (!row_shown(q->row) || vlen(vsub(c, q->p)) >= 35.0f + HIT_BODY_R) continue;
-        const Row *r = &sc->objs[q->row];
-        if (!(r->sw[SW_A] >= 0 && sw_on(r, SW_A))) { mario_attack(ATK_ELECTRIC, q->p); return; }
+        if (!q->off) { mario_attack(ATK_ELECTRIC, q->p); return; }
         mario_push_out(q->p, 35.0f);
     }
     if (mario->squat) return;
@@ -52001,9 +52030,8 @@ static void dx_cast_hook(int row, int type, int part)
         return;
     }
     if (type == 0 && !strcmp(cls, "GCaptureTarget")) { gcap_appear(row); return; } /* GCaptureTarget::appear (update_gcap_targets) */
-    if (type == 3 && !strcmp(cls, "ElectricRail")) { /* ElectricRailNrvDisappear: SE_OJ_ELEC_RAIL_VANISH at its first step (ponytail: gone at once, its points with it: no 20-frame shrink, the points do not stay) */
-        se_start(SE_OJ_ELEC_RAIL_VANISH, sc->objs[row].pos);
-        row_dead[row] = 1; sw_changed = 1;
+    if (type == 3 && !strcmp(cls, "ElectricRail")) { /* ElectricRailNrvDisappear: its 20-frame shrink, its points stay */
+        erail_vanish(row);
         return;
     }
     if (type == 2 || type == 3) printf("demo: no %s for %s\n", type == 2 ? "functor" : "nerve", cls);
@@ -65031,7 +65059,8 @@ void game_draw(void)
     for (int i = 0; i < nerails; i++) { /* the 600-long rail model stretched over each segment (a moving one's lit pieces) */
         const Spark *e = &erails[i];
         const ERMove *mv = e->mv ? &ermv[e->mv - 1] : NULL;
-        if (mv ? !row_shown(e->row) || mv->t > 20 || !m_ermv : !erail_on(e) || !m_erail) continue; /* exeDisappeared: hideModel */
+        int vt = mv ? mv->t : e->t;
+        if (!row_shown(e->row) || vt > 20 || !(mv ? m_ermv : m_erail)) continue; /* exeDisappeared: hideModel */
         float sl = vlen(vsub(e->b, e->a));
         for (int piece = 0; piece < (mv ? 2 * mv->nseg : 1); piece++) {
         V3 pa = e->a, pb = e->b;
@@ -65054,8 +65083,8 @@ void game_draw(void)
         m[0] = x.x; m[1] = x.y; m[2] = x.z;
         m[4] = y.x; m[5] = y.y; m[6] = y.z;
         m[8] = z.x * len / 600.0f; m[9] = z.y * len / 600.0f; m[10] = z.z * len / 600.0f;
-        if (mv && mv->t >= 0) { /* exeDisappear: _F0 = calcNerveEaseInValue(20, 30, 0) */
-            float w = cosf(fminf(mv->t / 20.0f, 1.0f) * 1.5707963f); /* 1 - getEaseInValue's 1 - cos */
+        if (vt >= 0) { /* exeDisappear: _F0 (ElectricRail: mEaseIn) = calcNerveEaseInValue(20, 30, 0) */
+            float w = cosf(fminf(vt / 20.0f, 1.0f) * 1.5707963f); /* 1 - getEaseInValue's 1 - cos */
             for (int j = 0; j < 3; j++) { m[j] *= w; m[4 + j] *= w; }
         }
         for (int k = 0; k < e->h; k++) {
