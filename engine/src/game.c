@@ -32314,12 +32314,12 @@ static float w_rail_nearest(const float *p, u32 n, V3 q) /* moveCoordToNearestPo
  * spin, trample, hip drop or star piece in flight: its bomb gone, 10 / 20 off him, Damage, Fall (0 / 1.2 / 0.98) to the
  * ground: SwoonStart, Swoon 240, SwoonEnd (back up from 30: a jump of 10, doFly, 5 over the ground) to FlyOnRail;
  * swooning, a trample or hip drop: Trample (DownStep, at 36 a coin 100 up: dead); a spin or a kick: Blow
- * (SpinHitController 25 / 20 / 4, 1.5, 30 / 40, three star pieces). A SinkDeath floor: SinkDown (dead at its end).
+ * (SpinHitController 25 / 20 / 4, 1.5, 30 / 40, three star pieces). A SinkDeath floor: SinkDown (dead at its end);
+ * pressed between a roof and the ground: Trample.
  * The bomb: Hold (Normal), then Wait 150 (Signal): gravity 1.2, rebounds 0.4 above 5 (SE_EM_BOMBBIRDBOMB_LAND from
  * 5.5; on an AreaMove / RailMove floor it takes the floor's move instead: SE_EM_BOMBBIRDBOMB_LAND_SAND); swooning the
  * bird is carried by such a floor too (area_rail_vel); touching Mario it explodes on him; then Explosion (its sensor eased out to 280 in 10, killed after 20; a strong
  * rumble / camera shake by distance 800 / 1200 / 2000). ponytail: no star pointer bind (WalkerStateBindStarPointer),
- * no press between roof and ground (isPressedRoofAndGround: the walker binder keeps no roof nor its press sensor),
  * the ground under it a line probe (bb_ground), the bomb's BRKs
  * (Normal / Signal: BRKs are baked) and its turning quaternion (_9C stays zero) */
 enum { BD_FLY, BD_SEARCH, BD_ATTACK, BD_BLOW, BD_ESCAPE, BD_DAMAGE, BD_FALL, BD_SWOONSTART, BD_SWOON, BD_SWOONEND, BD_TRAMPLE, BD_SINKDOWN };
@@ -32433,6 +32433,7 @@ static void bbd_update(Kuribo *k)
     asc_core(&k->lvt[2], &k->timer, &k->len, &k->lva[0], bbd_asc); /* control: mScaleController->updateNerve */
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     if (k->nrv != BD_BLOW && k->nrv != BD_TRAMPLE && k->nrv != BD_SINKDOWN && k->on_ground && (k->lvt[1] & 0x3F) == 25) w_nrv(k, BD_SINKDOWN); /* isBindedGroundSinkDeath */
+    else if (k->nrv != BD_TRAMPLE && k->pressed) w_nrv(k, BD_TRAMPLE); /* isPressedRoofAndGround */
     int swb = r->sw[SW_B] >= 0 && sw_on(r, SW_B), demo = pd.name != NULL;
     int st = ++k->step;
     switch (k->nrv) {
