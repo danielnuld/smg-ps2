@@ -91,6 +91,10 @@ void render_grid(const float (*pos)[3], const float (*shift)[3], float k_shift, 
 /* render_mesh on the screen: x 0..640, y 0..448 (HUD units), over everything; colour 0xAABBGGRR (0x80 = 1.0)
  * modulating the texture, additive (Cs x As + Cd) or blended */
 void render_mesh2d(const float (*xy)[2], const float (*uv)[2], int nvert, const u16 *idx, int ntri, u16 tex, u32 rgba, int add);
+/* a screen filter's material over the frame: tex an intensity (PSMT8, index I), lerp(c0, c1, I) multiplying it (mode
+ * 2) or weighing it by its alpha (mode 3: Cs (1 - As) + Cd As) */
+void render_mesh2d_filter(const float (*xy)[2], const float (*uv)[2], int nvert, const u16 *idx, int ntri, u16 tex,
+                          const u8 c0[4], const u8 c1[4], int mode);
 /* ClipArea / FallOutFieldDraw (render.c): begin (every pixel outside), each volume's front then back faces (world
  * triangles, outward winding: its front then back faces; inside: the camera in it), nearest volume first, then the
  * fill (black, far depth) */

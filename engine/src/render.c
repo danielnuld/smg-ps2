@@ -2889,6 +2889,70 @@ void render_mesh2d(const float (*xy)[2], const float (*uv)[2], int nvert, const 
     }
 }
 
+/* a screen filter's material (lyt.c, lyt.py SCREEN_FILTER: GalaxyCometScreenFilter): texture tex an intensity I
+ * (PSMT8, its index I), the colour lerp(c0, c1, I / 255) (the default TEV) through a CLUT of ours uploaded under
+ * render_i8_*'s (I8_CBP) in the chain. Mode 2 (GX_BL_DSTCLR, ZERO) multiplies the frame by it: the GS blend has no
+ * Cs x Cd, so a pass a channel (FBMSK) with that channel's lerp as the alpha, Cd x As; mode 3 (GX_BL_INVSRCALPHA,
+ * SRCALPHA): Cs (1 - As) + Cd As, one pass. ponytail: three full-screen passes for a multiply */
+static qword_t flt_clut[3][6 + 64] __attribute__((aligned(64)));
+static u8 flt_key[9];
+void render_mesh2d_filter(const float (*xy)[2], const float (*uv)[2], int nvert, const u16 *idx, int ntri, u16 tex,
+                          const u8 c0[4], const u8 c1[4], int mode)
+{
+    if (tex == NO_TEX || tex >= tex_scene->ntex || !T8(tex_scene->tex[tex].e)) return;
+    int np = mode == 2 ? 3 : 1;
+    u8 key[9] = {c0[0], c0[1], c0[2], c0[3], c1[0], c1[1], c1[2], c1[3], (u8)mode};
+    if (memcmp(key, flt_key, sizeof key)) { /* (once a scene: the chain that sent the old ones done first) */
+        dma_channel_wait(DMA_CHANNEL_VIF1, 0);
+        memcpy(flt_key, key, sizeof key);
+        for (int p = 0; p < np; p++) {
+            u32 *c = (u32 *)&flt_clut[p][6];
+            for (int i = 0; i < 256; i++) {
+                u32 v[4]; /* lerp(c0, c1, I), 0..255; the alpha 0x80 = 1 (CSM1's order) */
+                for (int k = 0; k < 4; k++) v[k] = (u32)(c0[k] * (255 - i) + c1[k] * i + 127) / 255;
+                u32 a = ((mode == 2 ? v[p] : v[3]) * 128 + 127) / 255;
+                c[(i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1] = (mode == 2 ? 0x808080u : v[0] | v[1] << 8 | v[2] << 16) | a << 24;
+            }
+            i8_header(flt_clut[p], I8_CBP, 1, GS_PSM_32, 16, 16, 64);
+        }
+        SyncDCache(flt_clut, (u8 *)flt_clut + sizeof flt_clut);
+    }
+    tex_need(tex);
+    const TexEntry *e = tex_scene->tex[tex].e;
+    for (int p = 0; p < np; p++) {
+        if (packet2_get_qw_count(vif[cur]) + 16 > PACKET_QW)
+            flush_vif();
+        i8_ref(flt_clut[p], 70);
+        ad_open(16 + 6 * ntri);
+        AD(0, GS_REG_TEXFLUSH);
+        AD(GS_SET_TEX0(tex_block[tex] + 4, TBW(e), GS_PSM_8, e->tw, e->th, 1, 0, I8_CBP, GS_PSM_32, 0, 0, 1), GS_REG_TEX0);
+        AD(GS_SET_TEX1(1, 0, 1, 1, 0, 0, 0), GS_REG_TEX1);
+        AD(GS_SET_CLAMP(1, 1, 0, 0, 0, 0), GS_REG_CLAMP);
+        AD(mode == 2 ? GS_SET_ALPHA(1, 2, 0, 2, 0) : GS_SET_ALPHA(1, 0, 0, 0, 0), GS_REG_ALPHA);
+        AD(GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST);
+        AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+        AD(GS_SET_FRAME(frame[back].address >> 11, SCREEN_W >> 6, FB_PSM, mode == 2 ? ~(0xFFu << 8 * p) : 0), GS_REG_FRAME);
+        AD(GS_SET_PRIM(PRIM_TRIANGLE, 0, 1, 0, 1, 0, 1, 0, 0), GS_REG_PRIM);
+        AD(GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, 0x3F800000), GS_REG_RGBAQ);
+        for (int t = 0; t < ntri; t++) {
+            const u16 *ix = idx + 3 * t;
+            if (ix[0] >= nvert || ix[1] >= nvert || ix[2] >= nvert) continue;
+            for (int v = 0; v < 3; v++) {
+                const float *q = uv[ix[v]], *s = xy[ix[v]];
+                float x = 2048.0f - SCREEN_W / 2 + s[0], y = 2048.0f - SCREEN_H / 2 + s[1] * YS;
+                x = fminf(fmaxf(x, 0.0f), 4095.0f); y = fminf(fmaxf(y, 0.0f), 4095.0f);
+                AD(GS_SET_UV((int)(q[0] * e->w * 16) & 0x3FFF, (int)(q[1] * e->h * 16) & 0x3FFF), GS_REG_UV);
+                AD(GS_SET_XYZ((int)(x * 16), (int)(y * 16), Z_MAX), GS_REG_XYZ2);
+            }
+        }
+        AD(GS_SET_FRAME(frame[back].address >> 11, SCREEN_W >> 6, FB_PSM, 0), GS_REG_FRAME);
+        AD(GS_SET_TEST(1, ATEST_METHOD_GREATER, 0, 0, 0, 0, 1, ZTEST_METHOD_GREATER_EQUAL), GS_REG_TEST);
+        AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 0), GS_REG_ZBUF);
+        ad_close();
+    }
+    cur_tex = -1; /* TEX0, ALPHA, TEST changed */
+}
+
 /* the frame's world finished now: its blended groups and the bloom (render_end's), then the 2D queued so far; what is
  * drawn after (a pause menu's layouts) covers them */
 void render_world_done(void)
