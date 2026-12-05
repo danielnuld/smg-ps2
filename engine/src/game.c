@@ -5116,8 +5116,9 @@ static void update_prom(void)
  * SoftTouchWait until he is not a bee (HardTouch) or off it (Wait); else HardTouch (ThroughMario, DISAPPEAR, its
  * collision off, a middle rumble and shakeCameraNormal; at its end hidden), Recover (at step 60 shown, Appear,
  * RECOVER; its end: collision back, Wait). row_turn its nerve (0 Wait, 1 SoftTouch, 2 SoftTouchWait, 3 HardTouch,
- * 4 Recover), row_step its step, row_coord its turned angle. ponytail: no rail mover / posture, no low model LOD, no
- * shadow */
+ * 4 Recover), row_step its step, its turned angle in Inst.cspd. On a rail: its MapPartsRailMover (update_railers) and
+ * MapPartsRailPosture (mMovePosture 2: its rail's way ahead). ponytail: no low model LOD (LodCtrlPlanet), no shadow */
+static V3 rail_tan(const float *p, int n, float d);
 static void carry(const float old[16], const Inst *in);
 static int bf_stopped(const Inst *in, const char *clip) /* isBckStopped: its one-time clip over */
 {
@@ -5169,10 +5170,27 @@ static void update_beeflowers(void)
         }
         *t = (unsigned short)(st + 1);
         float bc = (r->arg[0] != -1 ? (float)r->arg[0] : 50.0f) / 100.0f; /* getJMapInfoArg0NoInit, / 100 */
-        row_coord[in->row] += bc; /* control: _8C.concat(makeRotate(Y, _BC)) */
-        float base[16], rot[16], old[16], a = row_coord[in->row] * 0.0174533f;
+        in->cspd += bc; /* control: _8C.concat(makeRotate(Y, _BC)) (its turned angle; row_coord: its rail mover's) */
+        float base[16], rot[16], old[16], a = in->cspd * 0.0174533f;
         memcpy(old, in->m, 64);
         mat_translate_rot_scale(base, r->pos, r->rot, r->scale);
+        if (in->railer) { /* its MapPartsRailMover (update_railers: its place) and MapPartsRailPosture (mMovePosture 2):
+                           * front the rail's way (to its end, or back), up against the gravity made square to it */
+            const float *pts = (const float *)(in->railer + 24);
+            V3 p = v3(in->m[12], in->m[13], in->m[14]), up = up_at(p, mario->up), f = rail_tan(pts, (int)*(const u32 *)(in->railer + 8), row_coord[in->row]);
+            if (row_rdir[in->row] < 0) f = vmul(f, -1.0f);
+            if (vlen(vcross(f, up)) > 1e-4f) {
+                f = vnorm(f);
+                V3 side = vnorm(vcross(up, f));
+                up = vnorm(vcross(f, side));
+                for (int c = 0; c < 3; c++) {
+                    base[c] = (c == 0 ? side.x : c == 1 ? side.y : side.z) * r->scale[0];
+                    base[4 + c] = (c == 0 ? up.x : c == 1 ? up.y : up.z) * r->scale[1];
+                    base[8 + c] = (c == 0 ? f.x : c == 1 ? f.y : f.z) * r->scale[2];
+                }
+            }
+            base[12] = p.x; base[13] = p.y; base[14] = p.z;
+        }
         mat_identity(rot);
         rot[0] = rot[10] = cosf(a);
         rot[8] = sinf(a); rot[2] = -rot[8];
@@ -7067,7 +7085,7 @@ static void game_rebind_(void)
         }
         if (in->seesaw == 2 && r->arg[6] != 0) in->seesaw = 3; /* setupInitInfoSeesaw: RotateAxis 0 the one axis rotator, else the two axis one */
         if (in->seesaw) { in->rotor = 0; seesaw_matrix(in); }
-        in->railer = scene_blob_g && ((r->arg[7] > 0 && (r->arg[7] >> 30 & 1)) || in->eyebeamer || st_rail_obj(name) || !strcmp(name, "OceanSmallTurtle") || in->hazard == 1) && r->path >= 0 ? /* (st_rail_obj: an objinfo RailMoveObj; OceanSmallTurtle's createMapPartsRailMoverForMercator; SpaceMine: setupRailMover) */
+        in->railer = scene_blob_g && ((r->arg[7] > 0 && (r->arg[7] >> 30 & 1)) || in->eyebeamer || in->beeflower || st_rail_obj(name) || !strcmp(name, "OceanSmallTurtle") || in->hazard == 1) && r->path >= 0 ? /* (st_rail_obj: an objinfo RailMoveObj; OceanSmallTurtle's createMapPartsRailMoverForMercator; SpaceMine: setupRailMover) */
                      find_path(scene_blob_g, r->zone, r->path) : NULL;
         in->kcl = scene_kcl(s, name);
         in->kmove = -1; in->kparent = -1; in->movelimit = 0;
