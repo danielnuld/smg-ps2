@@ -56962,7 +56962,10 @@ static void dm_camera_update(void)
     dm.zc = vadd(dm.zs, vmul(vsub(dm.ze, dm.zs), dm.ease));
     dm.tc = vadd(dm.ts, vmul(vsub(dm.te, dm.ts), dm.ease));
     dm.uc = vadd(dm.us, vmul(vsub(dm.ue, dm.us), dm.ease));
-    if (!adds.cam) camera_set_override(1, dm.zc, dm.tc, vnorm(dm.uc), 60.0f); /* cFovy; the jump out's camera animation over it */
+    /* setProgrammableCameraParam(Fovy cFovy) on the camera appear() started: startActorCameraProgrammable over
+     * getSelectStartFrame 60 from the game camera (the jump out's camera animation over it) */
+    camera_prog_start(dm.tc, dm.zc, vnorm(dm.uc), 60);
+    camera_prog_fovy(60.0f);
 }
 
 /* --- AstroDomeGalaxySelector --- */
@@ -57113,7 +57116,7 @@ static void dm_msg(int msg)
         dn_set(&dm.hd, HD_DISAPPEAR);
         for (int i = 0; i < dm.ng; i++) dn_init(&dm.g[i].n, MG_DEAD);
         dn_init(&dm.cc, CC_DEAD);
-        camera_set_override(0, v3(0, 0, 0), v3(0, 0, 0), v3(0, 1, 0), 45.0f);
+        camera_prog_end(60); /* AstroDomeCameraController::kill: endActorCameraProgrammable(-1): back over 60 */
         dn_set(&dm.bs, BS_BINDEND);
         break;
     case M_CONFIRM_START:
