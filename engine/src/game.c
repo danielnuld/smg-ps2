@@ -1108,7 +1108,7 @@ static void kp_init(const Scene *s, const unsigned char *blob), kp_rebind(const 
 static int kp_blow(V3 c, float r, V3 *at); /* koopa.inc: a blow (sendMsgToEnemyAttackBlow) on Koopa's sensors */
 static int kp_demo(void);
 static int kp_shot(V3 p); /* koopa.inc: a star piece on its push sensors (tryKoopaReflectStarPiece) */
-static int bk_shot(V3 p), tsp_shot(V3 p);
+static int bk_shot(V3 p), tsp_shot(V3 p), sfk_shot(V3 p);
 static int bk_demo(void);
 enum { TN_WAITPLAYER, TN_GATEOPEN, TN_COCOON, TN_COCOONBREAK, TN_1STSTART, TN_1STJUMP, TN_ACTION1ST, TN_1STEND, TN_2NDSTART,
        TN_ACTION2ND, TN_DEATH, TN_WAITDEMO, TN_END };
@@ -50813,6 +50813,7 @@ static void update_shots(void)
         if (!hit && kp_shot(s->pos)) hit = 2; /* Koopa: tryKoopaReflectStarPiece */
         if (!hit && bk_shot(s->pos)) hit = 2; /* BossKameck: isMsgStarPieceReflect */
         if (!hit && tsp_shot(s->pos)) hit = 2; /* TombSpider: isMsgStarPieceReflect */
+        if (!hit && sfk_shot(s->pos)) hit = 2; /* SkeletalFishBoss (its head), SkeletalFishGuard: isMsgStarPieceReflect */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
