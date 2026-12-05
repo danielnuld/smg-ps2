@@ -40706,6 +40706,7 @@ static int enemy_attack_breaks(int i, int dry)
     const Inst *in = &insts[i];
     if (row_dead[in->row]) return 1;
     const char *cls = sc->types + 32 * sc->objs[in->row].type;
+    if (!strcmp(cls, "SpiderMapBlock")) { if (!dry) break_inst(in, 1); return 1; } /* SpiderMapBlock::receiveMsgEnemyAttack: any, kill */
     if (in->breaks != 1 || (strcmp(cls, "WoodBox") && strcmp(cls, "PunchBox") && (strncmp(cls, "CrystalCage", 11) || cls[11] == 'L'))) return 0;
     if (!dry) break_inst(in, 1);
     return 1;
@@ -40714,7 +40715,8 @@ static int explosion_breaks_inst(int i)
 {
     if (pol_inst_explosion(i)) return 1; /* Polta's ground rocks */
     if (i < 0 || i >= ninsts || row_dead[insts[i].row]) return 0;
-    if (insts[i].breaks != 5 && (insts[i].breaks != 1 || (strcmp(sc->types + 32 * sc->objs[insts[i].row].type, "WoodBox") &&
+    if (insts[i].breaks != 5 && strcmp(sc->types + 32 * sc->objs[insts[i].row].type, "SpiderMapBlock") && /* (its receiveMsgEnemyAttack: any) */
+        (insts[i].breaks != 1 || (strcmp(sc->types + 32 * sc->objs[insts[i].row].type, "WoodBox") &&
                                                            strcmp(sc->types + 32 * sc->objs[insts[i].row].type, "PunchBox")))) return 0; /* (PunchBox::receiveMsgEnemyAttack:
         * its body sensor is invalid, so only an attack sent to the sensor of its collision reaches it) */
     break_inst(&insts[i], 1);
