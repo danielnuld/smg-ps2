@@ -57422,23 +57422,40 @@ static void dome_update(void)
 static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed galaxy's select ring */
 {
     if (!dm.on || dn_is(&dm.sel, SS2_NONE)) return;
+    /* AstroDomeOrbit::draw (alive with its galaxy, NotSelected too): a box tube cWidth 100 x cHeight 50 round the
+     * handle's place in cDevideNum 64 steps, drawCelling top / bottom and drawSide outer / inner, its colour cColor
+     * added (GX_BL_ONE, ONE), GX_CULL_BACK: a face drawn when the camera is on its outer side. ponytail: no bloom
+     * pass (drawBloom: cBloomColor 0x00B464, 131 x 60) */
     static float pos[2 * 65][3];
     static u16 idx[64 * 6];
+    V3 hp = dm.hpos, ce = dm_cam_pos();
     for (int i = 0; i < dm.ng; i++) {
-        if (dn_is(&dm.g[i].n, MG_DEAD) || dn_is(&dm.g[i].n, MG_NOTSELECTED)) continue;
+        if (dn_is(&dm.g[i].n, MG_DEAD)) continue;
         Mx r = mx_rot_xyz(dm.g[i].orbit_rot), m = mx_mul(dm_handle_mtx(), &r);
-        for (int k = 0; k <= 64; k++) {
-            float a = k * 6.2831853f / 64;
-            V3 c = v3(cosf(a), 0, sinf(a)), p0 = mx_ap(&m, vmul(c, dm.g[i].radius - 50.0f)), p1 = mx_ap(&m, vmul(c, dm.g[i].radius + 50.0f));
-            pos[2 * k][0] = p0.x; pos[2 * k][1] = p0.y; pos[2 * k][2] = p0.z;
-            pos[2 * k + 1][0] = p1.x; pos[2 * k + 1][1] = p1.y; pos[2 * k + 1][2] = p1.z;
+        V3 d = vsub(ce, m.p), cl = v3(vdot(d, m.x), vdot(d, m.y), vdot(d, m.z)); /* the camera in the orbit's frame */
+        cl = vsub(cl, hp);
+        float rad = dm.g[i].radius;
+        for (int f = 0; f < 4; f++) { /* 0 top, 1 bottom, 2 outer side, 3 inner side */
+            if ((f == 0 && cl.y <= 25.0f) || (f == 1 && cl.y >= -25.0f)) continue;
+            int n = 0;
+            for (int k = 0; k <= 64; k++) {
+                float a = k * 6.2831853f / 64;
+                V3 c = v3(cosf(a), 0, sinf(a)), q0, q1;
+                if (f < 2) { float y = f ? -25.0f : 25.0f; q0 = vadd(vmul(c, rad - 50.0f), v3(0, y, 0)); q1 = vadd(vmul(c, rad + 50.0f), v3(0, y, 0)); }
+                else { float rr = f == 2 ? rad + 50.0f : rad - 50.0f; q0 = vadd(vmul(c, rr), v3(0, 25.0f, 0)); q1 = vadd(vmul(c, rr), v3(0, -25.0f, 0)); }
+                q0 = mx_ap(&m, vadd(q0, hp)); q1 = mx_ap(&m, vadd(q1, hp));
+                pos[2 * k][0] = q0.x; pos[2 * k][1] = q0.y; pos[2 * k][2] = q0.z;
+                pos[2 * k + 1][0] = q1.x; pos[2 * k + 1][1] = q1.y; pos[2 * k + 1][2] = q1.z;
+                if (k == 64) break;
+                if (f >= 2) { /* a side's segment faces the camera: its normal (outward / inward) at the segment's middle */
+                    float am = (k + 0.5f) * 6.2831853f / 64, s = cl.x * cosf(am) + cl.z * sinf(am);
+                    if (f == 2 ? s <= rad + 50.0f : s >= rad - 50.0f) continue;
+                }
+                u16 v = (u16)(2 * k), *q = idx + 6 * n++;
+                q[0] = v; q[1] = v + 1; q[2] = v + 2; q[3] = v + 1; q[4] = v + 3; q[5] = v + 2;
+            }
+            if (n) render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 2 * n, NO_TEX, 2, 0x80FFB113u); /* 0x13B1FF */
         }
-        for (int k = 0; k < 64; k++) {
-            u16 a = (u16)(2 * k);
-            u16 *q = idx + 6 * k;
-            q[0] = a; q[1] = a + 1; q[2] = a + 2; q[3] = a + 1; q[4] = a + 3; q[5] = a + 2;
-        }
-        render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 128, NO_TEX, 2, 0x80FFB113u); /* 0x13B1FF */
     }
     int p = dm_galaxy_pointed();
     if (p >= 0 && dm.m_select && dn_is(&dm.g[p].n, MG_WAIT)) { /* mPosMtx: facing the camera */
