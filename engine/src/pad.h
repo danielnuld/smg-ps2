@@ -19,6 +19,14 @@ float pad_ly(void);
 /* Right stick, same convention: the star pointer's stand-in (game.c cursor) */
 float pad_rx(void);
 float pad_ry(void);
+/* The second pad (port 1), the 2P star pointer's (co-star): connected, buttons, sticks as the first's. No rumble */
+int pad2_on(void);
+int pad2_held(u32 mask);
+int pad2_pressed(u32 mask);
+float pad2_lx(void);
+float pad2_ly(void);
+float pad2_rx(void);
+float pad2_ry(void);
 /* Rumble (Petari WPadRumble): MR::tryRumblePad* start a pattern (gRumblePatternTable's, in this order); 0 if it is
  * already playing. pad_update steps it (WPad::update); pad_rumble_stop clears every channel (WPadRumble::stop) */
 enum { RUMBLE_VERY_STRONG_LONG, RUMBLE_VERY_STRONG, RUMBLE_STRONG, RUMBLE_MIDDLE, RUMBLE_WEAK, RUMBLE_VERY_WEAK,

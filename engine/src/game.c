@@ -930,6 +930,12 @@ static int cur_idle = 1000;             /* frames since the pointer was last use
 #else
 static int cur_idle;                    /* test builds: always pointing */
 #endif
+/* The 2P star pointer (WPAD_CHAN1, co-star) on the second pad, as the 1P one on the first (update_cursor2) */
+static float cur2_x = 320, cur2_y = 224, cur2_vx, cur2_vy;
+static int cur2_idle = 1000;
+static int p2_pointing(V3 p, float rad); /* MR::isStarPointerPointing2P: its ray within rad of p */
+static int p2_press(V3 p, float rad);    /* MR::isStarPointerPointing2POnPressButton (A held) */
+static int p2_mario(int trig);           /* MarioActor's target (80 at 80 up) pointed by 2P; trig: with A pressed */
 static struct { int phase, t, target; V3 vel; float power, k; V3 pos, e4, f0, fc; Quat bc; float gap, cpx, cpy; } gcap; /* GCapture (gcap_update); k: _128 the ribbon's reach; pos its mPosition while bound, e4 / gap _E4 / _124 (the gap fill), bc / f0 / fc _BC / _F0 / _FC (Mario's pose and its spin), cpx / cpy the pointer last frame */
 static int test_r2; /* test builds: R2 held */
 static int test_noclip; /* test builds: the walkers move though clipped (game_test_unclip) */
@@ -51259,6 +51265,68 @@ static void update_piece_flights(void)
         pc->pos = vadd(pc->pos, vel);
     }
 }
+static void pointer_collect(void) /* StarPiece::tryGotJudge: the pieces the pointer passes over (isStarPointerPointing1Por2P) */
+{
+    for (int i = 0; i < npieces && cur_idle < 300; i++)
+        if (pickup_on(&pieces[i], 1) && piece_pointer_ok(&pieces[i]) && cursor_sees(pieces[i].pos, 24.0f)) {
+            if (piece_go_to_player(i)) continue; /* tryGotJudge: goToPlayer */
+            pieces[i].alive = PICK_GONE;
+            got_pieces++;
+            fx_at(FX_STARPIECE_STARPIECEGET, pieces[i].pos, up_at(pieces[i].pos, mario->up));
+            se_start(SE_SY_STAR_PIECE_GET, NULL);
+        }
+}
+static void cur_swap(void) /* the 2P pointer in the 1P one's place (cursor_ray, cursor_sees, shoot_piece read cur_*) */
+{
+    float t = cur_x; cur_x = cur2_x; cur2_x = t;
+    t = cur_y; cur_y = cur2_y; cur2_y = t;
+    t = cur_vx; cur_vx = cur2_vx; cur2_vx = t;
+    t = cur_vy; cur_vy = cur2_vy; cur2_vy = t;
+    int i = cur_idle; cur_idle = cur2_idle; cur2_idle = i;
+}
+static int p2_a_held(void) { return pad2_on() && pad2_held(PAD_CROSS | PAD_R2); }    /* testCorePadButtonA(1) */
+static int p2_a_trig(void) { return pad2_on() && pad2_pressed(PAD_CROSS | PAD_R2); } /* testCorePadTriggerA(1) */
+static int p2_pointing(V3 p, float rad)
+{
+    if (cur2_idle >= 300) return 0; /* isStarPointerInScreen(1) */
+    V3 o, d;
+    cur_swap(); cursor_ray(&o, &d); cur_swap();
+    V3 to = vsub(p, o);
+    float z = vdot(to, d);
+    return z > 0 && vlen(vsub(to, vmul(d, z))) <= rad;
+}
+static int p2_press(V3 p, float rad) { return p2_a_held() && p2_pointing(p, rad); }
+static int p2_mario(int trig) /* MarioActorSensor: initStarPointerTarget(80, (0, 80, 0)) */
+{
+    return (!trig || p2_a_trig()) && p2_pointing(vadd(mario->pos, vmul(mario->up, 80.0f)), 80.0f);
+}
+/* The 2P pointer (StarPointerController / StarPieceShooter on WPAD_CHAN1): the second pad's sticks move it as the first
+ * pad's right stick moves the 1P one, A is its Cross or R2, B its Square or L1 (a star piece shot from the shared count),
+ * R3 / L3 back to the centre; it picks star pieces up as the 1P one does. Shown while the pad is in and used within 300
+ * frames. ponytail: the Wii's second remote points at the screen; here a second pad's sticks (no DPD), and its shot
+ * rumbles the first pad (pad.c drives one motor) */
+static void update_cursor2(void)
+{
+    if (!pad2_on()) { cur2_idle = 1000; return; } /* isConnectedWPad(1) */
+    float x = pad2_rx() + pad2_lx(), y = pad2_ry() + pad2_ly();
+    x = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x; y = y < -1.0f ? -1.0f : y > 1.0f ? 1.0f : y;
+    float k = 6.0f + 10.0f * fminf(sqrtf(x * x + y * y), 1.0f), px = cur2_x, py = cur2_y;
+    if (x != 0.0f || y != 0.0f || pad2_held(PAD_CROSS | PAD_R2 | PAD_SQUARE | PAD_L1) || pad2_pressed(PAD_R3 | PAD_L3)) cur2_idle = 0;
+    else if (cur2_idle < 1000) cur2_idle++;
+    cur2_x += x * k; cur2_y -= y * k;
+    if (pad2_pressed(PAD_R3 | PAD_L3)) { cur2_x = 320; cur2_y = 224; }
+    cur2_x = cur2_x < 0 ? 0 : cur2_x > 639 ? 639 : cur2_x;
+    cur2_y = cur2_y < 0 ? 0 : cur2_y > 447 ? 447 : cur2_y;
+    cur2_vx = cur2_x - px; cur2_vy = cur2_y - py;
+    cur_swap();
+    if (cur_idle < 300) {
+        if (pad2_pressed(PAD_SQUARE | PAD_L1)) shoot_piece(); /* StarPieceShooter(1)::tryShoot */
+        pointer_collect();
+    }
+    cur_swap();
+}
+int game_cursor2(float *x, float *y) { *x = cur2_x; *y = cur2_y; return cur2_idle < 300; }
+int game_pointer2_a(void) { return p2_a_held(); }
 static void update_cursor(void)
 {
     float x = pad_rx(), y = pad_ry(), k = 6.0f + 10.0f * sqrtf(x * x + y * y), px = cur_x, py = cur_y;
@@ -51275,14 +51343,8 @@ static void update_cursor(void)
     cur_x = cur_x < 0 ? 0 : cur_x > 639 ? 639 : cur_x;
     cur_y = cur_y < 0 ? 0 : cur_y > 447 ? 447 : cur_y;
     cur_vx = cur_x - px; cur_vy = cur_y - py;
-    for (int i = 0; i < npieces && cur_idle < 300; i++)
-        if (pickup_on(&pieces[i], 1) && piece_pointer_ok(&pieces[i]) && cursor_sees(pieces[i].pos, 24.0f)) {
-            if (piece_go_to_player(i)) continue; /* tryGotJudge: goToPlayer */
-            pieces[i].alive = PICK_GONE;
-            got_pieces++;
-            fx_at(FX_STARPIECE_STARPIECEGET, pieces[i].pos, up_at(pieces[i].pos, mario->up));
-            se_start(SE_SY_STAR_PIECE_GET, NULL);
-        }
+    pointer_collect();
+    update_cursor2();
 }
 
 /* A star piece shot (StarPieceShooter): L1 spends one taken piece, thrown from Mario's chest at 40 a frame towards

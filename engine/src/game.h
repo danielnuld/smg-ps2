@@ -168,6 +168,8 @@ int game_test_shoot(int kind);
 int game_test_gcap(int hold);
 /* The star pointer's cursor (right stick), HUD units (x 0..640, y 0..448); set: test builds */
 int game_cursor(float *x, float *y); /* 0: not pointing (hidden) */
+int game_cursor2(float *x, float *y); /* the 2P pointer's (the second pad), 0 not pointing */
+int game_pointer2_a(void);           /* the 2P pointer's A held */
 void game_set_cursor(float x, float y);
 /* Test builds: Mario put on a live piece of the first StarPieceFlow; its piece index, -2 all taken, -1 none */
 int game_test_flow(void);

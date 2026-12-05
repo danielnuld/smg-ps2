@@ -427,8 +427,8 @@ COMMON = ("PauseMenu", "SysInfoWindow", "SysInfoWindowMini", "GameOver", "TooBad
           "RetryButton",  # CometRetryButton
           "InformationWindow",  # StageResultInformer's DisplayInformationForResult (InformationMessage)
           "SpinGuidanceReplace", "BallGuidanceReplace", "TiltGuidanceReplace")  # PlayerActionGuidance, SurfingGuidance (RMGE01's archives; pictures: padart.py)
-# ponytail: no DPDPointerSub (the 2P pointer) nor DPDPointerNumber (the player number, shown only with two remotes
-# connected): one pad here
+# ponytail: no DPDPointerSub (the 2P pointer: menu.c draws a second DPDPointer, its textures not packed twice) nor
+# DPDPointerNumber (the player number, shown only with two remotes connected)
 # the dome's galaxy select's (AstroDomeGalaxySelector): dome.bin, loaded in the AstroDome stages only; GalaxyInfo with
 # the galaxies' pictures (GalaxyInfoTexture.arc) as materials named by galaxy (20 characters)
 DOME = ("GalaxySelect", "GalaxyInfo", "GalaxyNamePlate")
