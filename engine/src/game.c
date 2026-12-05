@@ -16045,6 +16045,7 @@ static void update_ticofat(void)
             mat_mul(w, in->m, in->anim->world[1]);
             V3 body = v3(w[12] + w[4] * 30.0f, w[13] + w[5] * 30.0f, w[14] + w[6] * 30.0f);
             hs_add(body, 100.0f, HS_NPC, in->row); /* TicoFat caps: 100 at Center + (0, 30, 0) */
+            f->re.atk = 1; /* TicoFat::receiveMsgPlayerAttack: isMsgStarPieceReflect false, isMsgStarPieceAttack taken */
             int rf = npc_react(&f->re, body, 100.0f, up, base, 1000.0f, 0);
             if (f->nrv <= TF_POINT) {
                 if (rf & 1) { se_start(SE_SM_NPC_TRAMPLED, &f->m0[12]); se_start(SE_SV_TICOFAT_TRAMPLED, &f->m0[12]); }
