@@ -91,6 +91,8 @@ typedef struct {
     int btp;      /* some group has BTP images (SWAP kind 0x80 | slot): game.c btp_apply */
     const u8 *bvas; /* its BVAS entries (tools/slice.py bvas_entries: MR::startBva's visibility by frame), nbvas of them */
     u32 nbvas;
+    const u8 *brkv; /* its BRKV entry after the name (tools/slice.py brkv_table: u16 frames, u8 samples, u8 groups, u8
+                     * k[groups][samples][3]): a BRK as colour scales on its groups (anim_brkv), or NULL */
 } Model;
 
 #define SCENE_MAX_MODELS 512

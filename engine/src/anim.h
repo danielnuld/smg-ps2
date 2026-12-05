@@ -69,5 +69,11 @@ int anim_length(const Anim *a);
 u32 anim_cache_bytes(void);
 /* a VUMD group's BTK (VuGroup.btk) at `frame` -> its UV matrix (3 qwords: columns s, t, 1) */
 void anim_btk(const u8 *btk, float frame, float uvm[12]);
+/* tools/slice.py brkv_table: model md's BRKV (Model.brkv) at `frame` on its groups' vertex colours: rgb = src's x the
+ * group's scale there (lerped between its samples, 0x80 = 1.0, at most 255); src: the colours as anim_brkv_save copied
+ * them, NULL: those in place. frame < 0: src's unscaled. -> the colour bytes walked (the caller writes the cache back) */
+u32 anim_brkv(const Model *md, float frame, const u8 *src);
+/* the model's vertex colours, group by group and batch by batch, into dst (NULL: their size only) -> their size */
+u32 anim_brkv_save(const Model *md, u8 *dst);
 
 #endif
