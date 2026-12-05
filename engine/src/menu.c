@@ -5241,15 +5241,14 @@ int menu_test_point_retry(int yes) /* tests: the pointer on its Yes / No button 
  * comet's scenario): its Color animation stopped at the comet's frame (setCometAnimFromId), drawn before the other
  * layouts (DrawType_CometScreenFilter: game.c, under the HUD) while _20 (off at endCometEvent) */
 static struct { LytInst *l; u8 on; } csf;
-/* ponytail: off (#661). The layout is not in the packs: its five materials are light colours over the whole screen
- * with dark ones in the corners (C0 alpha 0, C1 alpha 1 over one mirrored I8 vignette), a filter that multiplies the
- * frame; lyt.c blends by alpha or adds, and drew it as an opaque blob (seen in CosmosGardenGalaxy 4). It needs a
- * multiply blend (the GS: Cd x As a channel at a time under FBMSK) and then the layout in tools/lyt.py COMMON (326 KB
- * as it converts now: one 256 x 256 image a material) */
+/* its materials (Red, Blue, Yellow, Purple: GX_BL_DSTCLR / ZERO, the frame multiplied by lerp(C0, C1) over a mirrored
+ * I8 vignette; White, the Dark comet's: GX_BL_INVSRCALPHA / SRCALPHA, dark corners) go through lyt.c's filter_quad
+ * (lyt.py SCREEN_FILTER packs the vignette alone, render.c lerps the colours) */
 static void csf_init(void) { memset(&csf, 0, sizeof csf); }
 void menu_comet_filter(int id) /* getCometNameIdFromString's id (0 Red, 1 Ghost, 2 Dark, 3 Quick, 4 Purple / Black); -1 off */
 {
     static const float frame[5] = {0.0f, 4.0f, 1.0f, 2.0f, 3.0f}; /* getCometColorAnimFrameFromId */
+    if (!csf.l && id >= 0) csf.l = lyt_new("CometScreenFilter"); /* CometEventKeeper::init (menus.bin packed without it: none) */
     if (!csf.l) return;
     csf.on = id >= 0 && id < 5;
     if (!csf.on) return;

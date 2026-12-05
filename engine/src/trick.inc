@@ -623,7 +623,7 @@ static void trm_update(void)
  * third rabbit's and the star model's TakeOutStarTrickRabbit) -> AppearPowerStar (the star out of the model,
  * startAfterBossBGM; at the appear demo's end the camera and the demo end) -> End.
  * ponytail: the i-th rabbit's 隠れ位置 is the i-th one of the GPOS chunk (the placement lists them by ChildObjId 0 .. 2
- * = the children's l_id: the chunk keeps no link); no AppearSmoke effect, SpotMarkLight, foot prints (SW_B: clearFootPrint), Light effect; a
+ * = the children's l_id: the chunk keeps no link); no SpotMarkLight, foot prints (SW_B: clearFootPrint), Light effect; a
  * star piece on a rabbit that is not running away makes no hit sound; the star's demo is the port's own after the
  * success demo (appearPowerStarContinueCurrentDemo) */
 #define SNC_MAX 4

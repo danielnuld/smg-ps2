@@ -28,8 +28,9 @@ typedef struct {
 } LytPane;
 typedef struct { char name[20]; s16 tex[2]; u8 wrap[4]; float srt[5]; u8 c0[4], c1[4]; u8 flags, add; u16 nrect, tw, th; } LytMat;
 /* flags: bit 0 c0 / c1 baked into its texture, bit 1 its alpha still c1's (only that animated), bit 2 drawn on its
- * mask's nrect rectangles (u16 x0 y0 x1 y1 in 1 / 65535 of the pane, from strings[tex[1]]); add: the material's
- * blend adds (Cs x As + Cd: GX_BL_SRCALPHA, GX_BL_ONE) */
+ * mask's nrect rectangles (u16 x0 y0 x1 y1 in 1 / 65535 of the pane, from strings[tex[1]]), bit 3 a screen filter's
+ * (filter_quad); add: the material's blend adds (Cs x As + Cd: GX_BL_SRCALPHA, GX_BL_ONE), 2 multiplies (GX_BL_DSTCLR,
+ * ZERO), 3 weighs the frame (GX_BL_INVSRCALPHA, SRCALPHA) */
 typedef struct { char name[24]; u16 frames; u8 loop, pad; u16 ntracks, ntexmap; u32 tracks, texmap; } LytAnim;
 typedef struct { s16 target; u8 is_mat, tag, index, sub, ctype, pad; u16 nkeys, pad2; u32 keys; } LytTrack;
 enum { K_PAN, K_PIC, K_WND, K_TXT, K_BND };
@@ -653,6 +654,33 @@ float lyt_text_height(LytInst *l, const char *pane) /* getTextDrawRectRecursive'
     return h;
 }
 
+/* a screen filter's material (lyt.py SCREEN_FILTER, flags bit 3: GalaxyCometScreenFilter's), its colours lerped by
+ * render.c's CLUT: the GS has no mirrored wrap and its texture is packed unmirrored, so the pane is cut in four at its
+ * middle and each point's coordinate on a mirrored axis folded onto 0..1 (the vignette's texture SRT (0.5, 0.5, 0,
+ * 2, 2): 0, 1, 0 across the screen). ponytail: the pane's vertex colours and alpha left out (white, 255 there) */
+static void filter_quad(const LytInst *l, int mi, const PWorld *w, float x0, float y0, float x1, float y1, const float uv[8])
+{
+    const LytMat *m = &l->mat[mi];
+    float xy[9][2], u[9][2];
+    for (int k = 0; k < 9; k++) {
+        float s = (k % 3) * 0.5f, t = (k / 3) * 0.5f, px = x0 + (x1 - x0) * s, py = y0 + (y1 - y0) * t;
+        xy[k][0] = 320.0f + (w->m[0] * px + w->m[1] * py + w->m[2]) * LYT_KX;
+        xy[k][1] = 224.0f - (w->m[3] * px + w->m[4] * py + w->m[5]) * LYT_KY;
+        for (int a = 0; a < 2; a++) {
+            float g = (1 - s) * (1 - t) * uv[a] + s * (1 - t) * uv[2 + a] + (1 - s) * t * uv[4 + a] + s * t * uv[6 + a];
+            if (m->wrap[a] == 2) { g = fmodf(fabsf(g * 2.0f), 2.0f); if (g > 1.0f) g = 2.0f - g; } /* (mat_uv's halves) */
+            u[k][a] = g;
+        }
+    }
+    static const u16 idx[24] = {0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 4, 3, 4, 6, 4, 7, 6, 4, 5, 7, 5, 8, 7};
+    u8 c0[4], c1[4];
+    for (int k = 0; k < 4; k++) {
+        c0[k] = (u8)fminf(fmaxf(l->ms[mi].c0[k], 0.0f), 255.0f);
+        c1[k] = (u8)fminf(fmaxf(l->ms[mi].c1[k], 0.0f), 255.0f);
+    }
+    render_mesh2d_filter((const float (*)[2])xy, (const float (*)[2])u, 9, idx, 8, tex_of(l, mi), c0, c1, m->add);
+}
+
 void lyt_draw(LytInst *l)
 {
     if (!l) return;
@@ -672,7 +700,9 @@ void lyt_draw(LytInst *l)
             if (mi >= 0 && mi < l->h->nmats) mat_uv(&l->ms[mi], &l->mat[mi], p->uv, uv);
             else memcpy(uv, p->uv, sizeof uv);
             int add = mi >= 0 && mi < l->h->nmats ? l->mat[mi].add : 0; /* 1 added, 2 multiplied */
-            if (mi >= 0 && mi < l->h->nmats && (l->mat[mi].flags & 4))
+            if (mi >= 0 && mi < l->h->nmats && (l->mat[mi].flags & 8))
+                filter_quad(l, mi, w, x0, y0, x1, y1, uv);
+            else if (mi >= 0 && mi < l->h->nmats && (l->mat[mi].flags & 4))
                 masked_quad(l, &l->mat[mi], w, x0, y0, x1, y1, uv, tex_of(l, mi), pane_rgba(l, i, w->alpha), add);
             else
                 quad(w, x0, y0, x1, y1, uv, tex_of(l, mi), pane_rgba(l, i, w->alpha), add);
