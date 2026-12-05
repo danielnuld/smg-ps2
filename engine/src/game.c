@@ -2869,6 +2869,14 @@ static void area_types_reset(void);
 static u32 scene_seq; /* game_init counts the scenes (row_list) */
 static int swing_perm; /* (MarioActor::_EEB: its section) */
 static void msnow_init(void);
+/* FurDrawer::createFurMap's draws on its 32 x 32 map: per layer type, while i < height x width x mDensity (0.8, 0.6,
+ * 0.3, 0.09: 820 + 615 + 308 + 93 hairs), getRandom(0, 1) for y, then for x */
+static void fur_map_draws(void)
+{
+    static const float dens[4] = {0.8f, 0.6f, 0.3f, 0.09f};
+    for (int t = 0; t < 4; t++)
+        for (u32 i = 0; (float)i < 32.0f * 32.0f * dens[t]; i++) { mr_random_f(0.0f, 1.0f); mr_random_f(0.0f, 1.0f); }
+}
 void game_init(const Scene *s, const unsigned char *blob)
 {
     sc = s;
@@ -3234,9 +3242,15 @@ void game_init(const Scene *s, const unsigned char *blob)
     insts =mem_alloc(MEM_OBJECTS, insts_cap * sizeof(Inst));
     zone_spheres();
     game_rebind();
+    /* FurPlanetMap::init (PlanetMapCreator's DinoPackunBattlePlanet; HoneyQueenPlanet's model has no Fur material):
+     * initMultiFur, per Fur material (its one, FurGreen_v: no Density.bti, its fur.txt the default densities) a
+     * FurDrawer whose constructor makes the fur map and FurCtrl::createFurMap makes it again; a second placement of the
+     * model is FurBank's clone (setupFurClone: neither). The map itself is not drawn by the engine: only its draws */
+    int t_furplanet = scene_type(s, "DinoPackunBattlePlanet"), fur_done = 0;
     for (u32 i = 0; i < s->nobjs; i++) {
         const Row *r = &s->objs[i];
         int c0 = ic, p0 = ip, s0 = is;
+        if (r->type == t_furplanet && !fur_done++) { fur_map_draws(); fur_map_draws(); }
         if (r->type == t_coin || r->type == t_replica) { coins[ic].pos = row_pos(r); coins[ic++].alive = 1; }
         else if (r->type == t_shellcoin) { coins[ic].pos = row_pos(r); coins[ic++].alive = PICK_GONE; } /* update_shellfish shows it */
         else if (r->type == t_pc) { purple[ip].pos = row_pos(r); purple[ip++].alive = 1; }
