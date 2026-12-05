@@ -31784,7 +31784,7 @@ static int walker_blow(Kuribo *e, V3 from)
 /* sendMsgExplosionToNearActor (cExplosionDistance 250): each walker's isMsgExplosionAttack */
 static int explosion_breaks(V3 at, float rad); /* the KoopaStatues it reaches: 1 one broke */
 static int explosion_breaks_inst(int i); /* sendMsgEnemyAttackExplosionToBindedSensor: insts[i] a KoopaStatue / WoodBox: broken */
-static int walker_explode_one(Kuribo *e, V3 from);
+static int walker_explode_one(Kuribo *e, V3 from), je_dying(const Kuribo *k);
 static void walker_explosion(V3 from)
 {
     explosion_breaks(from, 250.0f);
@@ -31799,7 +31799,7 @@ static void walker_explosion(V3 from)
 static int walker_explode_one(Kuribo *e, V3 from)
 {
     if (e->kind == WALK_KCHIEF || e->kind == WALK_BASABASA) return 0; /* (KuriboChief, BasaBasa: no isMsgExplosionAttack) */
-    if (e->kind == WALK_JELEC) { if (e->nrv == JE_DEATH) return 0; je_knock(e); return 1; } /* isMsgExplosionAttack: knockOut */
+    if (e->kind == WALK_JELEC) { if (je_dying(e)) return 0; je_knock(e); return 1; } /* isMsgExplosionAttack: knockOut (not in Death) */
     if (e->kind == WALK_MKOOPA) { mkm_explosion(e); return 1; } /* isMsgExplosionAttack: kill, a coin */
     if (e->kind == WALK_MERAMERA) return mm_down_force(e, from) > 0; /* isMsgExplosionAttack: requestDownForce */
     if (e->kind == WALK_KARON) { walker_inhale(e); kr_pieces(e); return 1; } /* isMsgExplosionAttack: kill, three star pieces */
@@ -32807,6 +32807,7 @@ static void je_knock(Kuribo *k) /* knockOut */
 }
 static void jelec_update(Kuribo *k)
 {
+static int je_dying(const Kuribo *k) { return k->nrv == JE_DEATH; }
     const Row *r = &sc->objs[k->row];
     u32 rn; int rcl;
     const float *rail = w_rail(k, &rn, &rcl);
