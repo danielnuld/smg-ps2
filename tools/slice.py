@@ -3487,7 +3487,8 @@ def se_table():
 
 
 def blob_of(chunks):
-    blob = b"SMGS" + struct.pack("<II4x", 5, len(chunks)) + b"".join(chunks)
+    chunks = [c for c in chunks if c]  # (an optional chunk left out as b"": not counted)
+    blob =b"SMGS" + struct.pack("<II4x", 5, len(chunks)) + b"".join(chunks)
     return blob + b"\0" * (-len(blob) % 16)
 
 
@@ -3575,6 +3576,8 @@ def read_chunks(blob):
     n = struct.unpack_from("<I", blob, 8)[0]
     o, out = 16, {}
     for _ in range(n):
+        if o + 16 > len(blob):  # packs before blob_of left out empty chunks: their count one too many
+            break
         tag, size = blob[o:o + 4], struct.unpack_from("<I", blob, o + 4)[0]
         out[tag] = blob[o + 16:o + 16 + size]
         o += 16 + size
