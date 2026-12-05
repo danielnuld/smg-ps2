@@ -139,7 +139,7 @@ static void zone_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
     const float *m = pose_m = zones[p->zone];
     CamTarget l = *t;
     l.pos = to_local(m, t->pos, 1); l.front = to_local(m, t->front, 0); l.up = to_local(m, t->up, 0);
-    l.fly_dir = to_local(m, t->fly_dir, 0);
+    l.fly_dir = to_local(m, t->fly_dir, 0); l.side = to_local(m, t->side, 0);
     V3 se = type_eye, su = type_up, sw = type_watch;
     type_eye = to_local(m, se, 1);
     type_up = to_local(m, su, 0);
@@ -415,6 +415,133 @@ static V3 is_pos, is_vel;        /* CameraInwardSphere::mPos, mVelocity (world) 
 static int bj_rounding;          /* CameraTripodBossJoint::mIsRounding, mRoundTarget, mRoundAngle */
 static float bj_target, bj_angle;
 
+/* the water types' own watch point (CameraLocalUtil::getWatchPos(this)); CameraWaterFollow's mSideBlendRate,
+ * mCollideCount, mLastMoveDir, mIsRounding, mRoundingFrame, mSide (reset() sets all but the last two, which a round
+ * sets before it reads them) */
+static V3 wa_watch, wf_last_dir, wf_side;
+static float wf_blend;
+static int wf_collide, wf_rounding, wf_round_t;
+static V3 t_side(const CamTarget *t) { return near_zero(t->side) ? vcross(t->up, t->front) : t->side; } /* getSideVec */
+static float vangle(V3 a, V3 b) { return fabsf(atan2f(vlen(vcross(a, b)), vdot(a, b))); } /* TVec3f::angle */
+
+/* CameraWaterFollow.cpp (CamTranslatorWaterFollow: axis.y the least distance, axis.x the most, dist mSideBlendRateMin):
+ * the eye kept at its distance behind the watch point, the view turned from the last one's, its side pulled level
+ * with the gravity and towards Mario's side by mSideBlendRate (decaying x 0.005 to at least mSideBlendRateMin x how
+ * much the view looks along the gravity); the reset (C) turns it to his side over sRoundingFrame 60 ((frame / 60)^2);
+ * while he moves (getLastMove over sLastMoveLen 5) and the line eye-watch strikes the map, mCollideCount (to
+ * sCollideCountMax 60) turns the view towards his move by count x sCollideRate 0.03 / 60.
+ * boss: CameraWaterPlanetBoss.cpp, the same with the side turned along (no side = up x front after the up), the
+ * round's angle in degrees, and (CamTranslatorWaterPlanetBoss: num1 mIsBlendUpEnabled, wpoint mWPoint, axis.z / up.x
+ * mDotFrontMin / Max, up.y / up.z mAngleXMin / Max) while nothing collides, the front turned sAngleRate 0.02 a frame
+ * towards the gravity's up pitched about the side by angleXMin + pi / 2 .. angleXMax + pi / 2, by how far Mario is
+ * along the gravity's up from mWPoint (zone frame) between dotFrontMin and dotFrontMax */
+static void water_follow(const CamParam *p, const CamTarget *t, V3 w, V3 move, int boss, V3 *eye, V3 *watch, V3 *up)
+{
+    float dmin = p->axis[1], dmax = p->axis[0], bmin = p->dist;
+    if (fresh) { wf_rounding = 0; wf_blend = bmin; wf_collide = 0; wf_last_dir = v3(0, 0, 0); wa_watch = type_watch; }
+    V3 g = t->up, ts = t_side(t); /* -getGravityVector */
+    V3 wf = vsub(w, type_eye);
+    float dist = vlen(wf);
+    if (near_zero(wf)) wf = vcross(ts, g);
+    else dist = clampf(dist, dmin, dmax);
+    wf = vnorm(wf);
+    V3 f = wf, u = rotate_part(vnorm(vsub(wa_watch, type_eye)), wf, type_up, 1.0f), s = vcross(u, f);
+    s = vnorm(vsub(s, vmul(g, vdot(g, s))));
+    u = vcross(f, s);
+    if (!boss) s = vcross(u, f);
+    if (vdot(g, u) < 0.0f) { /* upside down: the front turned onto the gravity's axis */
+        V3 to = vdot(f, g) < 0.0f ? vmul(g, -1.0f) : g;
+        s = rotate_part(f, to, s, 1.0f); u = rotate_part(f, to, u, 1.0f); f = rotate_part(f, to, f, 1.0f);
+    }
+    V3 gs = vnorm(vsub(ts, vmul(g, vdot(g, ts))));
+    if (wf_rounding) {
+        gs = wf_side;
+        wf_round_t++;
+        float r = (float)wf_round_t / 60.0f;
+        if (r > 1.0f) r = 1.0f;
+        r *= r;
+        float a = vangle(gs, s) * (boss ? 180.0f / PI : 10000.0f), a2 = a - a * r; /* (as decompiled; a ratio either way) */
+        wf_blend = fabsf(a) <= 0.001f ? 1.0f : 1.0f - a2 / a;
+        if (wf_round_t >= 60) wf_rounding = 0;
+    } else {
+        if (in_reset) { wf_rounding = 1; wf_round_t = 0; wf_side = gs; } /* tryCameraResetTrigger */
+        float r = bmin * fabsf(vdot(g, f));
+        wf_blend *= 0.005f;
+        if (wf_blend < r) wf_blend = r;
+    }
+    V3 a = s;
+    f = rotate_part(a, gs, f, wf_blend); u = rotate_part(a, gs, u, wf_blend);
+    if (boss) s = rotate_part(a, gs, s, wf_blend);
+    V3 pos = vsub(w, vmul(f, dist)), d = vmul(f, dist);
+    float lm = vlen(move);
+    if (lm > 5.0f) wf_last_dir = vnorm(move);
+    if (lm > 5.0f && map_line(pose_m ? to_world(pose_m, pos, 1) : pos, pose_m ? to_world(pose_m, d, 0) : d)) {
+        if (++wf_collide > 60) wf_collide = 60;
+    } else if (--wf_collide < 0) wf_collide = 0;
+    if (wf_collide > 0) {
+        float k = wf_collide * 0.03f / 60.0f;
+        a = f;
+        f = rotate_part(a, wf_last_dir, f, k); u = rotate_part(a, wf_last_dir, u, k);
+        if (boss) s = rotate_part(a, wf_last_dir, s, k);
+    }
+    if (boss && p->num1 != 0 && wf_collide == 0) {
+        float r = (vdot(g, vsub(t->pos, vec(p->wpoint))) - p->axis[2]) / (p->up[0] - p->axis[2]);
+        if (r > 1.0f) r = 1.0f;
+        else if (r < 0.0f) r = 0.0f;
+        V3 rmin = rot_axis(g, s, p->up[1] + PI / 2), rmax = rot_axis(g, s, p->up[2] + PI / 2);
+        V3 ub = rotate_part(rmin, rmax, rmin, r);
+        a = f;
+        f = rotate_part(a, ub, f, 0.02f); s = rotate_part(a, ub, s, 0.02f); u = rotate_part(a, ub, u, 0.02f);
+    }
+    wa_watch = *watch = w;
+    *eye = vsub(w, vmul(f, dist));
+    *up = u;
+}
+
+/* CameraWaterPlanet.cpp (CamTranslatorWaterPlanet: axis.x the least distance, axis.y the most, angleA the least
+ * pitch): reset: the camera man's eye, looking at the watch point, its up rolled by the man's roll and turned with the
+ * view. calc: the eye in the frame of Mario's side, the gravity's up and side x up (at the watch point) lifted 0.05 a
+ * frame towards angleA when under it, the up turned with the view, the distance clamped; any zero direction: the
+ * camera keeps its pose */
+static float man_roll; /* CameraLocalUtil::getRoll(mCameraMan): the last game camera's roll */
+static void water_planet(const CamParam *p, const CamTarget *t, V3 w, V3 *eye, V3 *watch, V3 *up)
+{
+    V3 pos = type_eye, u = type_up;
+    if (fresh) {
+        wa_watch = type_watch;
+        V3 f = vsub(type_watch, pos), wf = vsub(w, pos);
+        if (!near_zero(f) && !near_zero(wf)) {
+            f = vnorm(f);
+            u = rotate_part(f, vnorm(wf), rot_axis(u, f, man_roll), 1.0f);
+            wa_watch = w;
+        }
+    }
+    *eye = pos; *watch = wa_watch; *up = u;
+    V3 f = vsub(wa_watch, pos), a = t_side(t), b = t->up, c = vcross(a, b);
+    if (near_zero(f) || near_zero(c)) return;
+    f = vnorm(f); c = vnorm(c);
+    /* the inverse of the matrix (a, b, c) at w by its cofactors (a need not be square to b) */
+    V3 bc = vcross(b, c), ca = vcross(c, a), ab = vcross(a, b), d = vsub(pos, w);
+    float det = vdot(a, bc);
+    V3 l = v3(vdot(bc, d) / det, vdot(ca, d) / det, vdot(ab, d) / det);
+    float len = vlen(l), ax = atan2f(l.y, sqrtf(l.x * l.x + l.z * l.z)), ay = atan2f(l.x, l.z); /* crossToPolar */
+    if (ax < p->angle_a) {
+        ax += (p->angle_a - ax) * 0.05f;
+        l = polar(len, ax, ay);
+    }
+    pos = vadd(w, vadd(vadd(vmul(a, l.x), vmul(b, l.y)), vmul(c, l.z)));
+    V3 wf = vsub(w, pos);
+    if (near_zero(wf)) return;
+    u = rotate_part(f, vnorm(wf), u, 1.0f);
+    V3 off = vsub(pos, w);
+    float dd = vlen(off);
+    if (dd < p->axis[0]) off = vmul(vnorm(off), p->axis[0]);
+    else if (dd > p->axis[1]) off = vmul(vnorm(off), p->axis[1]);
+    wa_watch = *watch = w;
+    *eye = vadd(w, off);
+    *up = u;
+}
+
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
     V3 Y = v3(0, 1, 0);
@@ -559,6 +686,13 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *eye = pose_m ? to_local(pose_m, e, 1) : e;
         break;
     }
+    case CAM_WATER_FOLLOW:
+    case CAM_WATER_PLANET_BOSS:
+        water_follow(p, t, w, move, type == CAM_WATER_PLANET_BOSS, eye, watch, up);
+        break;
+    case CAM_WATER_PLANET:
+        water_planet(p, t, w, eye, watch, up);
+        break;
     case CAM_EYEPOS_FIX: /* CameraFixedPoint.cpp:20-60 */
         *eye = vec(p->wpoint);
         if (p->num1 == 2) *up = t->up;
@@ -1265,6 +1399,7 @@ int camera_input(int left, int right, int reset)
     else if (type == CAM_TOWER) { el = tw_n > -tw_max; er = tw_n < tw_max; ereset = 1; }
     else if (type == CAM_XZ_PARA) el = er = ereset = p->num1 == 1;
     else if (type == CAM_TRIPOD_BOSS_JOINT) ereset = 1; /* isEnableToReset (no isEnableToRoundLeft / Right) */
+    else if (type == CAM_WATER_FOLLOW || type == CAM_WATER_PLANET_BOSS) ereset = 1; /* isEnableToReset, no rounds */
     int se = 0;
     if (left) { se |= el ? CAMIN_MOVE : CAMIN_NG; in_left = el; }
     if (right) { se |= er ? CAMIN_MOVE : CAMIN_NG; in_right = er; }
@@ -1359,6 +1494,7 @@ static void update(const CamTarget *t)
     if (camint > 0 && timer < camint) { timer++; r = (float)timer / camint; r *= r; }
     float fovy = p->flags & 2 ? p->fovy : 45.0f;
     view_interp(e, w, u, p->roll, r, !(p->flags & 8)); /* CameraManGame::applyParameter: setRoll(mExParam.mRoll) */
+    man_roll = p->roll;
     if (p->flags & 8) { f_fovy = fovy; return; } /* antibluroff */
     f_fovy = 0.9f * f_fovy + 0.1f * fovy; /* CameraViewInterpolator.cpp:214-241: 0.1 for fovy */
 }

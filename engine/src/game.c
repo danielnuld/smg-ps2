@@ -63580,7 +63580,8 @@ void game_update(void)
     star_rot = fmodf(star_rot + 3.0f * 0.0174533f, 6.2831853f);
     /* CameraTargetPlayer::isJumping (MarioActor.cpp:2484-2497): walling, or in a jump off the ground */
     CamTarget t = {mario->pos, mario->face, mario->up, mario->walling || (mario->jumping && !mario->grounded),
-                   mario->launch >= 0 && fly_on, fly_hy, line_hits};
+                   mario->launch >= 0 && fly_on, fly_hy, line_hits,
+                   fo.on || fo.sw ? fo.side : vcross(mario->up, mario->face)}; /* mSideVec (MarioFoo / MarioSwim: theirs) */
     { /* the camera's pad (CameraLocalUtil): D-pad left / right round it, L2 is the Wii's C (reset); no rounds in a
        * demo (testCameraPadTriggerRoundLeft / Right); D-pad down always the NG sound (controlCameraSE) */
         int se = fp_on ? (pad_pressed(PAD_LEFT) || pad_pressed(PAD_RIGHT) ? CAMIN_NG : 0) /* the subjective camera's */
