@@ -4846,7 +4846,8 @@ static void update_killers(void)
         V3 g = vmul(up_at(k->pos, up), -1.0f);
         int brk = 0;
         float kr = in->killer == 3 ? 70.0f * in->s : 70.0f; /* cBodyHitSensorRadius / cBinderRadius x scale (Magnum) */
-        if (!k->freeze && in->killer != 3 && pointer_a() && cursor_sees(k->pos, 40.0f)) { /* tryFreeze (not a Magnum's) */
+        if (!k->freeze && in->killer != 3 && p2_press(k->pos, 150.0f * in->s)) { /* tryFreeze (not a Magnum's): the 2P pointer
+                                                                                  * on its target (cStarWandRadius3d 150 x scale) */
             k->freeze = 1; k->fpos = k->pos;
             dpd_hit_sound(); /* exeFreeze: startDPDHitSound (mFreezeTime 0) */
             printf("homing killer %d frozen\n", in->row);
@@ -4862,7 +4863,7 @@ static void update_killers(void)
             float sh = cosf(fmodf(k->ftime * 75.0f, 360.0f) * 0.0174533f) * 5.0f * (20 - k->freeze) / 20.0f;
             k->pos = vadd(k->fpos, vmul(camx, sh));
             if (*ph == 2) { V3 tg = killer_target(k, g, in->killer == 2 ? 75.0f : 200.0f); k->front = turn_to(k->front, tg, 0.9997f); killer_rotz(k, tg, g); }
-            if (pointer_a() && cursor_sees(k->pos, 40.0f)) k->freeze = 1; /* setNerve(Freeze): starts over */
+            if (p2_press(k->pos, 150.0f * in->s)) k->freeze = 1; /* setNerve(Freeze): starts over */
             else if (++k->freeze > 20) { k->pos = k->fpos; k->freeze = 0; }
             if (vlen(vsub(c, k->pos)) < 70.0f + HIT_BODY_R) { mario_attack(ATK_EXPLOSION, k->pos); brk = 1; }
             if (!brk) continue;
@@ -5542,7 +5543,7 @@ static void update_birikyu(void)
         V3 p = v3(in->m[12], in->m[13], in->m[14]);
         float rad = (in->biri == 1 ? 120.0f : 50.0f) * r->scale[0];
         if (*ph == 4) { /* exeAttackWait */ }
-        else if (*ph == 5) { if (!(pointer_a() && cursor_sees(p, 30.0f))) { *ph = 1; *t = 0; biri_group(in, 1); } } /* StopPointing */
+        else if (*ph == 5) { if (!p2_press(p, 100.0f)) { *ph = 1; *t = 0; biri_group(in, 1); } } /* StopPointing (its target 100) */
         else if (*ph == 2) { if (*t >= 90) { *ph = 1; *t = 0; biri_group(in, 1); } }
         else if (*ph == 3) {
             const unsigned char *e = in->biri_rail;
@@ -5550,7 +5551,7 @@ static void update_birikyu(void)
             const unsigned char *pa = e + 24 + 12 * np + 12 * nr;
             int wait = *(const int *)(pa + 12 * (row_coord[row] > 0 ? nr - 1 : 0) + 4);
             if (*t >= wait) { *ph = 1; *t = 0; }
-        } else if (pointer_a() && cursor_sees(p, 30.0f)) { *ph = 5; *t = 0; biri_group(in, 0); dpd_hit_sound(); } /* tryStopPointing; exeStopPointing: startDPDHitSound */
+        } else if (p2_press(p, 100.0f)) { *ph = 5; *t = 0; biri_group(in, 0); dpd_hit_sound(); } /* tryStopPointing (2P); exeStopPointing: startDPDHitSound */
         else {
             if (in->biri_rail) {
                 const unsigned char *e = in->biri_rail;
@@ -31353,9 +31354,9 @@ static void kari_release(Kuribo *k, int hipdrop) /* tryHipDropRelease / tryDPDRe
     k->bind_off = 0;
     w_nrv(k, RN_DPDATTACKED);
 }
-static int kari_dpd(Kuribo *k) /* tryDPDAttacked: R2 with the pointer on it */
+static int kari_dpd(Kuribo *k) /* tryDPDAttacked: the 2P pointer's A on it (its target 40 at 25 up) */
 {
-    if (!pointer_a() || !cursor_sees(k->pos, 30.0f)) return 0;
+    if (!p2_press(vsub(k->pos, vmul(k->grav, 25.0f)), 40.0f)) return 0;
     if (k->nrv == RN_PRECLING || k->nrv == RN_CLING) { /* requestRelease */
         if (game_frame >= kari_norelease) { kari_release(k, 0); kari_norelease = game_frame + 10; dpd_hit_sound(); }
     } else { kari_release(k, 0); dpd_hit_sound(); } /* startDPDHitSound */
@@ -42402,7 +42403,8 @@ static void update_gaps(void)
  * on at the clip's end (FirstDrop is never reached). row_turn the nerve, row_step its step, dsinit Mario on it last
  * frame (_CD). A star piece on its collision (receiveMsgPlayerAttack: isMsgStarPieceAttack, _CE / mIsLightPressed)
  * presses it lightly as Mario's landing does (the bound SE in Off). ponytail: no spring sag of the button, no On / Off /
- * Second BRK colours (one BRKC a model: needs a reslice), the stake does not sink; the pointer's press is the 2P one */
+ * Second BRK colours (one BRKC a model: needs a reslice), the stake does not sink. The 2P pointer pressed on it in Off
+ * presses it lightly too (isStarPointerPointing2POnPressButton: _CE) */
 enum { HS_OFF, HS_DOWN, HS_ON, HS_UP };
 static int hipsw_shot(int i) /* a thrown piece bound on instance i's collision (sendMsgToBindedSensor): 1 if it took it */
 {
@@ -42425,7 +42427,8 @@ static void update_hip_switches(void)
         V3 d = vsub(mario->pos, v3(in->m[12], in->m[13], in->m[14])); /* on it: over its footprint (the ground
                                                                          * instance may be the planet around it) */
         int on = hip_inst == i || (fabsf(vdot(d, mario->up)) < in->reach && vlen(vtangent(d, mario->up)) < 0.7f * in->reach);
-        int touch = (mario->grounded && on) || (in->dsinit & 2), was = in->dsinit & 1; /* isMsgFloorTouch or a star piece
+        int touch = (mario->grounded && on) || (in->dsinit & 2) || /* (exeOff: the 2P pointer's A on its target, 150) */
+                    (*n == HS_OFF && in->hipsw != 3 && p2_press(v3(in->m[12], in->m[13], in->m[14]), 150.0f)), was = in->dsinit & 1; /* isMsgFloorTouch or a star piece
                                                                          * (hipsw_shot: bit 2) this frame (_CE) / the last (_CD) */
         in->dsinit = touch;
         if (in->hipsw == 3) { /* PicketSwitch */
@@ -49798,7 +49801,7 @@ static void update_rocks(void)
             }
             if (o->on_ground) o->fall = v3(0, 0, 0);
         }
-        int pointed = pointer_a() && cursor_sees(o->pos, 60.0f);
+        int pointed = p2_press(o->pos, o->rad * (275.0f / 225.0f)); /* the 2P pointer: its target cStarWandRadius3d 275 x getRadius */
         switch (o->nrv) {
         case RK_APPEAR: {
             float rs = 7.0f * 180.0f * 1.1f / (o->rad * 3.14159265f);
@@ -56565,7 +56568,7 @@ static int npc_react(NpcReact *s, V3 body, float rad, V3 up, V3 pos, float near,
         }
     }
     if (near > 0.0f && swing_perm && pad_pressed(PAD_SQUARE) && vlen(vsub(mario->pos, pos)) < near) now |= 2; /* isNearPlayer(_12C) */
-    if (pointer_a() && cursor_sees(body, 60.0f)) now |= 4;
+    if (p2_press(body, rad)) now |= 4; /* (ponytail: its body radius as the caps' mPointerSize) */
     u8 start = now & ~s->last; /* updateReaction: _D8 / _DB / _D9 / _DA, the first in that order */
     int tr = start & 1, st = !tr && (start & 16), sp = !tr && !st && (start & 2), pt = !tr && !st && !sp && (start & 4); /* (each 0 / 1) */
     s->last = now;
