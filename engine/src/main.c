@@ -475,8 +475,9 @@ static int mv_done(void)
     if (mv_dst) {
         if (sceCdSync(1)) {
             /* a read that never ends (the console, Neutrino over udpfs: PrologueB froze, the sound looping) is broken
-             * and asked again after 2 s */
-            if (cycles() - mv_t0 < 2u * 294912000u) return 0;
+             * and asked again after 2 s and 1 s more every 256 KB, as cd_wait: a flat 2 s broke a whole chunk's read
+             * (~1 MB, a second of movie) for good whenever the link ran under ~500 KB/s, the movie stopped there (#68) */
+            if ((cycles() - mv_t0) / 294912u < 2000u + mv_n / SECTOR * 8u) return 0;
             printf("cd: movie read %u + %u stuck, again\n", mv_lsn, mv_n / SECTOR);
             sceCdBreak();
             sceCdSync(0);
