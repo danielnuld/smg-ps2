@@ -219,6 +219,8 @@ typedef struct {
     int jump_kind;      /* _430: 0-2 jump / 2nd / 3rd, 4 turn, 5 long jump, 6 back flip, 7 wall, 8 spin, 13 launched */
     int land_timer;     /* _3CE: frames on the ground since landing */
     int land_type;      /* _3E: 2 after the ScenarioStarter's flight (ステージインB landing) */
+    int f10_23;         /* _10._23: set by tryJump, cleared by tryDrop and a rush's resetCondition (the binder offset's
+                         * air ease) */
     int air_timer;      /* _3BC: frames since take-off */
     int squat, wall;    /* mMovementStates._A; touching a wall this frame (wall_n valid) */
     int slip_keep;      /* _41C: frames Mario may still stand on a 60-85 degree slope before it slips (15 only after a
@@ -2805,6 +2807,8 @@ static int m_rush_end; /* the frame a ScenarioStarter's rush ended: endRush set 
 static int blend_sphere(V3 a, V3 b, V3 *o, float t);
 static int near0(V3 v);
 static int v_near0(V3 v, float t);
+static Tri m_gtri;
+static const char *m_rush_host(void);
 static void m_upd_2C4(const Player *m)
 {
     V3 old = m_2C4;
@@ -2835,7 +2839,12 @@ static void m_upd_2C4(const Player *m)
         if (!blend_sphere(m_headv, m_dF ? m_380 : m->ground_n, &up, m_dF ? 0.5f * m_984 : m_984)) up = m_headv;
         m_2C4 = vmul(vlen(up) > 1e-3f ? vnorm(up) : m->up, m->squat ? 50.0f : 70.0f);
     }
-    else m_2C4 = vadd(vmul(m_2C4, 0.9f), vmul(m->up, 7.0f));
+    else { /* off the ground eased to -gravity x 70: by 0.5 a frame after tryJump (_10._23) or in a rush (_934), unless
+            * the gravity is held (_334) or his ground polygon is 59 degrees or steeper; else by 0.1 */
+        V3 gp = tri_n(&m_gtri);
+        float k = (m->f10_23 || m_rush_host()[0] != '-') && !m_334 && (near0(gp) || angle_d(m, gp) < 59.0f) ? 0.5f : 0.1f;
+        m_2C4 = vadd(vmul(m_2C4, 1.0f - k), vmul(m->up, 70.0f * k));
+    }
     if (m_3AA) { /* the new offset eased in from the old one over 15 frames */
         m_3AA--;
         float rate = (float)m_3AA / 15.0f;
@@ -19017,6 +19026,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     mario_smoke(SMOKE_JUMP); /* 共通跳躍 (water only) */
     int squat = m_check_squat(m, 1);
     m->squat_lock = 1; m->slip_up_fwd = 0; /* _21, _29 */
+    m->f10_23 = 1;
     if (m->land_timer > MC.mJumpConnectTime || !m->connect) m->jump_kind = 0;
     else m->jump_kind = m->jump_kind + 1;
     if (m->jump_kind > 2) m->jump_kind = 0;
@@ -22142,7 +22152,7 @@ static void m_try_drop(Player *m)
     }
     m->jump_kind = 0;
     m_proc_jump(m, 1);
-    m->jumping = 1; m->connect = 0; m->digital = 1; m->hip = 0;
+    m->jumping = 1; m->connect = 0; m->digital = 1; m->hip = 0; m->f10_23 = 0;
     if (m_anim_on("坂すべり上向きうつぶせ") || m_anim_on("坂すべり下向きあおむけ")) m->air_lock = 0xF; /* _428 */
     if (player_mode == PM_BEE) { m->s408 = MC.mBeeGravityPowerTimeD; m->air_timer = MC.mBeeAirWalkInhibitTimeD - 5; }
     if (m_anim_on("ショート着地")) m->s23 = 1;
@@ -25641,6 +25651,8 @@ static void update_mario(void)
     if (hg.timer) hg.timer--; /* mHangTimer */
     if (swing_inhibit) swing_inhibit--; /* MarioActor::movement: _EF6 */
     update_mario_();
+    if (m_rush_host()[0] != '-') mario->f10_23 = 0; /* beginRush's resetCondition clears _10 (tryJump sets _10._23
+                                                    * again, not in a rush) */
     update_tornado_mario(mario);
     mario_sensor_update(mario); /* SensorHitChecker: his sensors after his move */
     carry_inst = -1; carry_d = v3(0, 0, 0);
@@ -26502,9 +26514,9 @@ static void update_mario_(void)
                       * past MR::diffAngleAbs(_368, n) > 30.0 (radians, at most pi; the same in the US main.dol, 802D05B8): not ported */
 
     /* MarioActor's Binder (initBinder 60, setBinderOffsetVec _2C4): radius 60 round his place + _2C4, up x 70 on the
-     * ground (50 squatting), eased 0.1 a frame to -gravity x 70 off it; checkGround keeps him on the ground. Hanging his
-     * binder is off (MarioHang _F44). As Teresa he keeps one 50 sphere 50 up. ponytail: _2C4's up is his up (MarioActorGravity blends mHeadVec and _368 by
-     * _984), the 0.5 ease on _10._23 / _934 not kept */
+     * ground (50 squatting), eased 0.1 (0.5 after a jump or in a rush) a frame to -gravity x 70 off it (m_upd_2C4);
+     * checkGround keeps him on the ground. Hanging his binder is off (MarioHang _F44). As Teresa he keeps one 50 sphere
+     * 50 up */
     if (m2.on || m2.circ) { /* writeBackPhyisicalVector in 2D: his place on the plane through _688, eased to the centre */
         V3 d = vsub(m->pos, m2.v688);
         m->pos = vadd(m2.v688, vsub(d, vmul(m2.v6A0, vdot(d, m2.v6A0))));
