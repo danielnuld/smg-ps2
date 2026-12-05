@@ -33355,6 +33355,24 @@ static void mhill_piece(int h, V3 pos, V3 up, V3 f) /* appearPiece */
     se_start(SE_EM_MOGHILL_APPEAR, &pos.x);
     o->next = (o->next + 1) % o->n;
 }
+/* MogucchiHillPiece::receiveMsgPlayerAttack: a star piece (30) on a mound (120 at 60 up) not done crumbling breaks it
+ * (isMsgStarPieceAttack: SE_EM_MOGHILL_BREAK, destroy: Break): 1 taken */
+static int mhill_shot(V3 at)
+{
+    for (int h = 0; h < nmhills; h++) {
+        typeof(&mhills[0]) o = &mhills[h];
+        for (int i = 0; i < o->n; i++) {
+            if (!o->alive[i] || vlen(vsub(at, vadd(o->pos[i], vmul(o->up[i], 60.0f)))) > 120.0f + 30.0f) continue;
+            se_start(SE_EM_MOGHILL_BREAK, &o->pos[i].x);
+            float m[16];
+            basis_matrix(m, o->pos[i], o->up[i], o->f[i], 0);
+            fx_named("MogucchiHill", "Break", m, NULL, NULL);
+            o->alive[i] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
 static void mhill_update(int h) /* the mounds: crumbling, Mario on them */
 {
     typeof(&mhills[0]) o = &mhills[h];
@@ -50750,6 +50768,7 @@ static void update_shots(void)
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
         if (!hit && killer_shot(s->pos)) hit = 2; /* HomingKiller: isMsgStarPieceReflect */
         if (!hit && biri_shot(s->pos)) hit = 2; /* Birikyu: isMsgStarPieceReflect */
+        if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
