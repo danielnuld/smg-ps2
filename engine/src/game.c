@@ -39299,6 +39299,7 @@ static void update_wrecks(void)
             else if (vlen(vsub(mario->pos, wrecks[i].p)) < 1500.0f && !render_clip_judge(&wrecks[i].p.x, rad, 1e9f)) scene_stop = 6;
         }
         if ((wrecks[i].bc & 4) && wrecks[i].t == 119) bcage_end(&wrecks[i]); /* (its camera: canDoSwitch at step 120) */
+        if ((wrecks[i].bc & 8) && wrecks[i].t >= 1 && !fx_tag_live((u16)(wrecks[i].row + 1))) bcage_end(&wrecks[i]); /* BreakableFixation: !isEffectValid Break */
         if (wrecks[i].t == 30 && wrecks[i].bname && !strcmp(wrecks[i].bname, "HipDropRockBreak") && sc->objs[wrecks[i].row].sw[SW_DEAD] >= 0)
             sw_set((Row *)&sc->objs[wrecks[i].row], SW_DEAD, 1); /* HipDropRock::exeBreak: onSwitchDead at sStepToSwitchOn 30 */
         if (++wrecks[i].t == 16) { /* exeHit step 15 */
@@ -40530,16 +40531,17 @@ static void break_inst(const Inst *in, int drops)
     }
     if (!strcmp(name, "BreakableFixation")) { /* BreakableCage::exeBreak (CAGE_FIX): BREAK_FIXATION_BREAK, hidden, its Break
         * effect, SW_DEAD at once, stopSceneAtStep(2, 6) within 1500 (update_wrecks: a wreck without models), SW_B off
-        * and kill at the effect's end. ponytail: SW_B off at once (fx keeps no one-shot's end; no placed one writes SW_B) */
+        * and kill once the effect is over (isEffectValid: its fx tag, bc 8) */
         se_start(SE_OJ_BREAK_FIXATION_BREAK, &p.x);
+        fx_set_tag((u16)(in->row + 1));
         fx_named(name, "Break", in->m, NULL, NULL);
-        if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0);
+        fx_set_tag(0);
         if (nwrecks < MAX_WRECKS) {
             typeof(&wrecks[0]) w = &wrecks[nwrecks++];
             memset(w, 0, sizeof *w);
             memcpy(w->m, in->m, 64);
-            w->row = in->row; w->p = p; w->up = up; w->bc = 1;
-        }
+            w->row = in->row; w->p = p; w->up = up; w->bc = 1 | 8;
+        } else if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0);
         row_kill(in->row);
         printf("%s %d broken%c", name, in->row, 10);
         return;
