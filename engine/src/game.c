@@ -42562,6 +42562,60 @@ static int hipsw_shot(int i) /* a thrown piece bound on instance i's collision (
     insts[i].dsinit |= 2;
     return 1;
 }
+/* MapObjConnector.cpp: attachToUnder (initAfterPlacement: the first map polygon from 50 up its Y to 450 below it, its
+ * own collision left out; _8 = that collision's inverse base matrix x its base matrix) and connect (calcAndSetBaseMtx:
+ * its base matrix = the parts' base matrix x _8): HipDropSwitch and DesertLandMoveSwitch ride the part under them
+ * (a rail mover, a rotator...). conn_follow: their update's first step (attached on its first call) */
+#define MAX_CONN 32
+static struct { float rel[16] __attribute__((aligned(16))); int row, host; } conns[MAX_CONN];
+static int nconns;
+static const Scene *conn_sc;
+static void mat_affine_inv(float o[16], const float m[16]) /* an affine matrix's inverse (3x3 by cofactors, then -R^-1 t) */
+{
+    float a = m[0], b = m[4], c = m[8], d = m[1], e = m[5], f = m[9], g = m[2], h = m[6], k = m[10];
+    float A = e * k - f * h, B = -(d * k - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+    if (fabsf(det) < 1e-12f) { mat_identity(o); return; }
+    float r = 1.0f / det;
+    o[0] = A * r; o[4] = -(b * k - c * h) * r; o[8] = (b * f - c * e) * r;
+    o[1] = B * r; o[5] = (a * k - c * g) * r; o[9] = -(a * f - c * d) * r;
+    o[2] = C * r; o[6] = -(a * h - b * g) * r; o[10] = (a * e - b * d) * r;
+    o[3] = o[7] = o[11] = 0.0f; o[15] = 1.0f;
+    for (int i = 0; i < 3; i++) o[12 + i] = -(o[i] * m[12] + o[4 + i] * m[13] + o[8 + i] * m[14]);
+}
+static void conn_host_mtx(const Inst *h, float out[16]) /* its collision's base matrix (a MapObjActor's Move joint) */
+{
+    if (h->kmove >= 0 && h->anim && h->anim->skin == h->md->skin) mat_mul(out, h->m, h->anim->world[h->kmove]);
+    else memcpy(out, h->m, 64);
+}
+static void conn_follow(Inst *in)
+{
+    if (conn_sc != sc) { conn_sc = sc; nconns = 0; }
+    int k = 0;
+    while (k < nconns && conns[k].row != in->row) k++;
+    if (k == nconns) { /* attachToUnder */
+        if (nconns == MAX_CONN) return;
+        nconns++;
+        conns[k].row = in->row; conns[k].host = -1;
+        V3 up = vnorm(v3(in->m[4], in->m[5], in->m[6])), p = v3(in->m[12], in->m[13], in->m[14]), hp, hn;
+        int hi = -1, keep = kcl_off_row;
+        kcl_off_row = in->row;
+        if (kcl_line(vadd(p, vmul(up, 50.0f)), vsub(p, vmul(up, 450.0f)), &hp, &hn, &hi) && hi >= 0 && hi < ninsts) {
+            float H[16] __attribute__((aligned(16))), Hi[16] __attribute__((aligned(16)));
+            conn_host_mtx(&insts[hi], H);
+            mat_affine_inv(Hi, H);
+            mat_mul(conns[k].rel, Hi, in->m);
+            conns[k].host = insts[hi].row;
+            printf("%s %d: connected to row %d%c", sc->types + 32 * sc->objs[in->row].type, in->row, conns[k].host, 10);
+        }
+        kcl_off_row = keep;
+        return;
+    }
+    const Inst *h = conns[k].host >= 0 ? row_inst(conns[k].host) : NULL;
+    if (!h) return;
+    float H[16] __attribute__((aligned(16)));
+    conn_host_mtx(h, H);
+    mat_mul(in->m, H, conns[k].rel); /* connect */
+}
 static void update_hip_switches(void)
 {
     static const unsigned timer_se[2][4] = {{SE_SY_TIMER_A_2, SE_SY_TIMER_A_1, SE_SY_TIMER_A_QUASI_0, SE_SY_TIMER_A_0},
@@ -42569,6 +42623,7 @@ static void update_hip_switches(void)
     FOR_KIND(i, hipsw) {
         Inst *in = &insts[i];
         if (!in->hipsw || !row_shown(in->row)) continue;
+        if (in->hipsw == 1) conn_follow(in); /* HipDropSwitch: MapObjConnector */
         const Row *r = &sc->objs[in->row];
         signed char *n = &row_turn[in->row];
         unsigned short *st = &row_step[in->row];
@@ -47347,6 +47402,7 @@ static void update_dswitches(void)
     FOR_KIND(i, dswitch) {
         Inst *in = &insts[i];
         if (!in->dswitch || !row_shown(in->row)) continue;
+        conn_follow(in); /* MapObjConnector */
         const Row *r = &sc->objs[in->row];
         signed char *n = &row_turn[in->row];
         unsigned short *st = &row_step[in->row];
