@@ -22893,6 +22893,8 @@ static void m_map_info(Player *m)
  * _41C is held at 15 and the slope never turns his floor code to slip (0x80): getGravityVec's grounded branch (its
  * mAirGravityVec answer on a bee wall) reads that code. The port has no getGravityVec of its own: the ground
  * alternative _374 is not kept (m_check_ground), so the gravity is always m->up (mAirGravityVec), the bee wall's answer */
+static int m_43A; /* Mario _43A: frames after a swim's exit onto land (60, a power jump out 120) his slip polygon sets no
+                   * mDrawStates._C (updateGroundInfo counts it down) */
 static void m_floor_code(Player *m, int attr, V3 n)
 {
     m->floor = attr & 0x3F;
@@ -22902,7 +22904,7 @@ static void m_floor_code(Player *m, int attr, V3 n)
         if (m->slip_keep) m->slip_keep--;
         if (!m->slip_keep) m->floor = 0x80;
     } else if (!slip_code(m->floor)) m->slip_keep = SLIP_KEEP;
-    m->slip_poly = slip_polygon(m, attr & 0x3F, n);
+    m->slip_poly = !m_43A && slip_polygon(m, attr & 0x3F, n);
 }
 static V3 rot_axis(V3 v, V3 a, float ang); /* PSMTXRotAxisRad */
 static Tri m_gtri; /* mGroundPolygon as checkGround chose it */
@@ -24581,10 +24583,11 @@ static void sw_close(Player *m) /* MarioSwim::close */
         V3 hp, n;
         int ci;
         if (!map_line(vadd(m->pos, vmul(m->up, 50.0f)), vmul(m->up, -150.0f), &hp, &n, &ci) || vlen(vsub(hp, m->pos)) >= 100.0f ||
-            slip_code(map_line_attr & 0x3F)) {
+            slip_polygon(m, map_line_attr & 0x3F, n)) { /* isSlipPolygon(getGroundPolygon()) */
             sw.next = SWX_POWER_JUMP;
             m_force_power_jump(m, vadd(vmul(sw.front, 5.0f), vmul(m->up, 15.0f)), 0);
-        } else { m->pos = hp; m->grounded = 1; m->jumping = 0; m->ground_n = n; } /* snapped to the ground */
+            m_43A = 120;
+        } else { m->pos = hp; m->grounded = 1; m->jumping = 0; m->ground_n = n; m_43A = 60; } /* snapped to the ground */
         if (sw.next == SWX_SLIDE) climb_start(m); /* connectToClimb */
     } else fo.blend = fo.blend_n = 4; /* forceSetHeadVecKeepSide, setBlendMtxTimer(4) */
     if (sw.next == SWX_POWER_JUMP) {
@@ -26677,7 +26680,8 @@ static void update_mario_(void)
     m_damage_wall(m);
     m_dstate10 = 0;
     if (m_dist_to_ceil(m) < 160.0f && collide_ceil_attr >= 0) m_damage_polygon(m, collide_ceil_attr & 0x3F, ceil4c8_n); /* _1C._F && _4C8 */
-    if (!pg) m->slip_poly = m->grounded && slip_polygon(m, ground_attr & 0x3F, m->ground_n); /* updateGroundInfo: mDrawStates._C */
+    if (!pg) m->slip_poly = m->grounded && !m_43A && slip_polygon(m, ground_attr & 0x3F, m->ground_n); /* updateGroundInfo: mDrawStates._C */
+    if (m_43A) m_43A--;
     if (m->grounded && !m->jumping) m->land_timer++; /* updateTimers: _3CE */
     if (m_414) m_414--; /* updateTimers: _414 */
     mario_ground = m->grounded ? ground_inst : -1; mario_ground_sub = ground_sub; mario_wall_inst = m->wall ? wall_inst : -1;
