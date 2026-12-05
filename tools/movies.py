@@ -43,8 +43,10 @@ def pack(m2v, pcm):
 def convert(thp, out):
     out.mkdir(parents=True, exist_ok=True)
     v = out / (thp.stem + ".m2v")
+    # 4 Mbit/s (5 at most) + the 128 KB/s of sound: ~630 KB/s, under the console's udpfs link (~830 KB/s); at 6 / 8 the
+    # stream (~880 KB/s) was over it and PrologueB froze there (#68)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(thp), "-an", "-vf", "fps=30000/1001",
-                    "-c:v", "mpeg2video", "-b:v", "6M", "-maxrate", "8M", "-bufsize", "1835k", "-bf", "0", "-g", "15",
+                    "-c:v", "mpeg2video", "-b:v", "4M", "-maxrate", "5M", "-bufsize", "1835k", "-bf", "0", "-g", "15",
                     "-mbd", "rd", "-trellis", "2", "-cmp", "2", "-subcmp", "2", "-qmin", "1",
                     "-f", "mpeg2video", str(v)], check=True)
     pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(thp), "-vn", "-ac", "2", "-ar", str(RATE),
