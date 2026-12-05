@@ -55341,7 +55341,8 @@ int game_time_left(void) { return time_limit ? menu_time_limit_left() : -1; }
  * the PowerStar's declarer, slice.py STAR_DECLARERS), 1 LuigiTalkAfterRescued on; branchFunc: !isNearPlayer.
  * OnTree: put on the tree 16 short of the first face 500 ahead (initAfterPlacement); Mario's touch TreeTouch, his spin
  * / trample / hip drop TreeFall (back 4, up 20, gravity 1 a frame) to TreeLand, then Wait. Arrested: SW_A -> Leave.
- * ponytail: no reactions (trampled / spin / pointing / star piece: tryStartReactionAndPushNerve), no Teresa mode
+ * Wait: NPCActor's reactions (npc_reaction: trampled, spin, pointing, a star piece reflected on his body 50 at 50 up).
+ * ponytail: in his other nerves his body sensor is not listed, so a star piece flies through it (NPCActor's reflect), no Teresa mode
  * (AfraidSquat / Rise never), no message area, his star comes out of the declarer (star_pos) once the talk is over and
  * he is gone (makeActorDead), not the PowerStar demo model in his hands until the star is got (receiveOtherMsg), no shadow,
  * no Turn actions, no demo casts (tryRegisterDemoForLuigiAndKinopio: the DEMO chunk's casts by DemoGroupId) */
