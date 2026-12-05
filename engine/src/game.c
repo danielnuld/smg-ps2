@@ -1931,6 +1931,7 @@ static int qcoin_bind(Player *m);
 static int test_walk_to(V3 to, float stop);
 static int amb_stale = 1; /* ambient_effects' per-type table to be rebuilt (a new scene) */
 static void talk_init(const Scene *s);
+static u8 tk_astro[28]; /* TalkDirector's branch results (initBranchResult at the scene start) */
 static int talk_demo(void);
 static void dx_init(const unsigned char *blob);
 static int dx_row_moves(int row);
@@ -2949,6 +2950,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     talk_init(s);
     lyt_init(s);
     gd_attach(s);
+    for (int i = 0; i < 28; i++) tk_astro[i] = (u8)gd_astro_result(i); /* TalkDirector::init: initBranchResult */
     menu_init(s);
     astro_tint_init();
     { /* CometEventKeeper::init: the comet's screen filter; MarioActor::init: a life of 1 under the Dark comet
@@ -7249,8 +7251,13 @@ void game_zone_sets(const unsigned char *full, unsigned char *need, unsigned cha
         if (mario->launch < 0 ? d < 5000.0f : vlen(vsub(fly, zone_c[z])) - zone_r[z] < 1500.0f) soon[z] = 1;
     }
     int on_full = 0;
-    for (int i = 0; i < ninsts; i++) { /* standing in a full zone's model: it stays (no going low and back) */
+    for (int i = 0; i < ninsts; i++) { /* standing in a full zone's model: it stays (no going low and back); not the
+                                          * skies and suns drawn at the camera (zone_grow), whose reach (EggStar's sky
+                                          * 793868) put him in a full model everywhere: no zone was ever wanted at once,
+                                          * and a launch star landed him on a planet whose collision the disc had not
+                                          * brought in yet (sunk into it for good: the console's freeze in EggStar 3) */
         const Inst *in = &insts[i];
+        if (in->sky || in->sun || zone_free_row(&sc->objs[in->row])) continue;
         V3 d = vsub(mario->pos, v3(in->m[12], in->m[13], in->m[14]));
         if (in->zone < MAX_ZONES && full[in->zone] && vdot(d, d) < in->reach * in->reach) {
             need[in->zone] = 1;
@@ -14025,9 +14032,11 @@ static void tk_update_message(Talker *t)
             t->node_data = nx && nx->type == 2 ? nx->index : -1;
         }
     }
-    if (t->talk == 2)
+    if (t->talk == 2) {
         for (int i = 0; i < t->nhist; i++)
             if (t->hist[i] == t->msg_idx) t->talk = 0;
+        if (t->b_flag != -1 && gd_message_read(t->b_flag)) t->talk = 0; /* isOnMessageAlreadyRead(_B) */
+    }
 }
 static int tk_next_node(const Talker *t) /* getNextNode */
 {
@@ -14161,14 +14170,17 @@ static void tk_root_pre(Talker *t, int arg) /* rootNodePre: branches taken by th
         case 10: cond = gd_player_luigi(); break; /* MR::isPlayerLuigi */
         case 11: { /* TalkFunction::getBranchAstroGalaxyResult: TalkDirector::getBranchResult(mNextIdx); 12 / 13 Luigi,
                     * 18 the player left supplies. The US message data's (RMGE01) condition 11 is it: its arguments
-                    * are getBranchResult's 0..27 (Petari's enum, TypeE 14, is the RMGK01 one) */
+                    * are getBranchResult's 0..27 (Petari's enum, TypeE 14, is the RMGK01 one); the rest as
+                    * initBranchResult took them at the scene start (tk_astro) */
             char st[32];
             int scen = luigi_scenario(st, sizeof st);
             cond = n->next == 12 ? gd_luigi_disappear() : n->next == 13 ? gd_luigi_hiding(st, scen) :
-                   n->next == 18 ? gd_any_left_supply() : 0; /* ponytail: the other results 0 */
+                   n->next == 18 ? gd_any_left_supply() : n->next < 28 && tk_astro[n->next];
             break;
         }
-        default: cond = 0; /* Boo, star appeared, time-keep demo, already read, LED */
+        case 13: cond = gd_message_read((s8)n->next); break; /* MR::isOnMessageAlreadyRead(mNextIdx) (the US data's 13:
+                                                              * the mailtoad's Kinopio095, its bit 1) */
+        default: cond = 0; /* Boo, star appeared, time-keep demo, LED */
         }
         tk_branch(t, cond);
     }
@@ -14205,6 +14217,7 @@ static void tk_read(Talker *t) /* readMessage */
         if (!seen && t->nhist < 16) t->hist[t->nhist++] = (u16)t->msg_idx;
         t->talk = 0;
     }
+    if (t->b_flag != -1) gd_message_read_on(t->b_flag); /* TalkNodeCtrl::readMessage: onMessageAlreadyRead(_B) */
 }
 static int tk_select(const Talker *t) { return t->node_data == 0; }
 static const u16 *tk_message(const Talker *t) { return t->msg >= 0 ? tk_text + tk_msg[t->msg].off : NULL; }
@@ -51275,6 +51288,7 @@ static void update_cursor(void)
  * are left */
 static int lock_pick(V3 o, V3 d, V3 *aim, int k0, int k1);
 static int lock_target(int tgt, V3 *c);
+static void butler_pointing_depth(V3 o, V3 d, V3 *aim);
 static void shoot_piece(void)
 {
     if (got_pieces <= 0) { se_start(SE_SY_CS_NO_PIECE, NULL); return; } /* CS_NO_SPIECE's fallback */
@@ -51285,6 +51299,7 @@ static void shoot_piece(void)
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
     int tgt = lock_pick(o, d, &aim, LK_WALKER, LK_N); /* isMsgLockOnStarPieceShoot: the nearest enemy or object (_90, _94) */
+    if (!tgt) butler_pointing_depth(o, d, &aim);
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
             shots[i].pos = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
@@ -53713,6 +53728,25 @@ static void update_astro_core(void)
  * it: tryStartStarPieceReaction. Its isMsgLockOnStarPieceShoot answer is never asked (its Body is an NPC sensor;
  * StarPieceShooter::attackSensor asks MapObj / Enemy ones). ponytail: the sensor's centre taken 50 up its placement (no Body joint lookup) */
 static V3 butler_sensor(const Inst *in) { return vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 50.0f)); }
+/* StarPieceShooter::calcShootGoalUsingPointingDepth: the shot's goal is the star pointer's world position at the depth
+ * drawn under it (getStarPointerWorldPosUsingDepth), so a piece aimed at the Butler's body lands on it though no
+ * lock-on asks its NPC sensor. Without it the goal was the map behind him and the piece, thrown from Mario, passed
+ * wide: the star piece lecture could not be finished and スターピース解説前半 came back at every entry to the dome
+ * (decideNextEventForMoveGalaxy: cDemoStarPieceLectureRetry until スターピースレクチャー). ponytail: the ray within
+ * its sensor (not past the map) stands for the depth buffer, the goal its sensor's centre */
+static void butler_pointing_depth(V3 o, V3 d, V3 *aim)
+{
+    if (!bsp.on && !gd_story_passed("スターピースレクチャー")) return;
+    float lim = vlen(vsub(*aim, o));
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        if (in->dnpc != 1 || row_dead[in->row] || !row_shown(in->row)) continue;
+        float r = bsp.on ? 100.0f : 50.0f;
+        V3 c = butler_sensor(in), to = vsub(c, o);
+        float t = vdot(to, d);
+        if (t > 0 && t - r <= lim && vlen(vsub(to, vmul(d, t))) <= r) { *aim = c; return; }
+    }
+}
 static int butler_shot(V3 p)
 {
     if (!bsp.on && !gd_story_passed("スターピースレクチャー")) return 0;
@@ -56541,7 +56575,7 @@ static struct {
     /* MiniatureGalaxy, AstroDomeOrbit */
     int ng;
     struct { int row, type, state, idx, zoom_out, level; float scale, rot_y, radius, angle; V3 orbit_rot, pos; Dn n;
-             char name[32]; const Model *md, *unknown, *koopa; } g[DOME_MAX];
+             char name[32]; const Model *md, *unknown, *unknown_new, *koopa; } g[DOME_MAX];
     const Model *m_select;
     /* AstroDomeCameraController */
     Dn cc; V3 start; V3 zs, ze, zc, ts, te, tc, us, ue, uc; float ease;
@@ -56606,6 +56640,7 @@ static void dm_selector_update(void)
         if (FIRST(&dm.sel)) { dm.pointing = dm.cand = 0; }
         if (dm.pointing && a && !demo_on) dm_send_selected(dm.pointing);
         else if (held && !demo_on && dm.hd.cur != HD_DEAD) dm_send_selected(T_HANDLE); /* isPadButton, handle.isPointing */
+        if (dm.cand && dm.cand != dm.pointing && dm.cand != T_HANDLE) pad_rumble(RUMBLE_WEAK); /* tryRumblePadWeak: a new target */
         dm.pointing = dm.cand; dm.cand = 0; /* the pointing result a frame late */
         break;
     case SS2_SELECTCANCEL:
@@ -56621,7 +56656,7 @@ static void dm_selector_update(void)
         if (dm.sel.step == 45) dn_set(&dm.sel, SS2_SELECTWAIT);
         break;
     case SS2_CONFIRMED:
-        if (FIRST(&dm.sel)) dm_msg(M_CONFIRMED);
+        if (FIRST(&dm.sel)) { dm_msg(M_CONFIRMED); bgm_stop(90); } /* exeConfirm: stopStageBGM(90) */
         break;
     }
     dn_end(&dm.sel);
@@ -56906,8 +56941,8 @@ static void dm_galaxy_update(int i)
     in->m[8] = b.z.x * s; in->m[9] = b.z.y * s; in->m[10] = b.z.z * s; in->m[11] = 0;
     in->m[12] = g->pos.x; in->m[13] = g->pos.y; in->m[14] = g->pos.z; in->m[15] = 1;
     in->s = s;
-    in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? g->unknown :
-             dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown : g->koopa ? g->koopa : g->md;
+    in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? (g->state == 2 ? g->unknown_new : g->unknown) :
+             dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown_new : g->koopa ? g->koopa : g->md; /* New: its New BRK */
     in->invisible = dn_is(&g->n, MG_NOTSELECTED);
 }
 
@@ -56961,7 +56996,10 @@ static void dm_camera_update(void)
     dm.zc = vadd(dm.zs, vmul(vsub(dm.ze, dm.zs), dm.ease));
     dm.tc = vadd(dm.ts, vmul(vsub(dm.te, dm.ts), dm.ease));
     dm.uc = vadd(dm.us, vmul(vsub(dm.ue, dm.us), dm.ease));
-    if (!adds.cam) camera_set_override(1, dm.zc, dm.tc, vnorm(dm.uc), 60.0f); /* cFovy; the jump out's camera animation over it */
+    /* setProgrammableCameraParam(Fovy cFovy) on the camera appear() started: startActorCameraProgrammable over
+     * getSelectStartFrame 60 from the game camera (the jump out's camera animation over it) */
+    camera_prog_start(dm.tc, dm.zc, vnorm(dm.uc), 60);
+    camera_prog_fovy(60.0f);
 }
 
 /* --- AstroDomeGalaxySelector --- */
@@ -56992,7 +57030,7 @@ static void dm_selector_actor_update(void)
         if (FIRST(&dm.gs)) menu_dome_back(0);
         if (!dm.invalid && (pad_pressed(PAD_CIRCLE) || pad_pressed(PAD_TRIANGLE))) { /* B */
             se_start(SE_SY_GALAXY_DECIDE_CANCEL, NULL);
-            menu_dome_back(1);
+            menu_dome_back(menu_dome_back_state(1) ? 4 : 1); /* isAppearing: kill, else disappear */
             dn_set(&dm.sel, SS2_SELECTCANCEL);
             dn_set(&dm.gs, GS_SELECTCANCEL);
             break;
@@ -57026,8 +57064,8 @@ static void dm_selector_actor_update(void)
         int i = dm.selected - T_GALAXY;
         if (FIRST(&dm.gs)) {
             printf("dome: %s chosen\n", dm.g[i].name);
-            star_counter_show(0); /* disappearStarCounter */
-            menu_dome_close(); /* the confirm layout and the info out */
+            star_counter_show(0); /* disappearStarCounter; the confirm layout and the info move on (requestMovementOn):
+                                   * its decided button out, the info fading (no show) */
             if (!dx_request("マリオ飛び出し", 0)) printf("dome: no jump out demo\n");
             break;
         }
@@ -57112,7 +57150,7 @@ static void dm_msg(int msg)
         dn_set(&dm.hd, HD_DISAPPEAR);
         for (int i = 0; i < dm.ng; i++) dn_init(&dm.g[i].n, MG_DEAD);
         dn_init(&dm.cc, CC_DEAD);
-        camera_set_override(0, v3(0, 0, 0), v3(0, 0, 0), v3(0, 1, 0), 45.0f);
+        camera_prog_end(60); /* AstroDomeCameraController::kill: endActorCameraProgrammable(-1): back over 60 */
         dn_set(&dm.bs, BS_BINDEND);
         break;
     case M_CONFIRM_START:
@@ -57319,7 +57357,15 @@ static void dome_init(void)
             snprintf(g->name, sizeof g->name, "%s", n + 4);
             g->type = sc->objs[insts[i].row].arg[0];
             g->md = insts[i].md;
-            g->unknown = scene_model(sc, g->type == 1 ? "MiniHatenaGalaxy" : g->type == 2 ? "MiniatureGalaxyUnknownKoopa" : "MiniatureGalaxyUnknown");
+            { /* initPartsModel's unknown model, appearUnknownModel's BRK baked: "~0" Unknown, "~1" New (slice.py
+               * mini_extra; older packs: the model as is for both) */
+                const char *u = g->type == 1 ? "MiniHatenaGalaxy" : g->type == 2 ? "MiniatureGalaxyUnknownKoopa" : "MiniatureGalaxyUnknown";
+                char un[40];
+                snprintf(un, sizeof un, "%s~0", u);
+                g->unknown = scene_model(sc, un) ? scene_model(sc, un) : scene_model(sc, u);
+                snprintf(un, sizeof un, "%s~1", u);
+                g->unknown_new = scene_model(sc, un) ? scene_model(sc, un) : g->unknown;
+            }
             g->koopa = g->type == 2 && (strstr(n, "KoopaBattleVs") || !gd_visited_any(g->name)) ? scene_model(sc, "MiniKoopaGalaxy") : NULL;
             dn_init(&g->n, MG_DEAD);
         }
@@ -57404,14 +57450,16 @@ static void dome_update(void)
         }
     }
     { Inst *in = dm_inst(dm.bs_row); if (in) in->invisible = !dn_is(&dm.bs, BS_WAIT) && !dn_is(&dm.bs, BS_TRACTION); } /* BindHold: hideModel */
-    if (!dn_is(&dm.sel, SS2_NONE)) { /* the name plates over the galaxies (showNamePlate) */
+    if (!dn_is(&dm.sel, SS2_NONE) && !demo_on) { /* the name plates over the galaxies (showNamePlate: none in a demo) */
         int any = dm_galaxy_pointed() >= 0;
         for (int i = 0; i < dm.ng; i++) {
             float x, y;
-            if (!dn_is(&dm.g[i].n, MG_WAIT) || !screen_pos(vadd(dm.g[i].pos, v3(0, 1500.0f, 0)), &x, &y)) continue;
+            V3 p = vadd(dm.g[i].pos, v3(0, 1500.0f, 0)); /* cNamePlateOffset */
+            if (!dn_is(&dm.g[i].n, MG_WAIT) || !screen_pos(p, &x, &y)) continue;
             int pointed = dm.pointing == T_GALAXY + i;
             if (!pointed && (any || !dn_is(&dm.sel, SS2_SELECTWAIT) || dm.invalid)) continue;
-            menu_dome_plate(i, dm.g[i].name, dm.g[i].state < 2 ? 0 : dm.g[i].state == 2 ? 1 : 2, pointed, x, y);
+            menu_dome_plate(i, dm.g[i].name, dm.g[i].state < 2 ? 0 : dm.g[i].state == 2 ? 1 : 2, pointed, x, y,
+                            vdot(vsub(p, dm_cam_pos()), vmul(dm_cam_z(), -1.0f))); /* setPos3D: its depth (the drawer's sort) */
         }
     }
 }
@@ -57419,23 +57467,40 @@ static void dome_update(void)
 static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed galaxy's select ring */
 {
     if (!dm.on || dn_is(&dm.sel, SS2_NONE)) return;
+    /* AstroDomeOrbit::draw (alive with its galaxy, NotSelected too): a box tube cWidth 100 x cHeight 50 round the
+     * handle's place in cDevideNum 64 steps, drawCelling top / bottom and drawSide outer / inner, its colour cColor
+     * added (GX_BL_ONE, ONE), GX_CULL_BACK: a face drawn when the camera is on its outer side. ponytail: no bloom
+     * pass (drawBloom: cBloomColor 0x00B464, 131 x 60) */
     static float pos[2 * 65][3];
     static u16 idx[64 * 6];
+    V3 hp = dm.hpos, ce = dm_cam_pos();
     for (int i = 0; i < dm.ng; i++) {
-        if (dn_is(&dm.g[i].n, MG_DEAD) || dn_is(&dm.g[i].n, MG_NOTSELECTED)) continue;
+        if (dn_is(&dm.g[i].n, MG_DEAD)) continue;
         Mx r = mx_rot_xyz(dm.g[i].orbit_rot), m = mx_mul(dm_handle_mtx(), &r);
-        for (int k = 0; k <= 64; k++) {
-            float a = k * 6.2831853f / 64;
-            V3 c = v3(cosf(a), 0, sinf(a)), p0 = mx_ap(&m, vmul(c, dm.g[i].radius - 50.0f)), p1 = mx_ap(&m, vmul(c, dm.g[i].radius + 50.0f));
-            pos[2 * k][0] = p0.x; pos[2 * k][1] = p0.y; pos[2 * k][2] = p0.z;
-            pos[2 * k + 1][0] = p1.x; pos[2 * k + 1][1] = p1.y; pos[2 * k + 1][2] = p1.z;
+        V3 d = vsub(ce, m.p), cl = v3(vdot(d, m.x), vdot(d, m.y), vdot(d, m.z)); /* the camera in the orbit's frame */
+        cl = vsub(cl, hp);
+        float rad = dm.g[i].radius;
+        for (int f = 0; f < 4; f++) { /* 0 top, 1 bottom, 2 outer side, 3 inner side */
+            if ((f == 0 && cl.y <= 25.0f) || (f == 1 && cl.y >= -25.0f)) continue;
+            int n = 0;
+            for (int k = 0; k <= 64; k++) {
+                float a = k * 6.2831853f / 64;
+                V3 c = v3(cosf(a), 0, sinf(a)), q0, q1;
+                if (f < 2) { float y = f ? -25.0f : 25.0f; q0 = vadd(vmul(c, rad - 50.0f), v3(0, y, 0)); q1 = vadd(vmul(c, rad + 50.0f), v3(0, y, 0)); }
+                else { float rr = f == 2 ? rad + 50.0f : rad - 50.0f; q0 = vadd(vmul(c, rr), v3(0, 25.0f, 0)); q1 = vadd(vmul(c, rr), v3(0, -25.0f, 0)); }
+                q0 = mx_ap(&m, vadd(q0, hp)); q1 = mx_ap(&m, vadd(q1, hp));
+                pos[2 * k][0] = q0.x; pos[2 * k][1] = q0.y; pos[2 * k][2] = q0.z;
+                pos[2 * k + 1][0] = q1.x; pos[2 * k + 1][1] = q1.y; pos[2 * k + 1][2] = q1.z;
+                if (k == 64) break;
+                if (f >= 2) { /* a side's segment faces the camera: its normal (outward / inward) at the segment's middle */
+                    float am = (k + 0.5f) * 6.2831853f / 64, s = cl.x * cosf(am) + cl.z * sinf(am);
+                    if (f == 2 ? s <= rad + 50.0f : s >= rad - 50.0f) continue;
+                }
+                u16 v = (u16)(2 * k), *q = idx + 6 * n++;
+                q[0] = v; q[1] = v + 1; q[2] = v + 2; q[3] = v + 1; q[4] = v + 3; q[5] = v + 2;
+            }
+            if (n) render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 2 * n, NO_TEX, 2, 0x80FFB113u); /* 0x13B1FF */
         }
-        for (int k = 0; k < 64; k++) {
-            u16 a = (u16)(2 * k);
-            u16 *q = idx + 6 * k;
-            q[0] = a; q[1] = a + 1; q[2] = a + 2; q[3] = a + 1; q[4] = a + 3; q[5] = a + 2;
-        }
-        render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 128, NO_TEX, 2, 0x80FFB113u); /* 0x13B1FF */
     }
     int p = dm_galaxy_pointed();
     if (p >= 0 && dm.m_select && dn_is(&dm.g[p].n, MG_WAIT)) { /* mPosMtx: facing the camera */

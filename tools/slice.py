@@ -193,8 +193,17 @@ MODEL_ARC = {"TrickRabbitFreeRunChild": "TrickRabbit",  # TrickRabbitSnow (Trick
              "BenefitItemOneUp": "KinokoOneUp", "BenefitItemLifeUp": "KinokoLifeUp",  # also the run-time ones (KINOKO)
              "MorphBubble": "ItemBubble", **AIR}  # MorphItemObjNeo's container アイテム泡 (startBck Move)
 # ponytail: no MiniatureGalaxyStarNumber (its digits are texture matrices per material), no MiniatureGalaxyShadow
-MINI_EXTRA = ("MiniatureGalaxyUnknown", "MiniHatenaGalaxy", "MiniatureGalaxyUnknownKoopa", "MiniKoopaGalaxy",
-              "MiniatureGalaxySelect")
+# MiniatureGalaxy::initPartsModel's unknown model by its arg0 (1 MiniHatenaGalaxy, 2 MiniatureGalaxyUnknownKoopa with
+# MiniKoopaGalaxy, else MiniatureGalaxyUnknown), baked at its two BRKs (appearUnknownModel: "<model>~0" Unknown,
+# "<model>~1" New; frame 0: ponytail, the pulsing ones not animated), and the select ring
+MINI_UNKNOWN = ("MiniatureGalaxyUnknown", "MiniHatenaGalaxy", "MiniatureGalaxyUnknownKoopa")
+MODEL_ARC.update({f"{m}~{k}": f"{m}~{b}:0" for m in MINI_UNKNOWN for k, b in enumerate(("unknown", "new"))})
+
+
+def mini_extra(t):
+    """A MiniatureGalaxy row's extra models by its type (arg0)."""
+    m = MINI_UNKNOWN[t if t in (1, 2) else 0]
+    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect",)
 SW_FIELDS = ("SW_APPEAR", "SW_A", "SW_B", "SW_DEAD", "SW_SLEEP")  # stage switch ids: < 1000 the zone's, else global
 ROW_FIELDS = ("pos_x", "pos_y", "pos_z", "dir_x", "dir_y", "dir_z", "scale_x", "scale_y", "scale_z")
 ROW = struct.Struct("<HHii9f8i5hh")
@@ -2592,7 +2601,7 @@ def model_archive(fsp, name, planets):
     if name in MODEL_ARC:
         return MODEL_ARC[name]
     if name.startswith("Mini") and name.endswith("Galaxy") and (fsp / "ObjectData" / f"{name}.arc").exists():
-        return name  # MiniatureGalaxy: its own model (the factory lists the unknown one first); MINI_EXTRA the rest
+        return name  # MiniatureGalaxy: its own model (the factory lists the unknown one first); mini_extra the rest
     if _factory is None:  # parsing Petari's sources takes minutes on the SD card: cached next to the other outputs
         cache = Path(__file__).parent.parent / "out" / "factory.json"
         if cache.exists():
@@ -2703,7 +2712,7 @@ def placement(fs, galaxy, scenario):
     keep = [o for o in objs if arcmap[o["name"]] or "Gravity" in o["name"] or o["name"] in LOGIC or o["name"] in jpa.AMBIENT or o["name"] in ("WaterPlant", "FallsCube", "PowerStarAppearPoint", "CollectTico", "OceanBowl", "ScenarioStarter", "StarPieceFollowGroup", "CoinReplica", "PoleNoModel", "PoleSquareNoModel", "WhirlPoolAccelerator", "ArrowSwitchTarget", "LightCtrlCube", "LightCtrlCylinder", "LensFlareArea") or o["name"].startswith(("FishGroup", "SeaGullGroup", "BloomCube", "BloomSphere", "BloomCylinder", "SimpleBloom", "ScreenBlur", "DepthOfField"))]
     for o in keep:  # MiniatureGalaxy::initPartsModel: its unknown / hatena / select ring / star number parts
         if o["name"].startswith("Mini") and o["name"].endswith("Galaxy"):
-            EXTRA.setdefault(o["name"], MINI_EXTRA)
+            EXTRA.setdefault(o["name"], mini_extra(o["args"][0]))
     for o in keep:
         for e in EXTRA.get(o["name"], ()) + morph_arcs(o):
             if e[0] == "#":

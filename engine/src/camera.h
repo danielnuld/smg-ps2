@@ -124,6 +124,7 @@ void camera_talk_end(void);
  * blended in over frames; end: back to the area camera over frames */
 void camera_prog_start(V3 watch, V3 eye, V3 up, int frames);
 void camera_prog_end(int frames);
+void camera_prog_fovy(float fovy); /* setProgrammableCameraParamFovy (45 at each start) */
 /* a demo's animated camera (CameraAnim): this pose until off */
 void camera_set_override(int on, V3 eye, V3 watch, V3 up, float fovy);
 void camera_override_end(int frame); /* endAnimCamera(frame): back to the game camera over frame (-1: 60) */

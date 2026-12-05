@@ -2985,14 +2985,13 @@ int menu_draw_screen(void)
 
 /* --- AstroDomeGalaxySelector's layouts (game.c's dome select drives them): GalaxySelectInfo, GalaxySelectBackButton,
  * GalaxyConfirmLayout, GalaxyNamePlate (dome.bin, GalaxyInfo with the galaxies' pictures). ponytail: no IconComet /
- * comet window, no green / red star icons (isPowerStarGreen / Red tables), plates not sorted by depth, no
- * GalaxyNamePlateNew effect */
+ * comet window, no green / red star icons (isPowerStarGreen / Red tables), no GalaxyNamePlateNew effect */
 enum { GI_WAIT, GI_DISAPPEAR };
 enum { GB_APPEAR, GB_WAIT, GB_DISAPPEAR, GB_DECIDE, GB_DEAD };
 enum { GC_SELECTING, GC_SELECTEDBACK, GC_SELECTED };
 enum { NP_APPEARREADY, NP_APPEAR, NP_WAIT };
 #define DOME_PLATES 8
-typedef struct { LytInst *l; u8 alive, shown, last_immediate, type, layout_shown, waited; Nrv n; } DomePlate; /* waited: !_30 */
+typedef struct { LytInst *l; u8 alive, shown, last_immediate, type, layout_shown, waited; Nrv n; float z; } DomePlate; /* waited: !_30 */
 static struct {
     u8 on;
     LytInst *info, *back_l, *conf, *conf_back_l;
@@ -3107,6 +3106,7 @@ void menu_dome_back(int op)
     else if (op == 1) nrv_set(&dmu.back_n, GB_DISAPPEAR);
     else if (op == 2) nrv_set(&dmu.back_n, GB_DECIDE);
     else if (op == 3) { dmu.back.pointing = 1; btn_try_pointing(&dmu.back, 1); } /* onPointing */
+    else if (op == 4) dmu.back_alive = 0; /* kill */
 }
 int menu_dome_back_state(int q)
 {
@@ -3194,7 +3194,7 @@ static void dmu_conf_movement(void)
 }
 
 /* GalaxyNamePlate::show / showUnknown / showNew / showOpen (type 0 / 1 / 2) and setPos3D (x, y on the screen) */
-void menu_dome_plate(int i, const char *g, int type, int immediate, float x, float y)
+void menu_dome_plate(int i, const char *g, int type, int immediate, float x, float y, float z)
 {
     if (i < 0 || i >= DOME_PLATES || !dmu.plate[i].l) return;
     DomePlate *p = &dmu.plate[i];
@@ -3215,7 +3215,7 @@ void menu_dome_plate(int i, const char *g, int type, int immediate, float x, flo
     lyt_set_frame(p->l, 1, (float)type);
     lyt_set_rate(p->l, 1, 0);
     lyt_set_pos(p->l, (x - 320.0f) * (608.0f / 640.0f), (224.0f - y) * (456.0f / 448.0f));
-    p->last_immediate = (u8)immediate; p->shown = 1; p->type = (u8)type;
+    p->last_immediate = (u8)immediate; p->shown = 1; p->type = (u8)type; p->z = z;
 }
 
 static void dmu_plate_movement(int i)
@@ -3286,7 +3286,14 @@ static void dmu_update(void)
 static void dmu_draw(void)
 {
     if (!dmu.on) return;
-    for (int i = 0; i < DOME_PLATES; i++) if (dmu.plate[i].alive && dmu.plate[i].layout_shown) lyt_draw(dmu.plate[i].l);
+    int ord[DOME_PLATES], n = 0;
+    for (int i = 0; i < DOME_PLATES; i++) /* GalaxyNamePlateDrawer::draw: by depth, the farthest first */
+        if (dmu.plate[i].alive && dmu.plate[i].layout_shown) {
+            int k = n++;
+            for (; k > 0 && dmu.plate[ord[k - 1]].z < dmu.plate[i].z; k--) ord[k] = ord[k - 1];
+            ord[k] = i;
+        }
+    for (int k = 0; k < n; k++) lyt_draw(dmu.plate[ord[k]].l);
     if (dmu.info_alive) lyt_draw(dmu.info);
     if (dmu.back_alive) lyt_draw(dmu.back_l);
     if (dmu.conf_alive) { lyt_draw(dmu.conf); lyt_draw(dmu.conf_back_l); }

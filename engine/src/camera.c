@@ -1680,11 +1680,13 @@ void camera_talk_end(void) { if (tk_on) { tk_on = 0; cur = -3; } }
  * endGlobalEventCamera(frames): back to the area camera over those frames */
 static int pr_on, back_camint = -1;
 static V3 pr_eye, pr_watch, pr_up;
+static float pr_fovy = 45.0f;
+void camera_prog_fovy(float fovy) { pr_fovy = fovy; } /* setProgrammableCameraParamFovy */
 void camera_prog_start(V3 watch, V3 eye, V3 up, int frames)
 {
     pr_eye = eye; pr_watch = watch; pr_up = vnorm(up);
     if (pr_on) return;
-    pr_on = 1;
+    pr_on = 1; pr_fovy = 45.0f;
     cur = -3; timer = 0; camint = frames; fresh = 1;
     type_eye = f_eye; type_watch = f_watch; type_up = pose_up;
 }
@@ -1945,7 +1947,11 @@ static void update(const CamTarget *t)
     int want = start_cam >= 0 ? start_cam : a >= 0 && areas[a].cam != 0xFFFF ? areas[a].cam : (cur == -2 || cur == -3 ? -1 : cur);
     V3 move = vsub(t->pos, last_target);
     last_target = t->pos;
-    if (pr_on) { blend_to(pr_eye, pr_watch, pr_up, 0.0f); type_eye = pr_eye; type_up = pr_up; fresh = 0; return; }
+    if (pr_on) { /* (its fovy as any camera's: 0.1 a frame) */
+        blend_to(pr_eye, pr_watch, pr_up, 0.0f); type_eye = pr_eye; type_up = pr_up; fresh = 0;
+        f_fovy = 0.9f * f_fovy + 0.1f * pr_fovy;
+        return;
+    }
     if (tk_on) {
         V3 e, w, u;
         if (talk_pose(t, &e, &w, &u)) { type_eye = e; type_up = u; fresh = 0; }
