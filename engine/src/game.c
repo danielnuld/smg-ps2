@@ -16037,7 +16037,7 @@ int game_test_talk(int frame) /* from the flight in's end: Mario walks to 170 in
  * Center joint + 30, spin within _12C 1000) in Prep / Wait / Point: exeReaction's voices. Info shows InformationPlanet
  * until A. ponytail: no FullnessMeter's Shine / Flash, no item (arg0 0 / 1), no BVA eyes; the goods' bpk (frames 0 /
  * 100: their two colours) not baked (slice.py has no BPK); no Reaction nerve (its clips, AnimScaleController) */
-#define MAX_FATS 4
+#define MAX_FATS 8 /* AstroGalaxy 3 places seven TicoGalaxy rows (layers common 2, a 2, b 3) */
 static struct {
     int row, nrv, t, left, total, inflight, eat, g174, g178, item, has_rail, tk1, tk0; /* mMsgCtrl, _16C */
     float scale, flyd, flylen, m0[16]; /* m0: its matrix without its scale (setScale works on it) */
