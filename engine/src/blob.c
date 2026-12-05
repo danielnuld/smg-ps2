@@ -73,7 +73,7 @@ int blob_add(Scene *s, const u8 *blob)
             Model *md = &s->models[i];
             if (!*(const u32 *)(q + 32) && *(const u32 *)(q + 40)) { /* an alias (tools/slice.py assets): an earlier entry's groups, shared */
                 const Model *src = &s->models[first + *(const u32 *)(q + 40) - 1];
-                md->vu_ngroups = src->vu_ngroups; md->lit = src->lit; md->qscale = src->qscale; md->vu = src->vu;
+                md->vu_ngroups = src->vu_ngroups; md->lit = src->lit; md->qscale = src->qscale; md->vu = src->vu; md->vproj = src->vproj;
                 q += 48;
                 continue;
             }
@@ -113,6 +113,8 @@ int blob_add(Scene *s, const u8 *blob)
                 }
                 vg->proj = vg->lit == 3 && q[14] ? (const float *)(q + 16) : NULL;
                 vg->projm = NULL;
+                vg->vproj = vg->proj && q[14] == 2;
+                md->vproj |= vg->vproj;
                 if (vg->proj) { /* its texgen's 12 floats (tools/slice.py assets, PROJ_AIR) before the tables */
                     q += 48;
                     vg->projm = mem_alloc(MEM_RENDER, 64);
