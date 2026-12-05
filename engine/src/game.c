@@ -14987,6 +14987,8 @@ static int butler_talk_free(int row);   /* the Butler in its Wait nerve (no demo
 static int luigi_talk_free(int row);    /* LuigiNPC in a talking nerve (its section) */
 static int luigi_event(int t, u32 v), luigi_branch(int t, u32 v), kast_event(int t, u32 v);
 static int kast_peach; /* KinopioAstro (the messenger): its Peach letter, 0 none, 1 Mario's, 2 a Luigi supply */
+static int kast_unread[2]; /* its _194 (the Peach letter not shown yet), _195 (Luigi's): isDispLetterIcon */
+static u32 kast_lv;
 /* TicoComet (TicoComet.cpp, a TicoEat): in the Observatory once Rosetta told of the trick comet (isRosettaTalkTrickComet:
  * EventCometStarter), else dead. Its talk (AstroGalaxy_TicoComet000, 350 to talk, its argument _194 20) asks for 20
  * star pieces: branchFunc, enough of them; eventFunc 0 tryEat (EatPre: Excite; EatNow: a piece gifted every 100 / 20
@@ -15181,6 +15183,9 @@ static void update_talkers(void)
                 t->event = kast_event; /* KinopioAstro::init: the messenger's eventFunc */
                 kast_peach = gd_any_left_supply() ? 1 + gd_luigi_left_supply() : 0; /* mPeachLetter made (_194), mIsPlayerLuigi */
                 if (kast_peach) t->arg = kast_peach == 2 ? 20 : 5; /* setMessageArg: sMessangerOneUpExNum / OneUpNum */
+                char st_[32];
+                int sn_ = luigi_scenario(st_, sizeof st_);
+                kast_unread[0] = kast_peach != 0; kast_unread[1] = gd_luigi_letter_at_messenger(st_, sn_);
             }
         }
         if (in->talkcls == 5 && !butler_talk_free(in->row)) continue; /* NPCActor::exeWait only (its demos, the reaction) */
@@ -15202,6 +15207,20 @@ static void update_talkers(void)
         npc_sensor(in, m);
         if (in->talkcls == 10 && !row_turn[in->row]) continue; /* HoneyBee lectures: talk only in their Wait */
         if (in->talkcls == 3) kinopio_reaction(in, m);
+        if (in->talkcls == 3 && sc->objs[in->row].arg[1] == 2 && (kast_unread[0] || kast_unread[1]) &&
+            !strcmp(sc->types + 32 * sc->objs[in->row].type, "KinopioAstro")) {
+            /* KinopioAstro::control: isDispLetterIcon, calcCameraDistanceZ < sMessangerTalkDistance 3000, the letter icon's
+             * tryTalkNearPlayer (createLetterIcon: Common_Kinopio000, 122 up, its distance 3000), SE_SM_LV_KINOMES_GOT_MAIL
+             * within sGotMailSePlayAreaRadius 1500 */
+            int k2 = talk_new("Common_Kinopio000", -1, in->row, 122.0f, 3000.0f);
+            V3 hp = v3(m[12], m[13], m[14]), ce, cw, cu;
+            float cf;
+            camera_pose(&ce, &cw, &cu, &cf);
+            if (k2 >= 0 && vdot(vsub(hp, ce), vnorm(vsub(cw, ce))) < 3000.0f) {
+                talk_place(k2, m);
+                if (talk_near(k2) && vlen(vsub(mario->pos, hp)) <= 1500.0f) kast_lv = se_level(SE_SM_LV_KINOMES_GOT_MAIL, &m[12], kast_lv);
+            }
+        }
         if (in->talkcls == 13) pmaster_reaction(in, m);
         if (in->talkcls == 4 || in->talkcls == 5) npc_reaction(&insts[i], in->talkcls == 4 ? "ButlerMap" : "Butler"); /* ButlerMap / Butler::control */
         if (tico) { /* Tico::control: SE_SM_LV_TICO_FLOAT's level A 100 x getLinerValueFromMinMax(its move, 1, 11, 0.2, 1):
@@ -56476,8 +56495,8 @@ static void update_luigi(void)
  * 1 (PeachLetterNormal) Peach's (menu.c PeachLetter, made while isAnyPlayerLeftSupply) until it is closed, then
  * offAllPlayerLeftSupply; 2 (PeachLetter1Ups) 5 lives (20 for a Luigi supply) and SE_SY_5UP. ponytail: no OneUpBoard
  * (requestOneUp's count); no SendLetter: the Wii Message Board mail (ReceiverTagMail, made only in
- * PeachCastleFinalGalaxy, KinopioAstro.cpp:195) has no PS2 counterpart, so its letter icon (isDispLetterIcon: _198
- * set) never shows and SE_SM_LV_KINOMES_GOT_MAIL (:263) never plays */
+ * PeachCastleFinalGalaxy, KinopioAstro.cpp:195) has no PS2 counterpart. Its letter icon (isDispLetterIcon without _198:
+ * a letter not shown yet, kast_unread) and SE_SM_LV_KINOMES_GOT_MAIL: update_talkers */
 /* NPCActor (NPCActor.cpp:519-560, 674-700, 759-790) for Kinopio / KinopioAstro (body 50 x 1.2 at 60 up): a trample
  * on it (_E2, then 30 frames _9C before the next; Mario's trample jump), a hip drop (_E2, Mario jumps away), his
  * spin within _12C sDistancePlayerIsEvent 450 (checkPlayerSwingTrigger: _E3), the pointer pressed on it (_E4); their
@@ -56580,6 +56599,7 @@ static int kast_event(int t, u32 v)
         if (!kast_letter) { kast_letter = 1; menu_peach_letter(); return 0; }
         if (menu_peach_letter_alive()) return 0;
         kast_letter = 0;
+        kast_unread[0] = 0; /* _194 = false */
         gd_off_all_left_supply();
         return 1;
     }
@@ -56597,6 +56617,7 @@ static int kast_event(int t, u32 v)
     if (!kast_letter) { kast_letter = 1; menu_luigi_letter(gd_luigi_letter_galaxy_npc(st, scen), 1); return 0; }
     if (menu_luigi_letter_alive()) return 0;
     kast_letter = 0;
+    kast_unread[1] = 0; /* _195 = false */
     gd_luigi_set_hiding(); /* MR::onGameEventFlagGetLuigiLetter */
     return 1;
 }

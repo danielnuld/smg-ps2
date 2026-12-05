@@ -44,7 +44,9 @@ DIRECT = {"ButlerMap": ("AstroGalaxy_ButlerMap001",),  # ButlerMap::init: its ma
                       "AstroGalaxy_Rosetta084", "AstroGalaxy_Rosetta054")}
 COMMON = {"TamakoroTutorial": ("Common_TamakoroTutorial000", "Common_TamakoroTutorial007"),
           "PenguinCoach": ("Common_SurfingTutorial000",),  # PenguinCoach::init: SurfRayTutorial's createTalkCtrlDirect  # TamakoroTutorial::init: createTalkCtrlDirect(OnRootNodeAutomatic)
-          "Tico": ("Common_Tico000",), "TicoFat": ("Common_TicoFat000", "Common_TicoFat001", "InformationPlanet"), "TicoGalaxy": ("Common_TicoFat000", "Common_TicoFat001", "InformationGalaxy"), "TicoShop": ("Common_TicoShop000",)}
+          "Tico": ("Common_Tico000",), "TicoFat": ("Common_TicoFat000", "Common_TicoFat001", "InformationPlanet"), "TicoGalaxy": ("Common_TicoFat000", "Common_TicoFat001", "InformationGalaxy"), "TicoShop": ("Common_TicoShop000",),
+          "TicoAstro": ("Common_Tico000",),  # TicoAstro::init: Tico::init
+          "KinopioAstro": ("Common_Kinopio000",)}  # KinopioAstro::createLetterIcon: createTalkCtrlDirect (the letter icon)
 
 
 def _arc(fsp, rel):
