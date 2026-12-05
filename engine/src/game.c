@@ -19162,11 +19162,13 @@ static void m_try_wall_jump(Player *m, V3 v, int a2) /* tryWallJump(v, a2): a2 h
     m->jump_from = m->pos;
     m->air_timer = 0; m->keep_jump = 1; m->back_t = 0; m->air_walk_t = 0; m->fall_t = 0;
     m->neutral = 1;
-    mario_play("walljump", 1.0f, 0);
+    if (player_mode == PM_HOPPER) { m_anim("ホッパー壁ジャンプ"); mario_sound("ホッパージャンプ"); } /* (getPlayerMode() 5) */
+    else { mario_play("walljump", 1.0f, 0); mario_sound("ジャンプ踏切"); }
     mario_smoke(SMOKE_WALL_JUMP); /* 共通壁ジャンプ */
-    mario_sound("ジャンプ踏切"); mario_sound("声小ジャンプ");
+    mario_sound("声小ジャンプ");
     if (a2) m_front(m, v);
     m_stop_walk(m);
+    if (m->rabbit) { m->rb26 = 1; if (m->jump_kind != 12) m->rb68 = 1; } /* mRabbit->forceJump */
 }
 
 /* tryForcePowerJump(v, a2) -> tryForceJump(v, true): kind 13, digital; _2F only held on through tryForceJump (its
@@ -26448,7 +26450,8 @@ static void update_mario_(void)
     if (!done && m->side_step) { if (!side_step_update(m)) side_step_close(m); done = 1; } /* MarioSideStep (a status) */
     if (!done && m->slider) { if (!slider_update(m)) slider_close(m); done = 1; } /* MarioSlider (a status) */
     if (!done && m->skate) { if (!skate_update(m)) skate_close_(m); else done = 1; } /* MarioSkate (a status) */
-    if (!done && m->rabbit && rabbit_update(m)) done = 1;                 /* MarioRabbit (a status) */
+    if (!done && m->rabbit && !m->walling && rabbit_update(m)) done = 1;  /* MarioRabbit (a status; its checkWallStick
+                                                                            * puts MarioWall over it: the wall's update) */
     if (!done && m->teresa && mteresa_update(m)) done = 1;                 /* MarioTeresa (a status) */
     if (done) ;
     else if (m->walling) m_wall_update(m);
