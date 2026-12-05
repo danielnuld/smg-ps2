@@ -5742,14 +5742,14 @@ static void update_punch(void)
  * Mario jumps away), Mario running into it faster than it rolls kicks it (at least 18, up 0.7 of his speed), a star
  * piece at 10 (up 5). Rolling (Move): gravity adds 1 a frame up to 25; landing faster than 2.5 bounces at -0.5;
  * on the ground the speed goes x 0.925; a wall reflects its direction (x 0.8); slower than 1.5 on the ground it stops.
- * It turns as it rolls (updateRotate). A walker hit, a death area, the void or water (ponytail: not checked) bring it
- * back to its place after a break (60 frames hidden). row_turn 0 wait, 1 move, 2 broken; row_step its frames.
- * ponytail: no water ground (the _WATER sounds), no coconut-to-coconut hits, no breakables, no moving ground (velocity areas)
- * Its RollingSmoke on the ground, Land after 10 frames off it unless it bounces (CocoNut.cpp:279 / 285), WaterColumn
- * into water (930-946), back at its place once that is out of the view (startClipped, 112-135; arg1: also hidden
- * when it goes out of the view itself). ponytail: the effects' AttrDefault rows only (no ground attribute: water /
- * sand), back on a frame its place is out of the view (not at the clipping's start), after 60 frames (the break's
- * effect / WaterColumn's end not waited for) */
+ * It turns as it rolls (updateRotate). A walker hit, a breakable under it (sendMsgToBindedSensor), a death area or the
+ * void break it, water swallows it (InWater); once the effect is over (fx tag) it waits at its place (ReplaceReady)
+ * and comes back at the next startClipped there (its body out of the view, setClippingFar200m), falling to the ground
+ * (Wait without _D4 / WaitOnBind; then frozen, _D4, unless arg0 or on ice). Two coconuts meeting: the faster one
+ * rolling into the other splits its speed (tryHit, calcHitSpeedAndFrontVec); arg2 keeps one touching another rolling.
+ * Its attribute effects by the floor (RollingSmoke / Land: Water, Sand, Ice, Mud...), Watermelon / BreakWatermelon once
+ * StarPieceCounterStop is on. row_turn 0 wait, 1 move, 2 broken, 3 ReplaceReady; row_step its frames.
+ * ponytail: tryPushedFromActor (other actors' pushes) and a group clipping's clipping in Move (_15E) not kept */
 static int area_inside(const Row *r, V3 p);
 static int in_water(V3 p, V3 up, float *depth);
 static int walker_blow(Kuribo *e, V3 from);
@@ -5760,7 +5760,8 @@ static void coco_spawn(Inst *in)
     const Row *r = &sc->objs[in->row];
     in->head = row_pos(r);
     in->cfront = vnorm(v3(in->m[8], in->m[9], in->m[10]));
-    in->cspd = in->cfall = 0; in->cstrong = 0; in->cair = 0;
+    in->cspd = in->cfall = 0; in->cstrong = 0; in->cair = 0; in->dsinit = 0; /* dsinit: bit 0 _D4, bit 1 clipped, 8.. its floor code + 1 */
+    if (gd_flag_is_on("StarPieceCounterStop")) { const Model *w = scene_model(sc, "Watermelon"); if (w) in->md = w; } /* getModelName: Watermelon */
     memcpy(in->m0, in->m, 64);
     for (int j = 0; j < 12; j++) in->m0[j] /= in->s; /* the rotation alone */
     row_turn[in->row] = 0; row_step[in->row] = 0;
@@ -5779,7 +5780,8 @@ static void coco_hit(Inst *in, V3 dir, float spd, float fall, V3 up)
     V3 f = vtangent(dir, up);
     if (vlen(f) > 1e-3f) in->cfront = vnorm(f);
     in->cspd = spd; in->cfall = fall;
-    row_turn[in->row] = 1; row_step[in->row] = 0;
+    in->cair = 0; in->dsinit &= ~3;
+    row_turn[in->row] = 1; row_step[in->row] = 0; /* setNerve Move (restarted) */
 }
 
 /* MR::calcVelocityAreaOrRailMoveOnGround (ActorMovementUtil.cpp:1065) for an actor on the ground: attr / inst its
@@ -5864,6 +5866,121 @@ static void coco_revise(Inst *in, V3 up)
         return;
     }
 }
+static int enemy_attack_breaks(int i, int dry);
+static int coco_sph(const Row *r) { return r->arg[0] != -1 && r->arg[0] != 0; } /* mSphericalShadow (arg0 NoInit) */
+/* EffectKeeper's attribute effects: "<base>Attr<the floor's>" (getEffectAttributeName), else AttrDefault, else base */
+static int coco_attr_fx(const char *base, int fc, const float m[16], const void *key)
+{
+    const char *a = fc >= 20 && fc <= 23 ? "Water" : fc == 13 || fc == 30 ? "Sand" : fc == 5 ? "Ice" : fc == 10 ? "DamageFire" :
+                    fc == 31 || fc == 32 ? "Mud" : "Default";
+    char n[40];
+    snprintf(n, sizeof n, "%sAttr%s", base, a);
+    if (fx_named("CocoNut", n, m, NULL, key)) return 1;
+    snprintf(n, sizeof n, "%sAttrDefault", base);
+    return fx_named("CocoNut", n, m, NULL, key) || fx_named("CocoNut", base, m, NULL, key);
+}
+static float coco_speed(const Inst *in) /* calcMoveSpeed: max(_8C, |_150|) in Move, else 0 */
+{
+    if (row_turn[in->row] != 1) return 0.0f;
+    int am = coco_am_of(in, 0);
+    float a = am >= 0 ? vlen(coco_am[am].v) : 0.0f;
+    return in->cspd > a ? in->cspd : a;
+}
+static V3 coco_vel(const Inst *in) /* its mVelocity */
+{
+    if (row_turn[in->row] != 1) return v3(0, 0, 0);
+    V3 up = up_at(in->head, mario->up), v = vadd(vmul(in->cfront, in->cspd), vmul(up, -in->cfall));
+    int am = coco_am_of(in, 0);
+    return am >= 0 ? vadd(v, coco_am[am].v) : v;
+}
+static void coco_front(Inst *in, V3 d, V3 up) /* setFrontVec: d less its part along the gravity */
+{
+    if (vlen(d) < 1e-6f) return;
+    V3 f = vtangent(d, up);
+    in->cfront = vlen(f) > 1e-3f ? vnorm(f) : vnorm(d);
+}
+static void coco_move(Inst *in) /* setNerve Move (exeMove's first step: _138 0, _14C off, _150 zero; clipping off) */
+{
+    int am = coco_am_of(in, 0);
+    if (am >= 0) coco_am[am].in = NULL;
+    in->cair = 0; in->dsinit &= ~3;
+    row_turn[in->row] = 1; row_step[in->row] = 0;
+}
+static void coco_hit2(Inst *in, V3 d, float s) /* CocoNut::hit: setFrontVec, _8C clamped 1.5 - 35, Move */
+{
+    coco_front(in, d, up_at(in->head, mario->up));
+    in->cspd = s < 1.5f ? 1.5f : s > 35.0f ? 35.0f : s;
+    if (row_turn[in->row] != 1) coco_move(in);
+}
+/* b's receiveMsgPush from a's body (attackSensor between two): tryHit. b must roll at least as fast as a, towards it
+ * (a's isPossibleToHit); then calcHitSpeedAndFrontVec: a sent along b to a, b on across, the speed split by the angle */
+static int coco_try_hit(Inst *b, Inst *a)
+{
+    if (row_turn[b->row] != 1 || coco_speed(b) < coco_speed(a)) return 0;
+    V3 d = vsub(b->head, a->head), vb = coco_vel(b), rel;
+    if (vlen(d) < 1e-6f || vlen(vb) < 1e-6f) return 0;
+    rel = vnorm(vb);
+    if (row_turn[a->row] == 1) {
+        V3 va = coco_vel(a);
+        if (vlen(va) < 1e-6f) return 0;
+        rel = vsub(rel, vnorm(va));
+        if (vlen(rel) < 1e-6f) return 0;
+        rel = vnorm(rel);
+    }
+    if (vdot(vnorm(d), rel) >= 0.0f) return 0;
+    V3 g = vmul(up_at(b->head, mario->up), -1.0f), f2 = vnorm(vsub(a->head, b->head)), f1 = vcross(f2, g);
+    if (vlen(f1) < 1e-6f) return 0;
+    f1 = vnorm(f1);
+    V3 v = vnorm(vb);
+    float c = vdot(v, f1);
+    if (c < 0.0f) { f1 = vmul(f1, -1.0f); c = -c; }
+    float s = coco_speed(b), s2 = s * sqrtf(fmaxf(0.0f, 1.0f - c * c));
+    coco_hit2(b, f1, s * c);
+    coco_hit2(a, f2, s2);
+    return 1;
+}
+static void coco_hide(Inst *in, int ph) /* statusToHide: Break / InWater (2) until its effect is over, ReplaceReady (3) */
+{
+    row_turn[in->row] = (signed char)ph; row_step[in->row] = 0; in->m[12] = 1e9f;
+    int am = coco_am_of(in, 0);
+    if (am >= 0) coco_am[am].in = NULL;
+}
+static void coco_break(Inst *in, V3 up) /* exeBreak: its break effect (CocoNutBreak, BreakWatermelon in watermelon mode) */
+{
+    float wm[16];
+    basis_matrix(wm, in->head, up, in->cfront, 0); /* makeMtxUpNoSupportPos(-gravity) */
+    fx_set_tag((u16)(in->row + 1));
+    if (!fx_named("CocoNut", gd_flag_is_on("StarPieceCounterStop") ? "BreakWatermelon" : "CocoNutBreak", wm, NULL, NULL))
+        fx_at(FX_COCONUT_COCONUTBREAK, in->head, up);
+    fx_set_tag(0);
+    coco_hide(in, 2);
+}
+static int coco_disappear(Inst *in, V3 up) /* tryDisappear: in water 100 up (InWater), in a death area (Break) */
+{
+    float depth;
+    if (in_water(vadd(in->head, vmul(up, 100.0f)), up, &depth)) {
+        se_start(SE_OJ_FALL_IN_WATER_M, &in->head.x);
+        float wm[16];
+        basis_matrix(wm, in->head, up, in->cfront, 0);
+        fx_set_tag((u16)(in->row + 1));
+        fx_named("CocoNut", "WaterColumn", wm, NULL, NULL);
+        fx_set_tag(0);
+        coco_hide(in, 2);
+        return 1;
+    }
+    for (int k = 0; k < nlogic; k++)
+        if (logic[k].kind == LOGIC_DEATH && row_shown(logic[k].row) && area_inside(&sc->objs[logic[k].row], in->head)) { coco_break(in, up); return 1; }
+    return 0;
+}
+static void coco_to_wait(Inst *in) /* statusToWait: still; _D4 (frozen: no binder, no gravity) unless arg0 or on ice (WaitOnBind) */
+{
+    int am = coco_am_of(in, 0);
+    if (am >= 0) coco_am[am].in = NULL;
+    in->cspd = in->cfall = 0;
+    in->dsinit &= ~3;
+    if (!coco_sph(&sc->objs[in->row]) && (ground_attr & 0x3F) != 5) in->dsinit |= 1;
+    row_turn[in->row] = 0;
+}
 static void update_coconuts(void)
 {
     static const Scene *seen;
@@ -5873,57 +5990,74 @@ static void update_coconuts(void)
         Inst *in = &insts[i];
         if (!in->coco || !row_shown(in->row)) continue;
         int row = in->row;
+        const Row *rw = &sc->objs[row];
         signed char *ph = &row_turn[row];
         unsigned short *t = &row_step[row];
-        float rad = 55.0f * in->s;
+        float rad = 55.0f * in->s, body = 65.0f * in->s;
         V3 up = up_at(in->head, mario->up);
         ++*t;
-        if (*ph == 2) { /* Break / InWater, then ReplaceReady at its place: back once that is out of the view (startClipped) */
-            V3 sp = row_pos(&sc->objs[row]);
-            if (*t >= 60 && render_clip_judge(&sp.x, rad, 1e9f)) { coco_spawn(in); coco_place(in); }
+        if (*ph == 2) { /* Break / InWater: its effect over (isEffectValid): back at its place, ReplaceReady */
+            if (!fx_tag_live((u16)(row + 1))) { in->head = row_pos(rw); *ph = 3; *t = 0; in->dsinit &= ~2; }
             continue;
         }
-        if (sc->objs[row].arg[1] != -1 && vlen(vsub(in->head, row_pos(&sc->objs[row]))) > 1.0f && render_clip_judge(&in->head.x, rad, 1e9f)) { /* mRespawnWhenOutOfView: statusToHide */
-            *ph = 2; *t = 60; in->m[12] = 1e9f;
-            continue;
+        { /* startClipped (setClippingFar200m: its body out of the view or past 20000; clipping off in Move) */
+            V3 cp = *ph == 3 ? row_pos(rw) : in->head;
+            int clip = *ph != 1 && render_clip_judge(&cp.x, body, 20000.0f), was = in->dsinit & 2;
+            in->dsinit = (in->dsinit & ~2) | (clip ? 2 : 0);
+            if (clip && !was) {
+                if (*ph == 3) {
+                    if (!dx.on && !pd.name) { /* !isDemoActive: shown, Wait (_D4 off) / WaitOnBind */
+                        coco_spawn(in); coco_place(in);
+                        printf("coconut %d back%c", row, 10);
+                    }
+                    continue;
+                }
+                if (rw->arg[1] != -1 && rw->arg[1] != 0) { /* mRespawnWhenOutOfView: statusToHide, at its place, ReplaceReady */
+                    coco_hide(in, 3); in->head = row_pos(rw); in->dsinit |= 2;
+                    continue;
+                }
+            }
         }
+        if (*ph == 3) continue;
         V3 to = vsub(in->head, c);
         float d = vlen(to);
-        if (*ph == 0 || (*ph == 1 && *t > 15)) {
-            if (mario->spin_timer > 0 && d < rad + 100.0f && (*ph == 0 || *t > SPIN_TIME)) { /* once a spin */ /* isMsgPlayerSpinAttack */
+        { /* isValidReceiveMsg: Wait / WaitOnBind / Move */
+            if (mario->spin_timer > 0 && d < body + 100.0f && (*ph == 0 || *t > SPIN_TIME)) { /* once a spin */ /* isMsgPlayerSpinAttack */
                 m_punch(in, in->head, 1); /* CocoNut takes HITMARK_EMIT */
                 coco_hit(in, to, 35.0f, -20.0f, up);
                 coco_revise(in, up);
                 in->cstrong = 1;
-                fx_at(FX_COCONUT_SPINHITMARK, in->head, up);
+                fx_at(FX_COCONUT_SPINHITMARK, vadd(c, vmul(to, 0.7f)), up); /* emitEffectSpinHit: 0.7 of the way to it */
                 se_start(SE_PM_SPIN_HIT, &in->head.x); se_start(SE_OJ_COCONUT_LAUNCH, &in->head.x); /* receiveMsgPlayerAttack */
                 printf("coconut %d spun" "\n", row);
-            } else if (mario->hip == HIP_FALL && d < rad + HIT_BODY_R) { /* isMsgPlayerHipDrop: sendMsgAwayJump */
+            } else if (mario->hip == HIP_FALL && d < body + HIT_BODY_R) { /* isMsgPlayerHipDrop: sendMsgAwayJump */
                 coco_hit(in, to, 25.0f, -15.0f, up);
                 se_start(SE_OJ_COCONUT_FLIP_M, &in->head.x);
                 mario->hip = 0; mario->vup = 20.0f; mario->hvel = vmul(vnorm(vtangent(vmul(to, -1.0f), up)), 5.0f);
                 printf("coconut %d hip dropped" "\n", row);
-            } else if (player_mode == PM_INVINCIBLE && mario_touch(in->head, 65.0f * in->s)) { /* isMsgInvincibleAttack: 25, -15, FLIP_M */
+            } else if (player_mode == PM_INVINCIBLE && mario_touch(in->head, body)) { /* isMsgInvincibleAttack: 25, -15, FLIP_M */
                 m_invincible_hit(in->head);
                 coco_hit(in, to, 25.0f, -15.0f, up);
                 se_start(SE_OJ_COCONUT_FLIP_M, &in->head.x);
                 printf("coconut %d hit by the invincible Mario" "\n", row);
-            } else if (mario_offence(in, in->head, 65.0f * in->s, vmul(up, -1.0f)) == 1 /* MSG_TRAMPLE */) { /* the rest: 10, -5, FLIP_S */
+            } else if (mario_offence(in, in->head, body, vmul(up, -1.0f)) == 1 /* MSG_TRAMPLE */) { /* the rest: 10, -5, FLIP_S */
                 coco_hit(in, to, 10.0f, -5.0f, up);
                 se_start(SE_OJ_COCONUT_FLIP_S, &in->head.x);
                 mario_trample(); /* (its message taken: doTrampleJump) */
                 printf("coconut %d trampled" "\n", row);
             } else if (d < rad + 35.0f) {
-                V3 mv = mario->hvel;
+                V3 mv = mario->hvel, cv = coco_vel(in);
                 float ms = vlen(mv), along = ms > 1e-3f ? vdot(vnorm(to), vmul(mv, 1.0f / ms)) : 0;
-                float cs = *ph == 1 ? vlen(vadd(vmul(in->cfront, in->cspd), vmul(up, -in->cfall))) : 0;
-                if (in->cfall >= 0 && ms > 1.0f && ms >= cs && along >= 0.7071f && mario_kick(in->head, rad)) { /* isValidPushedFromPlayer: a kick */
-                    float k = ms; /* _94 . his velocity, _94 being his direction */
-                    coco_hit(in, mv, k * 1.1f > 18.0f ? k * 1.1f : 18.0f, -0.7f * k, up);
+                if (in->cfall >= 0 && !(*ph == 1 && *t <= 15) && ms > 1e-3f && ms * ms >= vdot(cv, cv) && along >= 0.7071f &&
+                    mario_kick(in->head, rad)) { /* isValidPushedFromPlayer: a kick (not in Move's first 15 steps) */
+                    coco_front(in, mv, up);
+                    float k = vdot(in->cfront, mv);
+                    in->cspd = k * 1.1f > 18.0f ? k * 1.1f : 18.0f; in->cfall = -0.7f * k;
+                    if (*ph != 1) coco_move(in);
                     se_start(SE_OJ_COCONUT_FLIP_S, &in->head.x); /* receiveOtherMsg */
                     mario_kicked();
                     printf("coconut %d kicked" "\n", row);
-                } else { /* sendMsgPush: Mario is pushed out */
+                } else if (mario->hip != HIP_FALL) { /* sendMsgPush (not while he hip drops): Mario is pushed out */
                     V3 out = vtangent(vmul(to, -1.0f), up);
                     float l = vlen(out);
                     if (l > 1e-3f) mario->pos = vadd(mario->pos, vmul(out, (rad + 35.0f - d) / l));
@@ -5931,35 +6065,49 @@ static void update_coconuts(void)
             }
         }
         if (*ph == 1 && in->cstrong && *t == 2) scene_stop = 4; /* exeMove: _13C at its step 1: stopScene(4) */
+        if (*ph == 0) { /* Wait (_D4 off) / WaitOnBind: tryDisappear, updateGravity (mVelocity += gravity x _90), on the ground statusToWait */
+            if (!(in->dsinit & 1)) {
+                if (coco_disappear(in, up)) continue;
+                float f = in->cfall + 1.0f;
+                in->cfall = f > 25.0f ? 25.0f : f;
+                in->cspd += in->cfall; /* (its fall speed here) */
+                V3 gn = up, wn, center = vsub(in->head, vmul(up, in->cspd));
+                int wall = 0;
+                if (collide_n(&center, up, rad, &gn, &wn, &wall)) coco_to_wait(in);
+                in->head = center;
+            }
+            coco_place(in);
+            continue;
+        }
         int am = coco_am_of(in, 0);
-        if (*ph != 1 || *t == 1) { if (am >= 0) coco_am[am].in = NULL; am = -1; } /* exeMove's first step: _14C false, _150 zero */
-        if (*ph == 0) { coco_place(in); continue; }
+        if (*t == 1 && am >= 0) { coco_am[am].in = NULL; am = -1; } /* exeMove's first step: _14C false, _150 zero */
         /* Move: processMove */
-        float spd0 = vlen(vadd(vmul(in->cfront, in->cspd), vmul(up, -in->cfall)));
+        float spd0 = vlen(coco_vel(in));
         V3 vel = vadd(vmul(in->cfront, in->cspd), vmul(up, -in->cfall));
         if (am >= 0) { /* processMove's end: _150 fading unless on the floor (_14C and in the ground's grace), added to its velocity */
             if (!(coco_am[am].on && in->cair < 10)) coco_am[am].v = vmul(coco_am[am].v, 0.925f);
             vel = vadd(vel, coco_am[am].v);
         }
-        V3 gn = up, wn;
+        V3 gn = up, wn = up;
         int wall = 0;
         V3 center = vadd(in->head, vel);
-        int ground = collide_n(&center, up, rad, &gn, &wn, &wall);
+        int ground = collide_n(&center, up, rad, &gn, &wn, &wall), gi = ground_inst, wi = wall_inst;
+        int fc = ground_attr & 0x3F;
         in->head = center;
         float cm[16];
-        basis_matrix(cm, in->head, up, in->cfront, 0);
-        if (ground && in->cfall > 0) {
-            int lv = (int)(100.0f * (in->cspd / 35.0f)); /* calcMoveSpeed: the sounds' level */
-            int fc = ground_attr & 0x3F, wet = fc >= 20 && fc <= 23; /* isBindedGroundWater: WaterBottomH / M / L, Wet */
+        basis_matrix(cm, vsub(in->head, vmul(gn, rad)), gn, in->cfront, 0); /* _D8: its ground point, up its ground normal */
+        for (int j = 0; j < 12; j++) if (j % 4 != 3) cm[j] *= in->s;
+        int onground = ground && in->cfall > 0 && vdot(gn, up) > 0.5f; /* isOnGround: _90 > 0, the normal under 120 degrees from the gravity */
+        if (onground) {
+            int lv = (int)(100.0f * (coco_speed(in) / 35.0f)); /* calcMoveSpeed: the sounds' level */
+            int wet = fc >= 20 && fc <= 23; /* isBindedGroundWater: WaterBottomH / M / L, Wet */
             if (lv > 100) lv = 100;
             if (in->cfall > 2.5f) {
-                if (vdot(gn, up) > 0.0f) { in->cfall *= -0.5f; if (lv > 0) coco_bound(in, lv, wet); } /* a floor: bounce */
-                if (in->cair >= 10 && in->cfall > 3.0f && !(wet && fx_named("CocoNut", "LandAttrWater", cm, NULL, NULL)))
-                    fx_named("CocoNut", "LandAttrDefault", cm, NULL, NULL); /* Land (by the floor's attribute) */
+                in->cfall *= -0.5f; if (lv > 0) coco_bound(in, lv, wet); /* a floor: bounce */
+                if (in->cair >= 10 && in->cfall > 3.0f) coco_attr_fx("Land", fc, cm, NULL); /* Land (as decompiled: after the bounce) */
             } else in->cfall = 0;
-            if (!(wet && fx_named("CocoNut", "RollingSmokeAttrWater", cm, NULL, in)))
-                fx_named("CocoNut", "RollingSmokeAttrDefault", cm, NULL, in); /* RollingSmoke */
-            in->cair = 0;
+            coco_attr_fx("RollingSmoke", fc, cm, in);
+            in->dsinit = (in->dsinit & 0xFF) | (fc + 1) << 8; /* EffectKeeper's floor code kept */
             if (lv >= 10) { /* SE_OJ_LV_COCONUT_ROLL, level A: pitch t / 2 + 0.5, volume t^2; on a water floor
                              * ..._ROLL_WATER: pitch t / 4 + 0.75 */
                 float t1 = lv / 100.0f;
@@ -5973,19 +6121,26 @@ static void update_coconuts(void)
                 if (on && am < 0) am = coco_am_of(in, 1);
                 if (am >= 0) { coco_am[am].on = on; if (on) coco_am[am].v = vmul(av, 0.75f); }
             }
+            in->cair = 0;
             in->cstrong = 0;
-        } else if (!ground && in->cair < 10) in->cair++; /* isInGroundGracePeriod: _138++ */
-        if (wall && vdot(in->cfront, wn) < 0) { /* reflect off the wall */
-            V3 n = vnorm(vtangent(wn, up));
+        } else if (in->cair < 10) { /* isInGroundGracePeriod: _138++ (RollingSmoke goes on) */
+            in->cair++;
+            if ((in->dsinit >> 8) > 0) coco_attr_fx("RollingSmoke", (in->dsinit >> 8) - 1, cm, in);
+        }
+        V3 wnrm = wall ? wn : gn;
+        int haswall = wall || (ground && in->cfall > 0 && !onground); /* getWallNormal: its wall, else a steep ground */
+        if (haswall && vdot(in->cfront, wnrm) < 0) { /* reflect off the wall */
+            V3 n = vnorm(wnrm);
             in->cfront = vnorm(vsub(in->cfront, vmul(n, 2.0f * vdot(in->cfront, n))));
             in->cspd *= 0.8f;
-            coco_bound(in, (int)(100.0f * (in->cspd / 35.0f)), 0);
+            coco_bound(in, (int)(100.0f * (coco_speed(in) / 35.0f)), 0);
         }
+        coco_front(in, in->cfront, up); /* setFrontVec(_94) */
         float fall = in->cfall + (in->cstrong ? 0.4f : 1.0f); /* updateGravity */
         in->cfall = fall > 25.0f ? 25.0f : fall;
         { /* updateRotate: about front x up, |v| x 180 / (r pi) degrees a frame */
             V3 ax = vcross(in->cfront, up);
-            float a = -spd0 * (ground ? 1.0f : 0.75f) / rad;
+            float a = -spd0 * (onground ? 1.0f : 0.75f) / rad;
             if (vlen(ax) > 1e-3f && a != 0) {
                 float rm[16], o[16];
                 ax = vnorm(ax);
@@ -6001,17 +6156,18 @@ static void update_coconuts(void)
                 memcpy(in->m0, rm, 48);
             }
         }
-        int broken = in->cstrong && hhp_blow(in->head, rad); /* HammerHeadPackun: isMsgToEnemyAttackBlow */
-        if (broken) se_start(SE_OJ_COCONUT_HIT, &in->head.x); /* attackSensor */
-        if (in->cstrong) /* sendMsgToEnemyAttackBlow */
+        /* attackSensor: with _13C in Move, sendMsgToEnemyAttackBlow: taken, COCONUT_HIT and Break */
+        int broken = in->cstrong && hhp_blow(in->head, body); /* HammerHeadPackun: isMsgToEnemyAttackBlow */
+        if (broken) se_start(SE_OJ_COCONUT_HIT, &in->head.x);
+        if (in->cstrong)
             for (int k = 0; k < nkuribo && !broken; k++) {
                 Kuribo *e = &kuribo[k];
                 if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_BUTTERFLY || e->kind == WALK_TERESA ||
-                    vlen(vsub(in->head, vadd(e->pos, vmul(e->up, 50.0f)))) > rad + 60.0f) continue;
+                    vlen(vsub(in->head, vadd(e->pos, vmul(e->up, 50.0f)))) > body + 60.0f) continue;
                 int took = walker_blow(e, in->head);
                 if (!took) continue;
                 if (took < 0) { e->state = KURIBO_DEAD; row_kill(e->row); fx_at(FX_KURIBO_DEATHSMOKEKURIBO, e->pos, e->up); pop_coins(e->pos, e->up, 1); }
-                se_start(SE_OJ_COCONUT_HIT, &in->head.x); /* attackSensor */
+                se_start(SE_OJ_COCONUT_HIT, &in->head.x);
                 printf("coconut %d blows walker row %d" "\n", row, e->row);
                 broken = 1;
             }
@@ -6020,34 +6176,45 @@ static void update_coconuts(void)
             for (int q = 0; q < ninsts; q++) if (insts[q].row == sambos[k].row) bi = &insts[q];
             for (int j = 0; j < 4 && !broken; j++) {
                 V3 sp = j < 3 ? sambo_joint(k, bi, j, v3(40.0f * sambos[k].s, 0, 0)) : sambo_head_pos(k, bi);
-                if (vlen(vsub(in->head, sp)) < (j < 3 ? 80.0f : 100.0f) * sambos[k].s + rad && sambo_try_fall(k)) {
-                    se_start(SE_OJ_COCONUT_HIT, &in->head.x); /* attackSensor */
+                if (vlen(vsub(in->head, sp)) < (j < 3 ? 80.0f : 100.0f) * sambos[k].s + body && sambo_try_fall(k)) {
+                    se_start(SE_OJ_COCONUT_HIT, &in->head.x);
                     printf("coconut %d knocks coco sambo row %d down" "\n", row, sambos[k].row);
                     broken = 1;
                 }
             }
         }
-        if (in->cstrong) needle_attacked(in->head, rad); /* sendMsgToEnemyAttackBlow */
-        float depth;
-        if (!broken && in_water(vadd(in->head, vmul(up, 100.0f)), up, &depth)) { /* tryDisappear: isInWater 100 up (-100 x gravity): exeInWater */
-            se_start(SE_OJ_FALL_IN_WATER_M, &in->head.x);
-            float wm[16];
-            basis_matrix(wm, in->head, up, in->cfront, 0); /* makeMtxUpNoSupportPos(-gravity) */
-            fx_named("CocoNut", "WaterColumn", wm, NULL, NULL);
-            *ph = 2; *t = 0; in->m[12] = 1e9f; continue;
+        if (in->cstrong) needle_attacked(in->head, body); /* sendMsgToEnemyAttackBlow */
+        if (broken || lost(in->head)) { coco_break(in, up); continue; }
+        /* tryMoveEnd */
+        if (onground && !(am >= 0 && coco_am[am].on && in->cair < 10) && coco_speed(in) < 1.5f) {
+            int touching = 0; /* mContinueRolling (arg2): not while touching another (isContactWithOtherCocoNut) */
+            for (int k = 0; k < ninsts && rw->arg[2] != -1 && rw->arg[2] != 0 && !touching; k++)
+                touching = k != i && insts[k].coco && row_turn[insts[k].row] <= 1 && row_shown(insts[k].row) &&
+                           vlen(vsub(insts[k].head, in->head)) < body + 65.0f * insts[k].s;
+            if (!touching) {
+                coco_to_wait(in);
+                printf("coconut %d stops" "\n", row);
+                coco_place(in);
+                continue;
+            }
         }
-        if (!broken && lost(in->head)) broken = 1;
-        for (int k = 0; k < nlogic && !broken; k++)
-            if (logic[k].kind == LOGIC_DEATH && row_shown(logic[k].row) && area_inside(&sc->objs[logic[k].row], in->head)) broken = 1;
-        if (broken) { fx_at(FX_COCONUT_COCONUTBREAK, in->head, up); *ph = 2; *t = 0; in->m[12] = 1e9f; continue; } /* hidden until it comes back */
-        float amv = am >= 0 ? vlen(coco_am[am].v) : 0.0f;
-        if (ground && !(am >= 0 && coco_am[am].on && in->cair < 10) && (in->cspd > amv ? in->cspd : amv) < 1.5f) { /* tryMoveEnd:
-                                                           * statusToWait (calcMoveSpeed: max(_8C, |_150|); not on the floor) */
-            if (am >= 0) coco_am[am].in = NULL;
-            *ph = 0; in->cspd = in->cfall = 0;
-            printf("coconut %d stops" "\n", row);
-        }
+        /* sendMsgToBindedSensor: with _13C, an enemy attack to its ground's (else wall's) collision: taken, Break */
+        int bound = ground ? gi : wall ? wi : -1;
+        if (in->cstrong && bound >= 0 && enemy_attack_breaks(bound, 0)) { coco_break(in, up); continue; }
+        if (coco_disappear(in, up)) continue;
+        if (in->cspd < 1.5f) in->cspd = 1.5f; /* _8C at least 1.5 */
         coco_place(in);
+    }
+    /* two coconuts' bodies meeting: attackSensor's sendMsgPush to the other (tryHit), COCONUT_HIT when taken */
+    for (int i = 0; i < ninsts; i++) {
+        Inst *a = &insts[i];
+        if (!a->coco || row_turn[a->row] > 1 || !row_shown(a->row)) continue;
+        for (int k = i + 1; k < ninsts; k++) {
+            Inst *b = &insts[k];
+            if (!b->coco || row_turn[b->row] > 1 || !row_shown(b->row) || vlen(vsub(a->head, b->head)) >= 65.0f * (a->s + b->s)) continue;
+            if (coco_try_hit(b, a)) se_start(SE_OJ_COCONUT_HIT, &a->head.x);
+            else if (coco_try_hit(a, b)) se_start(SE_OJ_COCONUT_HIT, &b->head.x);
+        }
     }
 }
 
@@ -51648,8 +51815,10 @@ static void update_shots(void)
         }
         for (int k = 0; k < ninsts && !hit; k++) { /* CocoNut: isMsgStarPieceReflect sends it off at 10 */
             Inst *in = &insts[k];
-            if (!in->coco || row_turn[in->row] == 2 || vlen(vsub(s->pos, in->head)) > 55.0f * in->s + 30.0f) continue;
-            coco_hit(in, s->vel, 10.0f, -5.0f, up_at(in->head, mario->up));
+            if (!in->coco || row_turn[in->row] >= 2 || vlen(vsub(s->pos, in->head)) > 65.0f * in->s + 30.0f) continue;
+            V3 dir = vsub(in->head, s->pos); /* from the piece, 65 along its way added when that is over 60 degrees off it */
+            if (vlen(dir) > 1e-6f && vlen(s->vel) > 1e-6f && vdot(vnorm(dir), vnorm(s->vel)) < 0.5f) dir = vadd(dir, vmul(vnorm(s->vel), 65.0f));
+            coco_hit(in, dir, 10.0f, -5.0f, up_at(in->head, mario->up));
             se_start(SE_OJ_COCONUT_FLIP_S, &in->head.x); /* CocoNut::receiveMsgPlayerAttack */
             hit = 2;
         }
