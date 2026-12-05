@@ -18893,7 +18893,15 @@ static void bee_mode_gravity(Player *m, V3 up0)
     if (m->bee_wall == 5) { V3 o; if (blend_sphere(g0, g, &o, 0.1f)) g = o; }
     else if (m->bee_wall) { V3 o; if (blend_sphere(g0, g, &o, 0.3f)) g = o; }
     else if (alpha) m->s9F2 = 60;
-    if (vlen(g) > 1e-6f) m->up = vnorm(vmul(g, -1.0f));
+    if (vlen(g) > 1e-6f) {
+        V3 nu = vnorm(vmul(g, -1.0f));
+        if (!m->grounded && m->jump_kind != 13) { /* mJumpVec is a world vector: kept through the turn from the field's up
+                                                    * (update_mario_ took it there from last frame's) */
+            V3 v = vadd(m->hvel, vmul(m->up, m->vup));
+            m->vup = vdot(v, nu); m->hvel = vtangent(v, nu);
+        }
+        m->up = nu;
+    }
 }
 
 /* MarioActor::jumpHop: a hop in the air (falling: from 0 up at mClapJumpBonusFalling; rising: + mClapJumpBonusRising
@@ -25884,15 +25892,19 @@ static void m_check_head_point(Player *m)
  * frames of _334 from M to L; within 0.99: S), so the push is a few units a frame. It was the whole turn at once
  * (the up taken for the head): 80 for a quarter turn, 160 for a half, straight through a face: on the console Mario
  * sank into a point of BlueStarZone's star planet and swung about its axis (2026-11-20) */
-static void m_gravity_turn(Player *m, V3 up0, int zero)
+/* up0: Mario's gravity of last frame (mGravityVec / _240, the jump vector's frame); f0: the field's of last frame (_24C,
+ * before updateBeeModeGravity: on a bee wall the two differ), which the turn's angle and the _334 hold read */
+static int m_reset_ground;
+static void m_gravity_turn(Player *m, V3 up0, V3 f0, int zero)
 {
+    m_reset_ground = 0;
     if (m->launch >= 0 || vlen(m_headv) < 0.5f) m_headv = m->up;
     if (m->launch >= 0) { m_334 = 0; return; } /* doRush: no updateGravityVec; endRush's (true, ..) resets _334 */
-    float ang = zero ? 0.0f : ang_abs(up0, m->up); /* (the angle is 0 when _24C or the new gravity is zero) */
+    float ang = zero ? 0.0f : ang_abs(f0, m->up); /* (the angle is 0 when _24C or the new gravity is zero) */
     if (zero & 1) m2.t10 = 1;                      /* isNearZero(gravity): _10.turning */
     int reset_ground = 0;
     if (player_mode == PM_BEE && ang >= 3.1415927f / 6.0f) m_blend_mtx(8);
-    if (m_334) m->up = up0;
+    if (m_334) m->up = f0;
     else if (ang >= 3.1415927f * 0.4f) {
         if (!m->jumping) m_flip1A = 1;
         else { if (m->jump_kind == 11) m->jump_kind = 0; m_anim("ショートジャンプ"); reset_ground = 1; }
@@ -25906,7 +25918,14 @@ static void m_gravity_turn(Player *m, V3 up0, int zero)
         m_3AA = 15;
         printf("mario: gravity turned %d degrees (grounded %d)\n", (int)(ang * 57.29578f), m->grounded);
     }
-    if (reset_ground) m->ground_n = m->up;                  /* setGroundNorm(-gravity) */
+    m_reset_ground = reset_ground;
+}
+/* updateGravityVec's end, on the gravity setGravityVec took (after updateBeeModeGravity): setGroundNorm, the _334 push
+ * along _240, and the head's turn to it */
+static void m_gravity_turn_end(Player *m)
+{
+    if (m->launch >= 0) return;
+    if (m_reset_ground) m->ground_n = m->up;                /* setGroundNorm(-gravity) */
     if (m_334) {
         if (m->height > 160.0f) {                           /* mVerticalSpeed */
             V3 d = vsub(vmul(m_30C, 80.0f), vmul(m_headv, 80.0f));
@@ -26029,8 +26048,10 @@ static void update_mario_(void)
         V3 d = vsub(m->pos, v3(14760.0f, -10676.2f, 6770.0f));
         if (vlen(d) > 1e-6f) m->up = vnorm(d);
     }
-    m_gravity_turn(m, up0, zero | zero_prev << 1);
+    static V3 f24C; /* _24C: the field's gravity of last frame (up0 is it unless a bee wall turned his) */
+    m_gravity_turn(m, up0, player_mode == PM_BEE && vlen(f24C) > 0.5f ? f24C : up0, zero | zero_prev << 1);
     zero_prev = zero;
+    f24C = m->up;
     if (!m->grounded && m->jump_kind != 13 && vdot(up0, m->up) < 1.0f) { /* in the air his velocity is a world vector
                                                       * (mJumpVec): a new gravity keeps it, not his rise along the old up,
                                                       * however little it turns (a turn under 2.6 degrees a frame rotated
@@ -26041,8 +26062,9 @@ static void update_mario_(void)
         V3 v = vadd(m->hvel, vmul(up0, m->vup));
         m->vup = vdot(v, m->up); m->hvel = vtangent(v, m->up);
     }
-    dmg.grav_changed = vdot(up0, m->up) < 0.99999f; /* setGravityVec: _10._24 */
     if (player_mode == PM_BEE) bee_mode_gravity(m, up0); else { m->bee_wall = 0; m->s9F2 = 0; }
+    dmg.grav_changed = vdot(up0, m->up) < 0.99999f; /* setGravityVec: _10._24 */
+    m_gravity_turn_end(m);
     if (mode_control(m)) { /* control2: held through the change (stopAnimFrame: his clip stands) */
         if (mario_anim) anim_update(mario_anim);
         return;
