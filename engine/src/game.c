@@ -31783,15 +31783,17 @@ static int walker_blow(Kuribo *e, V3 from)
 
 static int walker_blow_x(Kuribo *e, V3 from) { walker_blow_expl = 1; int r = walker_blow(e, from); walker_blow_expl = 0; return r; } /* walker_blow as isMsgExplosionAttack */
 /* sendMsgExplosionToNearActor (cExplosionDistance 250): each walker's isMsgExplosionAttack */
+static void walker_explosion_r(V3 from, float rad);
+static void walker_explosion(V3 from) { walker_explosion_r(from, 250.0f); }
 static int explosion_breaks(V3 at, float rad); /* the KoopaStatues it reaches: 1 one broke */
 static int explosion_breaks_inst(int i); /* sendMsgEnemyAttackExplosionToBindedSensor: insts[i] a KoopaStatue / WoodBox: broken */
-static void walker_explosion(V3 from)
+static void walker_explosion_r(V3 from, float rad) /* (rad: an explosion sensor's own, BombHei's) */
 {
-    explosion_breaks(from, 250.0f);
-    orock_hit(from, 250.0f, 2); /* OtaRock: receiveMsgEnemyAttack (any): Down */
+    explosion_breaks(from, rad);
+    orock_hit(from, rad, 2); /* OtaRock: receiveMsgEnemyAttack (any): Down */
     for (int i = 0; i < nkuribo; i++) {
         Kuribo *e = &kuribo[i];
-        if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_KCHIEF || vlen(vsub(e->pos, from)) > 250.0f) continue; /* (KuriboChief: no isMsgExplosionAttack) */
+        if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_KCHIEF || vlen(vsub(e->pos, from)) > rad) continue; /* (KuriboChief: no isMsgExplosionAttack) */
         if (e->kind == WALK_JELEC) { je_knock(e); continue; } /* isMsgExplosionAttack: knockOut */
         if (e->kind == WALK_MKOOPA) { mkm_explosion(e); continue; } /* isMsgExplosionAttack: kill, a coin */
         if (e->kind == WALK_MERAMERA) { mm_down_force(e, from); continue; } /* isMsgExplosionAttack: requestDownForce */
@@ -36827,7 +36829,8 @@ dead:
  * Starting (Bob-omb) / Physics (bomb). A Bob-omb Waits 180 / Walks 160 (0.5 a random way, turning 2), and within
  * 1000 of Mario (its SW_A on, if any) jumps (10) and Pursues (Run 1.5, CountDown 2 in its last 120 frames), its fuse
  * lit: arg0 (600) frames (FUSE / ALARM level SEs) then Explode: the explosion (arg1 500, 200 up) grows over 8
- * frames and blows Mario up (EnemyAttackExplosion); a death area explodes it too. Mario touching it is pushed and
+ * frames and blows Mario up (EnemyAttackExplosion), the walkers and map objects it reaches (walker_explosion_r), a
+ * rumble / shake by Mario's distance (800 / 1200 / 2000); a death area explodes it too. Mario touching it is pushed and
  * lights it; a trample or hip drop lights it and presses it (Pressed 60, then Pursue); a spin (Bob-omb) lights it and
  * knocks it up (Spin, 10; Physics: rolling on the ground at 0.5, Stop under 5). A launcher (its own model and
  * collision) throws its bomb up 35 and forward 1 (Open SE), waits 120 (Stop), and once the bomb is gone counts 60
@@ -36843,7 +36846,7 @@ dead:
  * ponytail: the PullOut null animation's path while he pulls it out and _49C's rotation (its ball pose), thrown
  * along his front (getThrowVec's swim / target cases), Mario's take as the JetTurtle's port (no isActionOk, no
  * doTrampleJump from the air onto a still one), no rebound off NPCs (not in the sensor pass), no ball roll pose,
- * the explosion hurts Mario only, no star pointer bind */
+ * the explosion's line-of-sight test on receivers with collision (mExplosionIgnoreCollision), no star pointer bind */
 enum { BH_LAUNCH, BH_STARTING, BH_WAIT, BH_WALK, BH_PURSUE, BH_PURSUEFAST, BH_SPINHIT, BH_TRAMPLE, BH_PHYSICS, BH_STOP, BH_EXPLODE, BH_GONE,
        BH_TAKEN, BH_THROWN };
 enum { BLN_WAIT, BLN_STOP };
@@ -36965,7 +36968,9 @@ static void bomb_update(Kuribo *k)
         if (ground) k->vel = vmul(k->gn, vdot(k->vel, k->gn)); /* killVelocityOnGroundCosH */
         if (st > 60) w_nrv(k, BH_PURSUE);
         break;
-    case BH_PHYSICS:
+    case BH_PHYSICS: {
+        V3 vh = vtangent(k->vel, k->grav);
+        if (vlen(vh) > 2.0f) k->front = vnorm(vh); /* turnVecToVecRadian(hTurnLimitRadian 3) over 2 */
         k->vel = vmul(k->vel, 0.98f);
         if (!ground) k->vel = vadd(k->vel, k->grav);
         else {
@@ -36973,6 +36978,7 @@ static void bomb_update(Kuribo *k)
             if (w_bck_stopped(k) && vlen(k->vel) < 5.0f) { w_nrv(k, BH_STOP); break; }
         }
         break;
+    }
     case BH_STOP:
         if (st == 0) w_act(k, "Stop");
         k->vel = vadd(k->vel, k->on_ground ? vmul(k->gn, -1.0f) : k->grav);
@@ -37013,12 +37019,15 @@ static void bomb_update(Kuribo *k)
             basis_matrix(m, k->pos, up, k->front, 0);
             fx_named("BombHei", "Explosion", m, NULL, NULL);
             w_se(k, SE_EM_BOMB_EXPLOSION);
-            camera_shake(SHAKE_NORMAL_WEAK);
+            float dm = vlen(vsub(mario->pos, k->pos)); /* tryRumblePadAndCameraDistanceStrong(800, 1200, 2000) */
+            if (dm < 800.0f) { pad_rumble(RUMBLE_STRONG); camera_shake(SHAKE_STRONG); }
+            else if (dm < 1200.0f) { pad_rumble(RUMBLE_MIDDLE); camera_shake(SHAKE_NORMAL); }
+            else if (dm < 2000.0f) { pad_rumble(RUMBLE_WEAK); camera_shake(SHAKE_WEAK); }
             k->timer = -1;
         }
         if (!mario->hurt_timer && vlen(vsub(msens.c, c)) < rad + HIT_BODY_R) mario_attack(ATK_EXPLOSION, c);
         tbox_hit(c, rad, 0); /* isMsgExplosionAttack */
-        explosion_breaks(c, rad);
+        if (st > 0) walker_explosion_r(c, rad); /* attackSensor: sendMsgEnemyAttackExplosion on the enemies / map objects its sensor reaches */
         if (st > 8) {
             if (launcher) { w_nrv(k, BH_GONE); return; }
             if (r->sw[SW_DEAD] >= 0) sw_set((Row *)r, SW_DEAD, 1);
@@ -37036,16 +37045,18 @@ static void bomb_update(Kuribo *k)
     w_bind(k, 53.0f);
     k->qy = k->up = up; k->qz = vnorm(vtangent(k->front, up)); /* calcMtxFromGravityAndZAxis */
     if (vlen(k->qz) < 1e-3f) k->qz = k->front;
-    if (k->nrv == BH_LAUNCH || k->nrv == BH_TAKEN) return;
+    if (k->nrv == BH_TAKEN) return;
     V3 body = vadd(k->pos, vmul(up, 60.0f * scl));
     int msg = mario_offence(k, body, 60.0f * scl, k->grav);
     if (msg == MSG_TRAMPLE || msg == MSG_HIPDROP) {
         if (k->nrv == BH_PHYSICS || k->nrv == BH_STOP || k->nrv == BH_SPINHIT || k->nrv == BH_THROWN) return;
-        bh_light(k); w_nrv(k, BH_TRAMPLE);
+        if (k->nrv != BH_LAUNCH) { bh_light(k); w_nrv(k, BH_TRAMPLE); } /* (Launch: taken, no more) */
         if (msg == MSG_TRAMPLE) mario_trample();
+        else mario_away_jump(); /* sendMsgAwayJump */
         return;
     }
     if (msg == MSG_HITALL && !bomb && k->nrv != BH_SPINHIT && !(k->nrv == BH_THROWN && k->step < SPIN_TIME)) { /* (not the spin that threw it) */ m_punch(k, body, 0); w_nrv(k, BH_SPINHIT); bh_light(k); scene_stop = 3; return; }
+    if (k->nrv == BH_LAUNCH) return; /* (attackSensor: none in Launch) */
     if (mario_touch(body, 60.0f * scl)) { /* sendMsgPushAndKillVelocityToTarget */
         /* isMsgItemGet (Mario's body on it): Stop, Physics, Thrown past hThrownCanNotGotTime, SpinHit past hSpinHitCanGetTime */
         if ((k->nrv == BH_STOP || k->nrv == BH_PHYSICS || (k->nrv == BH_THROWN && st > 120) || (k->nrv == BH_SPINHIT && st > 30)) &&
