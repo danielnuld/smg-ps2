@@ -50636,7 +50636,7 @@ static void update_shots(void)
         if (s->tgt) { /* throwToTarget: drawn to the locked-on sensor (exeThrow's mTargetSensor) */
             const Kuribo *e = &kuribo[s->tgt - 1];
             float r;
-            if (e->state == KURIBO_DEAD || !row_shown(e->row)) s->tgt = 0;
+            if (e->state == KURIBO_DEAD || !row_shown(e->row) || (e->kind == WALK_MOGU && e->bshow != 2)) s->tgt = 0; /* (its stone gone) */
             else s->vel = vmul(vnorm(vsub(walker_lock_sensor(e, &r), s->pos)), 40.0f);
         }
         s->pos = vadd(s->pos, s->vel);
@@ -50650,6 +50650,12 @@ static void update_shots(void)
             if (e->kind == WALK_MERAMERA) { if (vlen(vsub(s->pos, e->pos)) <= 55.0f * w_scale(e) && mm_star(e)) hit = 1; continue; } /* its body 55: isMsgStarPieceAttack */
             if (e->kind == WALK_MERAKING) { hit = mk_shot(s->pos); continue; } /* its ices, its body (isMsgStarPieceReflect) */
             if (e->kind == WALK_DHARMA) { if (ds_shot(e, s->pos)) hit = 2; continue; } /* its parts: isMsgStarPieceReflect */
+            if (e->kind == WALK_MOGU && e->bshow == 2 && vlen(vsub(s->pos, e->bpos)) <= 80.0f + 30.0f) { /* MoguStone in Throw:
+                * isMsgStarPieceAttack: Break, SE_BM_ICEMERAKING_STONE_BREAK, kill */
+                mg_stone_break(e, SE_BM_ICEMERAKING_STONE_BREAK);
+                hit = 1;
+                continue;
+            }
             if (e->kind == WALK_BEGOLAUNCH || vlen(vsub(s->pos, vadd(e->pos, vmul(e->up, 50.0f)))) > 90.0f) continue; /* (BegomanLauncher: no sensor) */
             hit = 1;
             if (e->kind == WALK_TAKOBO) { /* isMsgStarPieceAttack: StunStart (not while pressed / blown) */
@@ -61418,7 +61424,7 @@ int game_test_bk(int frame)
  * isAffectedSpin, PackunPetit TrampleDown / PunchDown, SamboHead HitBlow / StampDeath / StampFall / WaitUnderGround /
  * Hide, StinkBugSmall HipDropDown, StringSpider Spinned / TrampleFall / Blow, Takobo HitPunch / Press, Teresa
  * isEnableStarPieceStop, JumpSpider HitBlow / StampDeath / StampFall, Gesso PunchDown); the others (Petari, Unizo,
- * Poihana, Mogu, Kanina, BombHei, Snakehead, the Begoman boss, Nokonoko...) never lock on */
+ * Poihana, Kanina, BombHei, Snakehead, the Begoman boss, Nokonoko...) never lock on; Mogu's MoguStone in Throw does */
 static int walker_takes_lock_on(const Kuribo *e)
 {
     switch (e->kind) {
@@ -61436,6 +61442,7 @@ static int walker_takes_lock_on(const Kuribo *e)
     case WALK_TERESA: return !e->lvt[0] && ts_can_stop(e);
     case WALK_SPIDER: return e->nrv != JS_HITBLOW && e->nrv != JS_STAMPDEATH && e->nrv != JS_STAMPFALL;
     case WALK_GESSO: return e->nrv != GE_PUNCHDOWN;
+    case WALK_MOGU: return e->bshow == 2; /* its MoguStone, in Throw */
     default: return 0;
     }
 }
@@ -61444,6 +61451,7 @@ static V3 walker_lock_sensor(const Kuribo *e, float *r)
 {
     if (e->kind == WALK_TERESA) { *r = 85.0f * sc->objs[e->row].scale[0]; return e->pos; }
     if (e->kind == WALK_MERAMERA) { *r = 55.0f * w_scale(e); return e->pos; }
+    if (e->kind == WALK_MOGU) { *r = 80.0f; return e->bpos; } /* the MoguStone's body (80 x its scale) */
     *r = 90.0f;
     return vadd(e->pos, vmul(e->up, 50.0f));
 }
