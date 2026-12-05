@@ -50605,6 +50605,11 @@ static int obj_reflect(V3 p)
         if (k->dead || k->sensor_off || k->nrv == MI_APPEAR) continue;
         if (vlen(vsub(p, vsub(k->pos, vmul(k->grav, k->sens_off)))) <= k->sens_r + 30.0f) return 2;
     }
+    for (int i = 0; i < nrocks; i++) { /* Rock (RockCreator, WanwanRolling): its body (225 x scale, Mini 0.3) but in Break */
+        const Rock *o = &rocks[i];
+        if (!o->alive || o->nrv == RK_BREAK) continue;
+        if (vlen(vsub(p, o->pos)) <= 225.0f * (rockcs[o->c].type == 2 ? 0.3f : rock_scale(&rockcs[o->c])) + 30.0f) return 2;
+    }
     return 0;
 }
 
@@ -50729,7 +50734,7 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock */
         if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
