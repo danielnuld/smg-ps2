@@ -110,6 +110,38 @@ int main(void)
         }
         camera_gravity = NULL; camera_map_poly = NULL; camera_map_ball = NULL;
     }
+    { /* the water types, Mario swimming along +Z (gravity -Y, no map): WATER_FOLLOW turned by the reset (C) to his
+       * side over 60 frames (then looking along his front); WATER_PLANET lifted to angleA, in its distances */
+        for (int type = CAM_WATER_FOLLOW; type <= CAM_WATER_FOLLOW; type++) {
+            static CamParam c;
+            memset(&c, 0, sizeof c);
+            c.type = type; c.fovy = 45;
+            if (type == CAM_WATER_PLANET) { c.axis[0] = 500; c.axis[1] = 2000; c.angle_a = 0.785f; }
+            else { c.axis[0] = 1200; c.axis[1] = 300; c.dist = 0.01f; }
+            CamArea all = {2, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+            CamTarget t = {v3(0, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+            t.side = v3(1, 0, 0);
+            camera_init(&c, 1, &all, 1, NULL, &t);
+            V3 e, w, u;
+            float fov;
+            for (int f = 0; f < 400; f++) {
+                if (f == 100 && type != CAM_WATER_PLANET) assert(camera_input(0, 0, 1) & CAMIN_RESET);
+                t.pos = v3(400 * sinf(f * 0.01f), 0, f * 8.0f);
+                camera_update(&t);
+                camera_pose(&e, &w, &u, &fov);
+                float d = vlen(vsub(e, w));
+                if (!(isfinite(e.x) && isfinite(e.y) && isfinite(e.z) && d > 250 && d < 2100 && fabsf(vlen(u) - 1) < 0.01f)) {
+                    printf("%s frame %d: eye %g %g %g watch %g %g %g up len %g\n", camera_type_name(), f, e.x, e.y,
+                           e.z, w.x, w.y, w.z, vlen(u));
+                    return 1;
+                }
+            }
+            V3 v = vnorm(vsub(w, e));
+            printf("%s: view %g %g %g\n", camera_type_name(), v.x, v.y, v.z);
+            if (type == CAM_WATER_PLANET) assert(-v.y > sinf(0.7f));          /* looking down at least ~angleA */
+            else assert(vdot(vnorm(v3(v.x, 0, v.z)), t.front) > 0.9f); /* behind him */
+        }
+    }
     printf("test_camera ok\n");
     return 0;
 }

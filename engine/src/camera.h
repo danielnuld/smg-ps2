@@ -44,6 +44,7 @@ enum { CAM_XZ_PARA, CAM_TOWER, CAM_FOLLOW, CAM_WONDER_PLANET, CAM_EYEPOS_FIX, CA
 typedef struct { V3 pos, front, up; int jumping; int flying; V3 fly_dir; /* flying: a launch star's flight, fly_dir
                                                                           * its path's direction */
     int (*map_line)(V3 a, V3 b); /* Collision::checkStrikeLineToMap on the segment a-b (world), NULL: none given */
+    V3 side; /* CameraTargetPlayer::getSideVec: Mario's mSideVec (swimming: his tilted one); zero: up x front */
 } CamTarget;
 
 /* Index of the last area (in the blob's priority order) that contains p, or -1 (AreaObjMgr::find_in). */

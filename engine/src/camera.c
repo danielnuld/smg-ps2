@@ -137,7 +137,7 @@ static void zone_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
     const float *m = pose_m = zones[p->zone];
     CamTarget l = *t;
     l.pos = to_local(m, t->pos, 1); l.front = to_local(m, t->front, 0); l.up = to_local(m, t->up, 0);
-    l.fly_dir = to_local(m, t->fly_dir, 0);
+    l.fly_dir = to_local(m, t->fly_dir, 0); l.side = to_local(m, t->side, 0);
     V3 se = type_eye, su = type_up, sw = type_watch;
     type_eye = to_local(m, se, 1);
     type_up = to_local(m, su, 0);
@@ -411,6 +411,73 @@ static float rl_nearest(const float *r, int n, int cl, V3 q) /* calcNearestPos *
 static float rf_coord, rf_speed; /* CameraRailFollow::mRailCoord, mRailSpeed */
 static V3 is_pos, is_vel;        /* CameraInwardSphere::mPos, mVelocity (world) */
 
+/* the water types' own watch point (CameraLocalUtil::getWatchPos(this)); CameraWaterFollow's mSideBlendRate,
+ * mCollideCount, mLastMoveDir, mIsRounding, mRoundingFrame, mSide (reset() sets all but the last two, which a round
+ * sets before it reads them) */
+static V3 wa_watch, wf_last_dir, wf_side;
+static float wf_blend;
+static int wf_collide, wf_rounding, wf_round_t;
+static V3 t_side(const CamTarget *t) { return near_zero(t->side) ? vcross(t->up, t->front) : t->side; } /* getSideVec */
+static float vangle(V3 a, V3 b) { return fabsf(atan2f(vlen(vcross(a, b)), vdot(a, b))); } /* TVec3f::angle */
+
+/* CameraWaterFollow.cpp (CamTranslatorWaterFollow: axis.y the least distance, axis.x the most, dist mSideBlendRateMin):
+ * the eye kept at its distance behind the watch point, the view turned from the last one's, its side pulled level
+ * with the gravity and towards Mario's side by mSideBlendRate (decaying x 0.005 to at least mSideBlendRateMin x how
+ * much the view looks along the gravity); the reset (C) turns it to his side over sRoundingFrame 60 ((frame / 60)^2);
+ * while he moves (getLastMove over sLastMoveLen 5) and the line eye-watch strikes the map, mCollideCount (to
+ * sCollideCountMax 60) turns the view towards his move by count x sCollideRate 0.03 / 60 */
+static void water_follow(const CamParam *p, const CamTarget *t, V3 w, V3 move, V3 *eye, V3 *watch, V3 *up)
+{
+    float dmin = p->axis[1], dmax = p->axis[0], bmin = p->dist;
+    if (fresh) { wf_rounding = 0; wf_blend = bmin; wf_collide = 0; wf_last_dir = v3(0, 0, 0); wa_watch = type_watch; }
+    V3 g = t->up, ts = t_side(t); /* -getGravityVector */
+    V3 wf = vsub(w, type_eye);
+    float dist = vlen(wf);
+    if (near_zero(wf)) wf = vcross(ts, g);
+    else dist = clampf(dist, dmin, dmax);
+    wf = vnorm(wf);
+    V3 f = wf, u = rotate_part(vnorm(vsub(wa_watch, type_eye)), wf, type_up, 1.0f), s = vcross(u, f);
+    s = vnorm(vsub(s, vmul(g, vdot(g, s))));
+    u = vcross(f, s);
+    s = vcross(u, f);
+    if (vdot(g, u) < 0.0f) { /* upside down: the front turned onto the gravity's axis */
+        V3 to = vdot(f, g) < 0.0f ? vmul(g, -1.0f) : g;
+        s = rotate_part(f, to, s, 1.0f); u = rotate_part(f, to, u, 1.0f); f = rotate_part(f, to, f, 1.0f);
+    }
+    V3 gs = vnorm(vsub(ts, vmul(g, vdot(g, ts))));
+    if (wf_rounding) {
+        gs = wf_side;
+        wf_round_t++;
+        float r = (float)wf_round_t / 60.0f;
+        if (r > 1.0f) r = 1.0f;
+        r *= r;
+        float a = vangle(gs, s) * 10000.0f, a2 = a - a * r; /* (as decompiled: x 10000, a ratio either way) */
+        wf_blend = fabsf(a) <= 0.001f ? 1.0f : 1.0f - a2 / a;
+        if (wf_round_t >= 60) wf_rounding = 0;
+    } else {
+        if (in_reset) { wf_rounding = 1; wf_round_t = 0; wf_side = gs; } /* tryCameraResetTrigger */
+        float r = bmin * fabsf(vdot(g, f));
+        wf_blend *= 0.005f;
+        if (wf_blend < r) wf_blend = r;
+    }
+    V3 a = s;
+    f = rotate_part(a, gs, f, wf_blend); u = rotate_part(a, gs, u, wf_blend);
+    V3 pos = vsub(w, vmul(f, dist)), d = vmul(f, dist);
+    float lm = vlen(move);
+    if (lm > 5.0f) wf_last_dir = vnorm(move);
+    if (lm > 5.0f && map_line(pose_m ? to_world(pose_m, pos, 1) : pos, pose_m ? to_world(pose_m, d, 0) : d)) {
+        if (++wf_collide > 60) wf_collide = 60;
+    } else if (--wf_collide < 0) wf_collide = 0;
+    if (wf_collide > 0) {
+        float k = wf_collide * 0.03f / 60.0f;
+        a = f;
+        f = rotate_part(a, wf_last_dir, f, k); u = rotate_part(a, wf_last_dir, u, k);
+    }
+    wa_watch = *watch = w;
+    *eye = vsub(w, vmul(f, dist));
+    *up = u;
+}
+
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
     V3 Y = v3(0, 1, 0);
@@ -555,6 +622,9 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *eye = pose_m ? to_local(pose_m, e, 1) : e;
         break;
     }
+    case CAM_WATER_FOLLOW:
+        water_follow(p, t, w, move, eye, watch, up);
+        break;
     case CAM_EYEPOS_FIX: /* CameraFixedPoint.cpp:20-60 */
         *eye = vec(p->wpoint);
         if (p->num1 == 2) *up = t->up;
@@ -1172,6 +1242,7 @@ int camera_input(int left, int right, int reset)
     if (type == CAM_FOLLOW) { el = fl_valid_l; er = fl_valid_r; ereset = 1; }
     else if (type == CAM_TOWER) { el = tw_n > -tw_max; er = tw_n < tw_max; ereset = 1; }
     else if (type == CAM_XZ_PARA) el = er = ereset = p->num1 == 1;
+    else if (type == CAM_WATER_FOLLOW) ereset = 1; /* isEnableToReset, no rounds */
     int se = 0;
     if (left) { se |= el ? CAMIN_MOVE : CAMIN_NG; in_left = el; }
     if (right) { se |= er ? CAMIN_MOVE : CAMIN_NG; in_right = er; }
