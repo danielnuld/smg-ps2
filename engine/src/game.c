@@ -904,7 +904,8 @@ static unsigned short *row_rstep; /* MapPartsRailMover's step in Move / MoveStar
 static float *row_racc;           /* its mAcceleration */
 static const unsigned char *scene_blob_g; /* the scene blob (PATH) for rebinds */
 static int hip_hit, hip_inst;   /* Mario landed a hip drop this frame, on instance hip_inst (-1 none) */
-static int wall_punch_inst = -1; /* tryWallPunch's sendPunch this frame: the wall's instance (its collision's sensor), -1 none */
+static int wall_punch_inst[3] = {-1, -1, -1}; /* tryWallPunch's sendPunch this frame: the front / back / side wall's instance (its collision's sensor), -1 none */
+static int wall_punched(int i) { return i >= 0 && (i == wall_punch_inst[0] || i == wall_punch_inst[1] || i == wall_punch_inst[2]); }
 static int ngst; /* update_gaps: the GapSt rows */
 static int mario_ground = -1;   /* instance Mario stands on this frame, -1 in the air */
 static float cur_x = 320, cur_y = 224; /* the star pointer's stand-in, moved by the right stick (HUD units) */
@@ -21864,7 +21865,10 @@ static void m_wall_punch(Player *m)
     m_pad_vib(2);
     mario_sound("壁反射"); mario_sound("声スピンキャンセル");
     mario_named_fx("WallHit", NULL); /* playEffectTrans(壁ヒット, getWallPos) */
-    wall_punch_inst = mario_wall_inst; /* sendPunch(mFrontWallTriangle / Back / Side ->mSensor) */
+    /* sendPunch to mFrontWallTriangle's, mBackWallTriangle's and mSideWallTriangle's sensor, each one met (_8, _19, _1A) */
+    wall_punch_inst[0] = mw.w8 && mw.front.prism ? mw.front.inst : -1;
+    wall_punch_inst[1] = mw.w19 && mw.back.prism ? mw.back.inst : -1;
+    wall_punch_inst[2] = mw.w1A && mw.side.prism ? mw.side.inst : -1;
     swing_inhibit = 30; /* MarioActor::_EF6 */
 }
 /* MarioWall::update: the binder's ground (twice running with no move along it lets go), on the ground under 80 lands,
@@ -40105,13 +40109,13 @@ static void break_boxes(void)
         }
     for (int i = 0; i < ninsts; i++)
         if (insts[i].breaks == 1 && (row_step[insts[i].row] & 0x7FFF)) row_step[insts[i].row]--;
-    if (mario->spin_timer <= 0 && !hip_hit && wall_punch_inst < 0)
+    if (mario->spin_timer <= 0 && !hip_hit && wall_punch_inst[0] < 0 && wall_punch_inst[1] < 0 && wall_punch_inst[2] < 0)
         return;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->breaks || in->breaks >= 3) continue;
         V3 p = v3(in->m[12], in->m[13], in->m[14]);
-        if (hip_hit ? i != hip_inst : in->breaks == 2 || (i != wall_punch_inst && (mario->spin_timer <= 0 || vlen(vsub(c, p)) > in->reach + 120.0f))) continue; /* (a wall punch: the sendPunch to its collision) */
+        if (hip_hit ? i != hip_inst : in->breaks == 2 || (!wall_punched(i) && (mario->spin_timer <= 0 || vlen(vsub(c, p)) > in->reach + 120.0f))) continue; /* (a wall punch: the sendPunch to its collision) */
         if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "PunchBox") && !hip_hit && mario_ground == i) continue; /* receiveMsgPlayerAttack:
             * HitAll not while he is on its body; a hip drop with _8C, set by his ACTMES_FLOOR_TOUCH on it
             * (MarioActor::attackOrPushPolygons) as WoodBox's mFloorTouchTimer: the hip drop that lands on it */
@@ -62933,7 +62937,7 @@ void game_update(void)
             if (menu_time_limit_up()) { printf("time up" "\n"); miss(); time_on = 2; } /* forceKillPlayerByWaterRace */
         }
     }
-    hip_hit = 0; wall_punch_inst = -1;
+    hip_hit = 0; wall_punch_inst[0] = wall_punch_inst[1] = wall_punch_inst[2] = -1;
     if (!opening_on) game_frame++; /* frames of play: the starter flight begins at 2 */
     hs_flip();
 #ifdef PUSH_TEST
