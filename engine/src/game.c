@@ -2661,6 +2661,7 @@ static int map_poly(V3 from, V3 d, V3 *hp, Tri *t)
 static V3 zone_c[MAX_ZONES];
 static float zone_r[MAX_ZONES];
 static int zone_wait; /* a zone Mario needs or soon reaches is still low (game_zone_sets): its collision is on its way */
+#define ARRIVE_FRAMES 30 /* a flight's last frames: its landing's zones read at once if still low (game_zone_sets) */
 /* fell off: no collision model within 4000 of p, unless a zone he needs or soon reaches is still low (ScenarioStarter's
  * flight, a restart or a launch star lands him in one before it streamed in) */
 static int lost(V3 p)
@@ -7247,7 +7248,8 @@ void game_zone_sets(const unsigned char *full, unsigned char *need, unsigned cha
         if (zone_r[z] < 0) continue;
         float d = vlen(vsub(mario->pos, zone_c[z])) - zone_r[z];
         dist[z] = d;
-        if (d < 1000.0f) need[z] = 1;
+        if (d < 1000.0f && mario->launch < 0) need[z] = 1; /* (not the zones a flight passes: they took the room and
+                                                            * the read from the landing's, or stopped it mid-air) */
         if (mario->launch < 0 ? d < 5000.0f : vlen(vsub(fly, zone_c[z])) - zone_r[z] < 1500.0f) soon[z] = 1;
     }
     int on_full = 0;
@@ -7270,6 +7272,15 @@ void game_zone_sets(const unsigned char *full, unsigned char *need, unsigned cha
                    * a miss a frame) */
         for (int z = 0; z < MAX_ZONES; z++)
             if ((need[z] || (soon[z] && mario->launch < 0)) && !full[z]) need[z] = 2;
+    if (mario->launch >= 0) { /* a flight letting him go within ARRIVE_FRAMES where a zone is still low: the rest of its
+                               * read at once now, a stop in the air rather than a landing on a missing collision (the
+                               * disc over the console's network can be slower than a flight: tools/flight_stream.py).
+                               * ponytail: Petari has every zone in memory, no stop there; port streaming only */
+        const Launch *L = &launches[mario->launch];
+        if (L->pts && !L->cap && L->start + L->flight - mario->launch_t < ARRIVE_FRAMES)
+            for (int z = 0; z < MAX_ZONES; z++)
+                if (soon[z] && !full[z]) { need[z] = 2; if (dist[z] > -1e29f) dist[z] = -1e29f; }
+    }
     if (pipe_zone >= 0 && pipe_zone < MAX_ZONES) { /* came out of a pipe in a low zone: its collision is needed now */
         if (full[pipe_zone]) pipe_zone = -1;
         else { need[pipe_zone] = 2; dist[pipe_zone] = -1e30f; }
