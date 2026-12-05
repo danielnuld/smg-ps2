@@ -48105,14 +48105,22 @@ static void update_switches(void)
         }
         if (logic[i].kind == LOGIC_CHIPS) { chip_group_update(row); continue; } /* ChipGroup::movement */
         if (logic[i].kind == LOGIC_FLIPS) { /* FlipPanelObserver: all its group's panels on their back side */
-            if (!row_shown(row) || r->group < 0) continue;
-            if (r->sw[SW_APPEAR] >= 0 && !(row_step[row] & 0x8000)) { /* exeWait: first step after its appear switch */
-                V3 op = row_pos(r);
-                row_step[row] |= 0x8000;
-                se_start(SE_OJ_FLIP_PANEL_APPEAR, &op.x);
-            }
             int n = 0, back = 0;
             int tf = scene_type(sc, "FlipPanel"), tr = scene_type(sc, "FlipPanelReverse"); /* by index, not by name a row */
+            if (r->group >= 0 && r->sw[SW_APPEAR] >= 0 && !(row_step[row] & 0x8000)) { /* initAfterPlacement:
+                * callMakeActorDeadAllGroupMember with an appear switch; exeWait's first step: callAppearAllGroupMember */
+                int on = row_shown(row);
+                for (u32 k = 0; k < sc->nobjs; k++) {
+                    const Row *q = &sc->objs[k];
+                    if (q->group == r->group && q->zone == r->zone && ((int)q->type == tf || (int)q->type == tr)) row_dead[k] = !on;
+                }
+                if (on) {
+                    V3 op = row_pos(r);
+                    row_step[row] |= 0x8000;
+                    se_start(SE_OJ_FLIP_PANEL_APPEAR, &op.x);
+                }
+            }
+            if (!row_shown(row) || r->group < 0) continue;
             for (u32 k = 0; k < sc->nobjs; k++) {
                 const Row *q = &sc->objs[k];
                 if (q->group != r->group || q->zone != r->zone || ((int)q->type != tf && (int)q->type != tr))
