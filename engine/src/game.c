@@ -904,7 +904,8 @@ static unsigned short *row_rstep; /* MapPartsRailMover's step in Move / MoveStar
 static float *row_racc;           /* its mAcceleration */
 static const unsigned char *scene_blob_g; /* the scene blob (PATH) for rebinds */
 static int hip_hit, hip_inst;   /* Mario landed a hip drop this frame, on instance hip_inst (-1 none) */
-static int wall_punch_inst = -1; /* tryWallPunch's sendPunch this frame: the wall's instance (its collision's sensor), -1 none */
+static int wall_punch_inst[3] = {-1, -1, -1}; /* tryWallPunch's sendPunch this frame: the front / back / side wall's instance (its collision's sensor), -1 none */
+static int wall_punched(int i) { return i >= 0 && (i == wall_punch_inst[0] || i == wall_punch_inst[1] || i == wall_punch_inst[2]); }
 static int ngst; /* update_gaps: the GapSt rows */
 static int mario_ground = -1;   /* instance Mario stands on this frame, -1 in the air */
 static float cur_x = 320, cur_y = 224; /* the star pointer's stand-in, moved by the right stick (HUD units) */
@@ -10592,6 +10593,7 @@ static void gcap_release(Player *m)
 }
 
 /* returns 1 while the capture holds Mario */
+static V3 m_center_pos(void);
 static int gcap_update(Player *m)
 {
     static int prev_a;
@@ -10628,12 +10630,23 @@ static int gcap_update(Player *m)
     }
     if (gcap.phase == 1) { /* the ribbon on its way: Mario still free */
         float range = in->gcap > 1 ? 3400.0f : r->arg[1] > 0 ? (float)r->arg[1] : 2500.0f; /* getPointableRange */
-        if ((!a && gcap.t > 30) || vlen(vsub(tp, vadd(m->pos, vmul(m->up, BODY_RADIUS)))) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
-        if (gcap.t >= 30 && in->gcap == 4) { gcap.phase = 0; dome_bind(); return 0; } /* AstroDomeBlueStar: its own bind */
-        if (gcap.t >= 30) { /* requestBind: zeroVelocity; _E4 Mario's place off its own (his center), _124 1, _BC his base
+        /* exeCapture: GCapture at getPlayerCenterPos (_2A0); tryCancelCapture past step 40, or A let go past step 30, or
+         * the target out of its range; the bind sensor valid from step 30, where Mario's auto rush binds (requestBind) */
+        int cstep = gcap.t - 1;
+        if (in->gcap == 4) { /* AstroDomeBlueStar::exeTryStartBind: no cancel by A nor range; its CaptureActor starts on the
+                              * star and goes to _2A0 by step / 30 of the rest each step, its bind sensor (80) on it:
+                              * Mario's auto rush touching it binds (tryStartBind); untouched at step 30, back to Wait */
+            if (cstep == 0) gcap.pos = tp;
+            gcap.pos = vadd(gcap.pos, vmul(vsub(m_center_pos(), gcap.pos), (float)cstep / 30.0f));
+            if (mario_rush_near(gcap.pos, 80.0f)) { gcap.phase = 0; dome_bind(); }
+            else if (cstep >= 30) gcap.phase = 0;
+            return 0;
+        }
+        if (cstep > 40 || (!a && cstep > 30) || vlen(vsub(tp, m_center_pos())) >= range) { gcap.phase = 0; return 0; } /* tryCancelCapture */
+        if (cstep >= 30) { /* requestBind: zeroVelocity; _E4 Mario's place off its own (his center), _124 1, _BC his base
                               * matrix's quat, _F0 zero */
             gcap.phase = 2; gcap.t = 0; gcap.vel = v3(0, 0, 0); m->hip = 0;
-            gcap.pos = vadd(m->pos, vmul(m->up, BODY_RADIUS));
+            gcap.pos = m_center_pos();
             gcap.e4 = vsub(m->pos, gcap.pos); gcap.gap = 1.0f;
             gcap.bc = q_from_axes(vnorm(vcross(m->up, m->face)), m->up, m->face); gcap.f0 = v3(0, 0, 0);
         }
@@ -10688,11 +10701,17 @@ static int gcap_update(Player *m)
             gcap.vel = vmul(gcap.vel, 0.99f);
         }
         if (gcap.phase != 3 || gcap.t) { /* (the hold's switch above starts its nerve next frame) */
-            if (recap >= 0) { /* tryRecapture: decideTractTarget */
+            /* tryBreak: the swing, Z, isReleaseForce (GCaptureTarget: dead), releaseDistance; exeTraction tries it before
+             * tryRecapture, exeHold / exeRecapture after */
+            int brk_now = brk || (in->gcap == 1 && !row_shown(in->row)) || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, c)) <= r->arg[0]);
+            if (gcap.phase == 2 && brk_now) {
+                if (brk && mario_anim) mario_play(brk, 1.0f, 0);
+                gcap.phase = 5; gcap.t = 0;
+            } else if (recap >= 0) { /* tryRecapture: decideTractTarget */
                 if (recap != gcap.target) se_start(SE_OJ_MAGIC_PNT_G_ON, &insts[recap].m[12]);
                 gcap.target = recap; gcap.phase = 4; gcap.t = 0;
             } else if (gcap.phase == 4 && step > 15) { gcap.phase = 2; gcap.t = 0; } /* tryRetraction */
-            else if (brk || (in->gcap == 1 && r->arg[0] >= 0 && vlen(vsub(tp, c)) <= r->arg[0])) { /* tryBreak (releaseDistance) */
+            else if (brk_now) {
                 if (brk && mario_anim) mario_play(brk, 1.0f, 0);
                 gcap.phase = 5; gcap.t = 0;
             }
@@ -18907,7 +18926,15 @@ static void bee_mode_gravity(Player *m, V3 up0)
     if (m->bee_wall == 5) { V3 o; if (blend_sphere(g0, g, &o, 0.1f)) g = o; }
     else if (m->bee_wall) { V3 o; if (blend_sphere(g0, g, &o, 0.3f)) g = o; }
     else if (alpha) m->s9F2 = 60;
-    if (vlen(g) > 1e-6f) m->up = vnorm(vmul(g, -1.0f));
+    if (vlen(g) > 1e-6f) {
+        V3 nu = vnorm(vmul(g, -1.0f));
+        if (!m->grounded && m->jump_kind != 13) { /* mJumpVec is a world vector: kept through the turn from the field's up
+                                                    * (update_mario_ took it there from last frame's) */
+            V3 v = vadd(m->hvel, vmul(m->up, m->vup));
+            m->vup = vdot(v, nu); m->hvel = vtangent(v, nu);
+        }
+        m->up = nu;
+    }
 }
 
 /* MarioActor::jumpHop: a hop in the air (falling: from 0 up at mClapJumpBonusFalling; rising: + mClapJumpBonusRising
@@ -21372,6 +21399,7 @@ static V3 m_wall_pos(const Player *m) /* getWallPos */
     return mw.c;
 }
 static int m_front_wall_on(void) { return mw.w8; }  /* mMovementStates._8 */
+static V3 m_center_pos(void) { return mw.c; }       /* MR::getPlayerCenterPos (_2A0) */
 static int m_shadow_on(void) { return mw.s2; }      /* _45C->isValid() */
 static int m_shadow_wall_code(int code) { return mw.s2 && m_wall_code_is(&mw.shadow, code); } /* getWallCodeString(_45C) == */
 static int m_ground_wall_code(int code) { return m_wall_code_is(&m_gtri, code); }            /* (mGroundPolygon) */
@@ -21881,7 +21909,10 @@ static void m_wall_punch(Player *m)
     m_pad_vib(2);
     mario_sound("壁反射"); mario_sound("声スピンキャンセル");
     mario_named_fx("WallHit", NULL); /* playEffectTrans(壁ヒット, getWallPos) */
-    wall_punch_inst = mario_wall_inst; /* sendPunch(mFrontWallTriangle / Back / Side ->mSensor) */
+    /* sendPunch to mFrontWallTriangle's, mBackWallTriangle's and mSideWallTriangle's sensor, each one met (_8, _19, _1A) */
+    wall_punch_inst[0] = mw.w8 && mw.front.prism ? mw.front.inst : -1;
+    wall_punch_inst[1] = mw.w19 && mw.back.prism ? mw.back.inst : -1;
+    wall_punch_inst[2] = mw.w1A && mw.side.prism ? mw.side.inst : -1;
     swing_inhibit = 30; /* MarioActor::_EF6 */
 }
 /* MarioWall::update: the binder's ground (twice running with no move along it lets go), on the ground under 80 lands,
@@ -22918,6 +22949,8 @@ static void m_map_info(Player *m)
  * _41C is held at 15 and the slope never turns his floor code to slip (0x80): getGravityVec's grounded branch (its
  * mAirGravityVec answer on a bee wall) reads that code. The port has no getGravityVec of its own: the ground
  * alternative _374 is not kept (m_check_ground), so the gravity is always m->up (mAirGravityVec), the bee wall's answer */
+static int m_43A; /* Mario _43A: frames after a swim's exit onto land (60, a power jump out 120) his slip polygon sets no
+                   * mDrawStates._C (updateGroundInfo counts it down) */
 static void m_floor_code(Player *m, int attr, V3 n)
 {
     m->floor = attr & 0x3F;
@@ -22927,7 +22960,7 @@ static void m_floor_code(Player *m, int attr, V3 n)
         if (m->slip_keep) m->slip_keep--;
         if (!m->slip_keep) m->floor = 0x80;
     } else if (!slip_code(m->floor)) m->slip_keep = SLIP_KEEP;
-    m->slip_poly = slip_polygon(m, attr & 0x3F, n);
+    m->slip_poly = !m_43A && slip_polygon(m, attr & 0x3F, n);
 }
 static V3 rot_axis(V3 v, V3 a, float ang); /* PSMTXRotAxisRad */
 static Tri m_gtri; /* mGroundPolygon as checkGround chose it */
@@ -24606,10 +24639,11 @@ static void sw_close(Player *m) /* MarioSwim::close */
         V3 hp, n;
         int ci;
         if (!map_line(vadd(m->pos, vmul(m->up, 50.0f)), vmul(m->up, -150.0f), &hp, &n, &ci) || vlen(vsub(hp, m->pos)) >= 100.0f ||
-            slip_code(map_line_attr & 0x3F)) {
+            slip_polygon(m, map_line_attr & 0x3F, n)) { /* isSlipPolygon(getGroundPolygon()) */
             sw.next = SWX_POWER_JUMP;
             m_force_power_jump(m, vadd(vmul(sw.front, 5.0f), vmul(m->up, 15.0f)), 0);
-        } else { m->pos = hp; m->grounded = 1; m->jumping = 0; m->ground_n = n; } /* snapped to the ground */
+            m_43A = 120;
+        } else { m->pos = hp; m->grounded = 1; m->jumping = 0; m->ground_n = n; m_43A = 60; } /* snapped to the ground */
         if (sw.next == SWX_SLIDE) climb_start(m); /* connectToClimb */
     } else fo.blend = fo.blend_n = 4; /* forceSetHeadVecKeepSide, setBlendMtxTimer(4) */
     if (sw.next == SWX_POWER_JUMP) {
@@ -25917,15 +25951,19 @@ static void m_check_head_point(Player *m)
  * frames of _334 from M to L; within 0.99: S), so the push is a few units a frame. It was the whole turn at once
  * (the up taken for the head): 80 for a quarter turn, 160 for a half, straight through a face: on the console Mario
  * sank into a point of BlueStarZone's star planet and swung about its axis (2026-11-20) */
-static void m_gravity_turn(Player *m, V3 up0, int zero)
+/* up0: Mario's gravity of last frame (mGravityVec / _240, the jump vector's frame); f0: the field's of last frame (_24C,
+ * before updateBeeModeGravity: on a bee wall the two differ), which the turn's angle and the _334 hold read */
+static int m_reset_ground;
+static void m_gravity_turn(Player *m, V3 up0, V3 f0, int zero)
 {
+    m_reset_ground = 0;
     if (m->launch >= 0 || vlen(m_headv) < 0.5f) m_headv = m->up;
     if (m->launch >= 0) { m_334 = 0; return; } /* doRush: no updateGravityVec; endRush's (true, ..) resets _334 */
-    float ang = zero ? 0.0f : ang_abs(up0, m->up); /* (the angle is 0 when _24C or the new gravity is zero) */
+    float ang = zero ? 0.0f : ang_abs(f0, m->up); /* (the angle is 0 when _24C or the new gravity is zero) */
     if (zero & 1) m2.t10 = 1;                      /* isNearZero(gravity): _10.turning */
     int reset_ground = 0;
     if (player_mode == PM_BEE && ang >= 3.1415927f / 6.0f) m_blend_mtx(8);
-    if (m_334) m->up = up0;
+    if (m_334) m->up = f0;
     else if (ang >= 3.1415927f * 0.4f) {
         if (!m->jumping) m_flip1A = 1;
         else { if (m->jump_kind == 11) m->jump_kind = 0; m_anim("ショートジャンプ"); reset_ground = 1; }
@@ -25939,7 +25977,14 @@ static void m_gravity_turn(Player *m, V3 up0, int zero)
         m_3AA = 15;
         printf("mario: gravity turned %d degrees (grounded %d)\n", (int)(ang * 57.29578f), m->grounded);
     }
-    if (reset_ground) m->ground_n = m->up;                  /* setGroundNorm(-gravity) */
+    m_reset_ground = reset_ground;
+}
+/* updateGravityVec's end, on the gravity setGravityVec took (after updateBeeModeGravity): setGroundNorm, the _334 push
+ * along _240, and the head's turn to it */
+static void m_gravity_turn_end(Player *m)
+{
+    if (m->launch >= 0) return;
+    if (m_reset_ground) m->ground_n = m->up;                /* setGroundNorm(-gravity) */
     if (m_334) {
         if (m->height > 160.0f) {                           /* mVerticalSpeed */
             V3 d = vsub(vmul(m_30C, 80.0f), vmul(m_headv, 80.0f));
@@ -26063,8 +26108,10 @@ static void update_mario_(void)
         V3 d = vsub(m->pos, v3(14760.0f, -10676.2f, 6770.0f));
         if (vlen(d) > 1e-6f) m->up = vnorm(d);
     }
-    m_gravity_turn(m, up0, zero | zero_prev << 1);
+    static V3 f24C; /* _24C: the field's gravity of last frame (up0 is it unless a bee wall turned his) */
+    m_gravity_turn(m, up0, player_mode == PM_BEE && vlen(f24C) > 0.5f ? f24C : up0, zero | zero_prev << 1);
     zero_prev = zero;
+    f24C = m->up;
     if (!m->grounded && m->jump_kind != 13 && vdot(up0, m->up) < 1.0f) { /* in the air his velocity is a world vector
                                                       * (mJumpVec): a new gravity keeps it, not his rise along the old up,
                                                       * however little it turns (a turn under 2.6 degrees a frame rotated
@@ -26075,8 +26122,9 @@ static void update_mario_(void)
         V3 v = vadd(m->hvel, vmul(up0, m->vup));
         m->vup = vdot(v, m->up); m->hvel = vtangent(v, m->up);
     }
-    dmg.grav_changed = vdot(up0, m->up) < 0.99999f; /* setGravityVec: _10._24 */
     if (player_mode == PM_BEE) bee_mode_gravity(m, up0); else { m->bee_wall = 0; m->s9F2 = 0; }
+    dmg.grav_changed = vdot(up0, m->up) < 0.99999f; /* setGravityVec: _10._24 */
+    m_gravity_turn_end(m);
     if (mode_control(m)) { /* control2: held through the change (stopAnimFrame: his clip stands) */
         if (mario_anim) anim_update(mario_anim);
         return;
@@ -26691,7 +26739,8 @@ static void update_mario_(void)
     m_damage_wall(m);
     m_dstate10 = 0;
     if (m_dist_to_ceil(m) < 160.0f && collide_ceil_attr >= 0) m_damage_polygon(m, collide_ceil_attr & 0x3F, ceil4c8_n); /* _1C._F && _4C8 */
-    if (!pg) m->slip_poly = m->grounded && slip_polygon(m, ground_attr & 0x3F, m->ground_n); /* updateGroundInfo: mDrawStates._C */
+    if (!pg) m->slip_poly = m->grounded && !m_43A && slip_polygon(m, ground_attr & 0x3F, m->ground_n); /* updateGroundInfo: mDrawStates._C */
+    if (m_43A) m_43A--;
     if (m->grounded && !m->jumping) m->land_timer++; /* updateTimers: _3CE */
     if (m_414) m_414--; /* updateTimers: _414 */
     mario_ground = m->grounded ? ground_inst : -1; mario_ground_sub = ground_sub; mario_wall_inst = m->wall ? wall_inst : -1;
@@ -40107,13 +40156,13 @@ static void break_boxes(void)
         }
     for (int i = 0; i < ninsts; i++)
         if (insts[i].breaks == 1 && (row_step[insts[i].row] & 0x7FFF)) row_step[insts[i].row]--;
-    if (mario->spin_timer <= 0 && !hip_hit && wall_punch_inst < 0)
+    if (mario->spin_timer <= 0 && !hip_hit && wall_punch_inst[0] < 0 && wall_punch_inst[1] < 0 && wall_punch_inst[2] < 0)
         return;
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
         if (!in->breaks || in->breaks >= 3) continue;
         V3 p = v3(in->m[12], in->m[13], in->m[14]);
-        if (hip_hit ? i != hip_inst : in->breaks == 2 || (i != wall_punch_inst && (mario->spin_timer <= 0 || vlen(vsub(c, p)) > in->reach + 120.0f))) continue; /* (a wall punch: the sendPunch to its collision) */
+        if (hip_hit ? i != hip_inst : in->breaks == 2 || (!wall_punched(i) && (mario->spin_timer <= 0 || vlen(vsub(c, p)) > in->reach + 120.0f))) continue; /* (a wall punch: the sendPunch to its collision) */
         if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "PunchBox") && !hip_hit && mario_ground == i) continue; /* receiveMsgPlayerAttack:
             * HitAll not while he is on its body; a hip drop with _8C, set by his ACTMES_FLOOR_TOUCH on it
             * (MarioActor::attackOrPushPolygons) as WoodBox's mFloorTouchTimer: the hip drop that lands on it */
@@ -62935,7 +62984,7 @@ void game_update(void)
             if (menu_time_limit_up()) { printf("time up" "\n"); miss(); time_on = 2; } /* forceKillPlayerByWaterRace */
         }
     }
-    hip_hit = 0; wall_punch_inst = -1;
+    hip_hit = 0; wall_punch_inst[0] = wall_punch_inst[1] = wall_punch_inst[2] = -1;
     if (!opening_on) game_frame++; /* frames of play: the starter flight begins at 2 */
     hs_flip();
 #ifdef PUSH_TEST
