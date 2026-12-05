@@ -31,7 +31,13 @@ typedef struct {
 
 enum { CAM_XZ_PARA, CAM_TOWER, CAM_FOLLOW, CAM_WONDER_PLANET, CAM_EYEPOS_FIX, CAM_POINT_FIX, CAM_EYEPOS_FIX_THERE,
        CAM_CHARMED_FIX, CAM_TOWER_POS, CAM_FRONT_AND_BACK, CAM_TRUNDLE, CAM_CUBE_PLANET, CAM_OBJ_PARALLEL,
-       CAM_RAIL_FOLLOW, CAM_INWARD_SPHERE,    /* tools/camera.py TYPES */
+       CAM_RAIL_FOLLOW, CAM_INWARD_SPHERE,
+       CAM_TRIPOD_BOSS_JOINT, CAM_TRIPOD_PLANET, CAM_CHARMED_TRIPOD_BOSS, CAM_WATER_FOLLOW, CAM_WATER_PLANET,
+       CAM_WATER_PLANET_BOSS, CAM_INWARD_TOWER, CAM_GROUND, CAM_INNER_CYLINDER, CAM_RAIL_WATCH, CAM_MEDIAN_PLANET,
+       CAM_CHARMED_VECREG, CAM_CHARMED_VECREG_TOWER, CAM_2D_SLIDE_, CAM_RACE_FOLLOW, CAM_MTXREG_PARALLEL,
+       CAM_MEDIAN_TOWER, CAM_TWISTED_PASSAGE, CAM_FOO_FIGHTER, CAM_FOO_FIGHTER_PLANET,
+       /* tools/camera.py TYPES (CAM_2D_SLIDE_: CAM_TYPE_2D_SLIDE). Until a type is ported here (and its galaxy
+        * repacked: older packs carry 255) it runs as XZ_PARA */
        CAM_DEAD = 200, CAM_BLACK_HOLE };      /* declared in code only (camera_event_death, camera_event_black_hole) */
 
 /* What the camera follows (Mario): position, facing, up (against gravity), airborne (CameraTargetPlayer::isJumping). */
