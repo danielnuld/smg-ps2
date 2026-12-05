@@ -64964,8 +64964,11 @@ static void walker_shadow(const Kuribo *k)
 
 /* ImageEffectDirector::updateAuto: the first ImageEffectArea holding Mario; a Bloom one (BloomCube / Sphere /
  * Cylinder: arg0 intensity 255, arg2 / arg3 blur intensities, else 42 / 21) turns the bloom on. StateBloomNormal moves
- * its values a tenth of the way each frame, ImageEffectBase fades the effect in or out by 1 / 15 a frame.
- * ponytail: SimpleBloom / ScreenBlur / DepthOfField areas only turn it off; no threshold (arg1) */
+ * its values a tenth of the way each frame (taken at once on entering it: onChange), ImageEffectBase fades the effect
+ * in or out by 1 / 15 a frame (forceOff: at once). ponytail: SimpleBloom / ScreenBlur / DepthOfField areas only turn
+ * it off (Good Egg: the Dino arena's DepthOfFieldCube, player-synced: only while the camera turns hard); no threshold
+ * (arg1: the GS has no luminance compare; Good Egg's FlipPanel area has 9, which every pixel's Y >= 16 passes, so
+ * only OtaKing's arena, 140, blooms more than the Wii) */
 static void bloom_update(void)
 {
     static float fade, k, k1, k2;
@@ -64993,12 +64996,17 @@ static void bloom_update(void)
             for (int j = 0; j < 12; j++)
                 if (ty[j] >= 0 && sc->objs[i].type == ty[j] && row_shown(i) && area_inside(&sc->objs[i], mario->pos)) { area = &sc->objs[i]; kind = j; break; }
     int on = area && kind < 3 && !image_effect_off;
+    static int was_on;
     if (on) {
         float t = area->arg[0] >= 0 ? area->arg[0] : 255, t1 = area->arg[2] >= 0 ? area->arg[2] : 42, t2 = area->arg[3] >= 0 ? area->arg[3] : 21;
-        k += (t + 0.5f - k) * 0.1f; k1 += (t1 + 0.5f - k1) * 0.1f; k2 += (t2 + 0.5f - k2) * 0.1f;
+        if (!was_on) { k = t; k1 = t1; k2 = t2; } /* setState -> onChange: the first update takes the values as they are */
+        else { k += (t + 0.5f - k) * 0.1f; k1 += (t1 + 0.5f - k1) * 0.1f; k2 += (t2 + 0.5f - k2) * 0.1f; }
+        k = fminf(k, 255.0f); k1 = fminf(k1, 255.0f); k2 = fminf(k2, 255.0f);
     }
-    fade = on ? fminf(fade + 1.0f / 15.0f, 1.0f) : fmaxf(fade - 1.0f / 15.0f, 0.0f);
-    render_bloom((u8)fminf(k * fade, 255.0f), (u8)fminf(k1, 255.0f), (u8)fminf(k2, 255.0f));
+    was_on = on;
+    fade = image_effect_off ? 0.0f /* forceOff: _10 = 0 at once */
+         : on ? fminf(fade + 1.0f / 15.0f, 1.0f) : fmaxf(fade - 1.0f / 15.0f, 0.0f);
+    render_bloom((u8)((u8)k * fade), (u8)k1, (u8)k2); /* postDraw: _14 (a u8) x get_10(), as a u8 */
 }
 
 u32 prof_rest[8]; /* the rest phase's parts: leaves, vines, OtaKing's, Dino, ..., sambo, waterplants, oceanspheres, foot */
