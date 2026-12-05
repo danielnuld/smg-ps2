@@ -50610,6 +50610,12 @@ static int obj_reflect(V3 p)
         if (!o->alive || o->nrv == RK_BREAK) continue;
         if (vlen(vsub(p, o->pos)) <= 225.0f * (rockcs[o->c].type == 2 ? 0.3f : rock_scale(&rockcs[o->c])) + 30.0f) return 2;
     }
+    FOR_KIND(i, jet) { /* JetTurtle: its body (50) valid in Wait and Throwing (not held: exeThrowWait, nor after reset) */
+        const Inst *in = &insts[i];
+        if (!in->jet || !row_shown(in->row) || row_step[in->row]) continue;
+        if (jet.inst == i ? jet.phase != 2 : in->jet != 1) continue;
+        if (vlen(vsub(p, in->head)) <= 50.0f + 30.0f) return 2;
+    }
     return 0;
 }
 
@@ -50734,7 +50740,7 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle */
         if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
