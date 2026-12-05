@@ -73,7 +73,7 @@ int blob_add(Scene *s, const u8 *blob)
             Model *md = &s->models[i];
             if (!*(const u32 *)(q + 32) && *(const u32 *)(q + 40)) { /* an alias (tools/slice.py assets): an earlier entry's groups, shared */
                 const Model *src = &s->models[first + *(const u32 *)(q + 40) - 1];
-                md->vu_ngroups = src->vu_ngroups; md->lit = src->lit; md->qscale = src->qscale; md->vu = src->vu;
+                md->vu_ngroups = src->vu_ngroups; md->lit = src->lit; md->qscale = src->qscale; md->vu = src->vu; md->vproj = src->vproj;
                 q += 48;
                 continue;
             }
@@ -97,8 +97,13 @@ int blob_add(Scene *s, const u8 *blob)
                 vg->cull = q[15];
                 vg->nswap = 0; vg->swap_kind = 0;
                 md->lit |= vg->lit == 1 ? 1 : vg->lit == 3 || vg->strip == 4 ? 2 : 0; /* rim: the camera (air_matrix) */
-                if (vg->lit == 1) loff &= q[14];
-                vg->rim = vg->strip == 4 ? (const float *)(q + 16) : NULL;
+                const u8 h14 = q[14];
+                if (vg->lit == 1) loff &= h14 & 3;
+                vg->amb = vg->lit == 1 && h14 & 4 ? (const float *)(q + 16) : NULL;
+                if (vg->amb) q += 16; /* the material's ambient after the header (tools/slice.py assets) */
+                /* strip 4's camera rim, or a lit 1 group's after its ambient (VU1LitRim: tools/slice.py lit_rim_fit) */
+                vg->rim = vg->strip == 4 || (vg->amb && h14 & 8) ? (const float *)(q + 16) : NULL;
+                if (vg->rim && vg->lit == 1) md->lit |= 16; /* render.c light_matrix: the camera's column */
                 if (vg->rim) q += 16; /* its 4 floats after the header (tools/slice.py assets) */
                 vg->env = vg->lit == 2 ? (const float *)(q + 16) : NULL;
                 if (vg->env) { /* its 12-float matrix after the header (tools/slice.py assets) */
@@ -108,6 +113,8 @@ int blob_add(Scene *s, const u8 *blob)
                 }
                 vg->proj = vg->lit == 3 && q[14] ? (const float *)(q + 16) : NULL;
                 vg->projm = NULL;
+                vg->vproj = vg->proj && q[14] == 2;
+                md->vproj |= vg->vproj;
                 if (vg->proj) { /* its texgen's 12 floats (tools/slice.py assets, PROJ_AIR) before the tables */
                     q += 48;
                     vg->projm = mem_alloc(MEM_RENDER, 64);

@@ -131,10 +131,50 @@ static int test_brkv(void)
     return bad;
 }
 
+/* blob_add's lit group constants (tools/slice.py assets, header byte 14): bit 2 the material's ambient, bit 3 then a
+ * camera rim (VU1LitRim), each 4 floats after the header, before the batch table; bits 0, 1 the lights left out */
+static int test_lit_consts(void)
+{
+    static unsigned char blob[1024] __attribute__((aligned(64)));
+    unsigned char modl[40] = {0}, vumd[512] = {0}, *q = vumd;
+    unsigned u = 1;
+    unsigned short h16[2];
+    memcpy(modl, &u, 4); strcpy((char *)modl + 4, "LitTest");
+    memcpy(q, &u, 4); q += 16;
+    strcpy((char *)q, "LitTest"); u = 2; memcpy(q + 32, &u, 4); q += 48;
+    for (int g = 0; g < 2; g++) { /* indexed, lit, untextured, 3 emitted of 2 unique: pos 16, normals 16, colours 16 */
+        u = 3; memcpy(q, &u, 4); h16[0] = 0xFFFF; h16[1] = 1; memcpy(q + 4, h16, 4); q[11] = 1;
+        q[14] = g ? 4 : 1 | 4 | 8; q += 16;
+        for (int k = 0; k < (g ? 4 : 8); k++) { float f = (float)(1 + k + 8 * g); memcpy(q + 4 * k, &f, 4); }
+        q += g ? 16 : 32;
+        h16[0] = 3; h16[1] = 2; memcpy(q, h16, 4); q += 16;
+        q[32] = (unsigned char)(0x40 + g); q += 48;
+    }
+    unsigned char *p = blob;
+    memcpy(p, "SMGS", 4); u = 5; memcpy(p + 4, &u, 4); u = 2; memcpy(p + 8, &u, 4); p += 16;
+    p = chunk_put(p, "MODL", modl, 40);
+    p = chunk_put(p, "VUMD", vumd, (unsigned)(q - vumd));
+    static Scene s;
+    if (blob_add(&s, blob) != 0) { printf("test_lit_consts: bad blob\n"); return 1; }
+    const Model *md = &s.models[0];
+    int bad = 0;
+#define WANT(cond) do { if (!(cond)) { printf("test_lit_consts: %s\n", #cond); bad++; } } while (0)
+    WANT(md->vu[0].amb && md->vu[0].amb[0] == 1.0f && md->vu[0].amb[3] == 4.0f);
+    WANT(md->vu[0].rim && md->vu[0].rim[0] == 5.0f && md->vu[0].rim[3] == 8.0f);
+    WANT(md->vu[1].amb && md->vu[1].amb[0] == 9.0f && !md->vu[1].rim);
+    WANT(md->vu[0].data[32] == 0x40 && md->vu[1].data[32] == 0x41); /* each group's colours where they were */
+    WANT((md->lit & 1) && (md->lit & 16) && !(md->lit & 2)); /* lit, the camera's column (light_matrix), no VU1Air */
+    WANT((md->lit >> 2 & 3) == 0); /* light 0 left out by group 0 only: kept */
+#undef WANT
+    printf("test_lit_consts: %s\n", bad ? "FAILED" : "ok");
+    return bad;
+}
+
 int main(void)
 {
     long nb, nf;
     if (test_brkv()) return 1;
+    if (test_lit_consts()) return 1;
     unsigned char *blob = load("/mnt/d/smg-ps2/out/slice/hd2.bin", &nb);
     unsigned char *fx = load("fixtures/anim_expected.bin", &nf);
     Scene s;

@@ -85,7 +85,11 @@ extern u32 VU1AirProj_Start __attribute__((section(".vudata")));
 #define AIRPROJ_PROGRAM ((u32)((u8 *)&VU1AirProj_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* the same, projected texture */
 extern u32 VU1RimStrip_Start __attribute__((section(".vudata")));
 #define RIMSTRIP_PROGRAM ((u32)((u8 *)&VU1RimStrip_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* static strips, camera rim */
-#define PROGRAM(vg) ((vg)->strip == 4 ? RIMSTRIP_PROGRAM : (vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? SKINLIT_PROGRAM : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? LIT_PROGRAM : 0)
+extern u32 VU1LitRim_Start __attribute__((section(".vudata")));
+#define LITRIM_PROGRAM ((u32)((u8 *)&VU1LitRim_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* lit batches, camera rim */
+extern u32 VU1SkinLitRim_Start __attribute__((section(".vudata")));
+#define SKINLITRIM_PROGRAM ((u32)((u8 *)&VU1SkinLitRim_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* skinned lit, camera rim */
+#define PROGRAM(vg) ((vg)->strip == 4 ? RIMSTRIP_PROGRAM : (vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? ((vg)->rim ? SKINLITRIM_PROGRAM : SKINLIT_PROGRAM) : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? ((vg)->rim ? LITRIM_PROGRAM : LIT_PROGRAM) : 0)
 
 #define SCREEN_W 640
 /* 640 x 224 buffers shown in FRAME mode (each field reads every line): the picture is the same on both fields, so it
@@ -169,6 +173,7 @@ static qword_t cull_qw __attribute__((aligned(16))); /* scale_qw with w 0x20: VU
 static float uv_ident[12] __attribute__((aligned(16))) = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0}; /* VU mem 8..10 */
 static float light_qw[16] __attribute__((aligned(16)));          /* VU mem 11..14: render_light */
 static const RenderLight *light, *light_sent;                     /* the current light, the one VU mem holds */
+static const float *amb_sent; /* the ambient VU mem 13 holds: a group's (VuGroup.amb), light_qw + 8 (the area's), NULL unknown */
 #define HDRS(t, n) (headers_static + 2 * ((t) * (BATCH / 3 + 1) + (n) / 3))
 static qword_t *headers_static;  /* [mode][count]: {n, 0, matrix base 1} + GIF tag, for prebuilt chains */
 #define STRIP_MAX 80             /* VU1Strip: vertices per batch (vu1_tex.vsm's fixed places; tools/slice.py STRIP_MAX) */
@@ -491,6 +496,7 @@ void render_begin(const float eye[3], const float target[3], const float up[3])
     nmats = 0;
     tris_drawn = 0;
     light_sent = NULL; /* its colours may have changed (blends): sent again on the first lit draw */
+    amb_sent = NULL;
     cur_tex = -1;
 }
 
@@ -958,14 +964,15 @@ static void add_airt(packet2_t *pk, const float *t)
     packet2_utils_vu_add_unpack_data(pk, 1008, (void *)t, 16, 0);
 }
 
-/* a camera rim group's (ambient alpha, cap, ., s) (tools/slice.py rim_fit) to VU mem 15: FLUSHE first */
-static void add_rim(packet2_t *pk, const float *r)
+/* a group's constant qword to VU mem `at`, FLUSHE first: a camera rim's (ambient alpha, cap, ., s) (tools/slice.py
+ * rim_fit) to 15, a lit group's ambient (its material's: VuGroup.amb) to 13 */
+static void add_qw(packet2_t *pk, u32 at, const float *r)
 {
     packet2_chain_open_cnt(pk, 0, 0, 0);
     packet2_vif_flushe(pk, 0);
     packet2_vif_nop(pk, 0);
     packet2_chain_close_tag(pk);
-    packet2_utils_vu_add_unpack_data(pk, 15, (void *)r, 1, 0);
+    packet2_utils_vu_add_unpack_data(pk, at, (void *)r, 1, 0);
 }
 
 /* an environment-mapped group's matrix (render_env): columns to VU mem 8..10, its constant to 15 */
@@ -1002,24 +1009,60 @@ void render_env(const Scene *s)
 /* VU1AirProj's matrix per projected group, after the BTKs (anim_btk): GX Projmap's s, t, q of the local position
  * (VuGroup.proj) through the BTK's UV matrix (its columns s, t, 1 act on s, t, q: the SRT after the divide, as J3D's),
  * columns to VU mem 8..10, the constant to 15 with 1 / 127 in w (the normals' scale of the vertex alpha) */
+/* column c of a projected group's texgen (VuGroup.proj) through its BTK's UV matrix: o = s, t, q, 0 */
+static inline void proj_col(const VuGroup *vg, int c, float *o)
+{
+    static const float id[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    const float *u = vg->uvm ? vg->uvm : id, *p = vg->proj + 3 * c;
+    o[0] = u[0] * p[0] + u[4] * p[1] + u[8] * p[2];
+    o[1] = u[1] * p[0] + u[5] * p[1] + u[9] * p[2];
+    o[2] = p[2];
+    o[3] = 0.0f;
+}
+
 void render_proj(const Scene *s)
 {
     for (u32 i = 0; i < s->nmodels; i++) {
         const Model *md = &s->models[i];
         for (u32 g = 0; g < md->vu_ngroups; g++) {
             const VuGroup *vg = &md->vu[g];
-            if (!vg->proj) continue;
-            static const float id[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-            const float *u = vg->uvm ? vg->uvm : id;
-            for (int c = 0; c < 4; c++) {
-                const float *p = vg->proj + 3 * c;
-                vg->projm[4 * c] = u[0] * p[0] + u[4] * p[1] + u[8] * p[2];
-                vg->projm[4 * c + 1] = u[1] * p[0] + u[5] * p[1] + u[9] * p[2];
-                vg->projm[4 * c + 2] = p[2];
-                vg->projm[4 * c + 3] = 0.0f;
-            }
+            if (!vg->proj || vg->vproj) continue; /* (vproj_matrix: per draw) */
+            for (int c = 0; c < 4; c++)
+                proj_col(vg, c, vg->projm + 4 * c);
             vg->projm[15] = 1.0f / 127.0f;
         }
+    }
+}
+
+/* VU1AirProj's matrix per view-projected group (VuGroup.vproj: tools/slice.py sky_passes, ProjectionMapAir's clouds),
+ * per draw: GX ViewProjmap (J3DTexMtx mode 8; ViewProjmapEffectMtxSetter sets its effect matrix to the camera's
+ * projection, rows 2 and 3 (0 0 -1 0), (0 0 0 1)) reads the view-space position, so the texture sits on the screen:
+ * s / q = x_ndc / 2 + 1 / 2, t / q = 1 / 2 - y_ndc / 2, then its SRT. VuGroup.proj holds SRT x qMtx on (X, Y, Z) =
+ * (P00 x, P11 y, z) (view z forward, x_ndc = P00 x / z across this screen; its columns x the quantisation step, as
+ * assets stores them); here through the BTK's UV matrix and diag(P00, P11, 1) x view x world, the translation / qscale.
+ * ponytail: the shake's shift left out; one matrix per model (its last draw's) */
+static void vproj_matrix(const Model *md, const float w[16])
+{
+    const float k[3] = {proj[0] * 2048.0f / (SCREEN_W / 2), -proj[5] * 2048.0f / (SCREEN_H / 2), 1.0f};
+    float vw[12]; /* row r of diag(k) x view x world on local axis c, then (c = 3) its translation / qscale */
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++)
+            vw[4 * r + c] = k[r] * (view[r] * w[4 * c] + view[4 + r] * w[4 * c + 1] + view[8 + r] * w[4 * c + 2]);
+        vw[4 * r + 3] = k[r] * (view[r] * w[12] + view[4 + r] * w[13] + view[8 + r] * w[14] + view[12 + r]) / md->qscale;
+    }
+    for (u32 g = 0; g < md->vu_ngroups; g++) {
+        const VuGroup *vg = &md->vu[g];
+        if (!vg->vproj) continue;
+        float b[3][4]; /* columns X, Y, Z of the texgen: s, t, q */
+        for (int r = 0; r < 3; r++)
+            proj_col(vg, r, b[r]);
+        float *m = vg->projm;
+        for (int c = 0; c < 4; c++) {
+            for (int i = 0; i < 3; i++)
+                m[4 * c + i] = b[0][i] * vw[c] + b[1][i] * vw[4 + c] + b[2][i] * vw[8 + c];
+            m[4 * c + 3] = 0.0f;
+        }
+        m[15] = 1.0f / 127.0f;
     }
 }
 
@@ -1036,6 +1079,7 @@ static void send_light(const RenderLight *l)
         light_qw[12 + k] = 2.0f;
     }
     light_qw[15] = 255.0f;
+    amb_sent = light_qw + 8;
     packet2_chain_open_cnt(vif[cur], 0, 0, 0);
     packet2_vif_flushe(vif[cur], 0);
     packet2_vif_nop(vif[cur], 0);
@@ -1049,11 +1093,30 @@ static void send_light(const RenderLight *l)
 
 void render_light(const RenderLight *l) { light = l; }
 
+/* a lit group's ambient to VU mem 13 when it holds another: its material's (GX: the material's MDL3 display list loads
+ * the ambient register after loadActorLightInfo's GXSetChanAmbColor), else the area's (the player's: MarioActor's
+ * updateLightDL puts the light's back; older packs). Copied: light_qw is in the EE cache */
+static void send_amb(const VuGroup *vg)
+{
+    const float *a = vg->amb ? vg->amb : light_qw + 8;
+    if (amb_sent && (a == amb_sent || !memcmp(a, amb_sent, 16)))
+        return;
+    packet2_chain_open_cnt(vif[cur], 0, 0, 0);
+    packet2_vif_flushe(vif[cur], 0);
+    packet2_vif_nop(vif[cur], 0);
+    packet2_chain_close_tag(vif[cur]);
+    packet2_utils_vu_open_unpack(vif[cur], 13, 0);
+    packet2_add_2x_s64(vif[cur], ((const s64 *)a)[0], ((const s64 *)a)[1]);
+    packet2_utils_vu_close_unpack(vif[cur]);
+    amb_sent = a;
+}
+
 /* the light matrix of a matrix `w` (local -> world) at m[16..27]: per light the direction from the instance to the
  * light (world), into w's local space (w^T d, normalised: w is a rotation times a scale), x 1 / 127 (the normals'
- * scale); columns x, y, z of (light 0, light 1). `off`: bit k, GX_LIGHTk out of the channel's light mask (Model.lit
- * bits 2, 3: its column left 0, so VU1's max(0, n . l) adds nothing). ponytail: one direction per instance, not per
- * vertex */
+ * scale); columns x, y, z of (light 0, light 1, the camera). `off`: bit k, GX_LIGHTk out of the channel's light mask
+ * (Model.lit bits 2, 3: its column left 0, so VU1's max(0, n . l) adds nothing); bit 2 (Model.lit bit 4: a camera rim
+ * group, VU1LitRim) the camera's direction x Alpha2 in z (GX_LIGHT2 at the view origin, the alpha channel's light).
+ * ponytail: one direction per instance, not per vertex */
 /* the light matrix cleared by stores (memset's call costs more for 12 floats) */
 static inline void zero12(float *m)
 {
@@ -1064,41 +1127,43 @@ static void light_matrix(float *m, const float w[16], const float at[3], int off
     zero12(m + 16);
     if (!light)
         return;
-    for (int k = 0; k < 2; k++) {
-        if (off >> k & 1)
+    for (int k = 0; k < 3; k++) {
+        if ((off >> k & 1) == (k < 2))
             continue;
-        float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]}, v[3];
+        const float *lp = k < 2 ? light->pos[k] : eye_w;
+        float d[3] = {lp[0] - at[0], lp[1] - at[1], lp[2] - at[2]}, v[3];
         for (int i = 0; i < 3; i++)
             v[i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
         float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         if (l < 1e-6f)
             continue;
-        float inv = 1.0f / (l * 127.0f);
+        float inv = (k < 2 ? 1.0f : light->alpha2) / (l * 127.0f);
         for (int i = 0; i < 3; i++)
             m[16 + 4 * i + k] = v[i] * inv;
     }
 }
 /* light_matrix of world x drw for the draw matrices of one skinned draw: (world drw)^T d = drw^T (world^T d), so the
  * lights' directions go into world's frame once (dl) and each draw matrix (affine) takes them on from there */
-static void light_dirs(float dl[2][3], const float w[16], const float at[3], int off)
+static void light_dirs(float dl[3][3], const float w[16], const float at[3], int off)
 {
-    for (int k = 0; k < 2; k++) {
-        float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]};
+    for (int k = 0; k < 3; k++) {
+        const float *lp = k < 2 ? light->pos[k] : eye_w;
+        float d[3] = {lp[0] - at[0], lp[1] - at[1], lp[2] - at[2]};
         for (int i = 0; i < 3; i++)
-            dl[k][i] = off >> k & 1 ? 0.0f : w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
+            dl[k][i] = (off >> k & 1) == (k < 2) ? 0.0f : w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
     }
 }
-static void light_matrix_drw(float *m, const float drw[16], const float dl[2][3])
+static void light_matrix_drw(float *m, const float drw[16], const float dl[3][3])
 {
     zero12(m + 16);
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 3; k++) {
         float v[3];
         for (int i = 0; i < 3; i++)
             v[i] = drw[4 * i] * dl[k][0] + drw[4 * i + 1] * dl[k][1] + drw[4 * i + 2] * dl[k][2];
         float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         if (l < 1e-6f)
             continue;
-        float inv = 1.0f / (l * 127.0f);
+        float inv = (k < 2 ? 1.0f : light->alpha2) / (l * 127.0f);
         for (int i = 0; i < 3; i++)
             m[16 + 4 * i + k] = v[i] * inv;
     }
@@ -1162,13 +1227,14 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
         if ((scr || group_mode(&md->vu[g]) >= 2) == xlu) {
             batches += md->vu[g].nbatch;
             groups++;
-            btks += (md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull;
+            btks += (md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull + (md->vu[g].amb != NULL);
         }
     if (!groups)
         return NULL;
     u32 qw = batches * 9 + groups * 4 + btks * 12 + 4;
     packet2_t *pk = packet2_create(qw, P2_TYPE_NORMAL, P2_MODE_CHAIN, 1);
     mem_charge(MEM_RENDER, qw * 16);
+    const float *amb = NULL; /* the ambient the chain last loaded (its first lit group's, then each change) */
     for (u32 gi = 0; gi < 2 * md->vu_ngroups; gi++) { /* screen groups (screen_model) first, then the rest */
         u32 g = gi % md->vu_ngroups;
         const VuGroup *vg = &md->vu[g];
@@ -1184,7 +1250,9 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
         if (vg->air)
             add_airt(pk, vg->air);
         if (vg->rim)
-            add_rim(pk, vg->rim);
+            add_qw(pk, 15, vg->rim);
+        if (vg->amb && (!amb || memcmp(amb, vg->amb, 16))) /* the pack's memory, flushed at load (blob_add) */
+            add_qw(pk, 13, amb = vg->amb);
         if (vg->cull)
             add_cull(pk, 1);
         const u8 *d = vg->data;
@@ -1281,7 +1349,7 @@ static void scale_cols(float m[16], float s)
  * skinned instance (anim.c), each group getting its SKIN table's matrices premultiplied by proj * view * world. */
 /* a prebuilt chain for one instance: FLUSHE (the previous instance stops reading VU mem 1..7), its matrix and light
  * matrix, CALL */
-static void call_chain(void *chain, float *m)
+static void call_chain(void *chain, float *m, int lit)
 {
     if (packet2_get_qw_count(vif[cur]) + 16 > PACKET_QW)
         flush_vif();
@@ -1295,6 +1363,8 @@ static void call_chain(void *chain, float *m)
     packet2_vif_nop(vif[cur], 0);
     packet2_chain_close_tag(vif[cur]);
     cur_tex = -1; /* the chain changed the texture state */
+    if (lit)
+        amb_sent = NULL; /* and VU mem 13 (its lit groups' ambients: build_chain_pass) */
 }
 
 /* blended instances of the frame, drawn after everything opaque (render_end), farthest first. ponytail: sorted per
@@ -1446,6 +1516,8 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         return;
     if (!pv_ok) { mat_mul(pv, proj, view); pv_ok = 1; }
     mat_mul(pvw, pv, world);
+    if (md->vproj)
+        vproj_matrix(md, world);
     if (md->lit && packet2_get_qw_count(vif[cur]) + 16 > PACKET_QW)
         flush_vif();
     if (md->lit)
@@ -1460,9 +1532,9 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         if (md->lit)
             model_light_matrix(md, m, world);
         if (md->chain)
-            call_chain(md->chain, m);
+            call_chain(md->chain, m, md->lit & 1);
         if (md->chain_xlu && (bloom_drawing || xlu_now))
-            call_chain(md->chain_xlu, m);
+            call_chain(md->chain_xlu, m, md->lit & 1);
         else if (md->chain_xlu && nxlu < MAX_XLU) { /* blended groups wait for the end of the frame, far ones first */
             int k = nxlu++;
             for (; k > 0 && xlu[k - 1].depth < mv[14]; k--)
@@ -1478,7 +1550,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
     u32 need = drw ? 0 : 1, batches = 0, btks = 0;
     for (u32 g = 0; g < md->vu_ngroups; g++) {
         batches += md->vu[g].nbatch;
-        btks += (md->vu[g].uvm != NULL) + md->vu[g].cull;
+        btks += (md->vu[g].uvm != NULL) + md->vu[g].cull + (md->vu[g].lit == 1) + (md->vu[g].rim != NULL);
         if (drw)
             need += md->skin->groups[g].nmat;
     }
@@ -1489,7 +1561,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
     float (*gm)[MAT_FL] = mats + nmats; /* this group's matrices */
     dseq++; /* a new draw: the cached draw matrices are stale */
     u32 m = 1;
-    float dl[2][3];
+    float dl[3][3];
     int have_dl = 0;
     if (!drw) {
         memcpy(gm, pvw, 64);
@@ -1539,6 +1611,10 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
             add_uvm(vif[cur], vg->uvm);
         if (vg->cull)
             add_cull(vif[cur], 1);
+        if (vg->lit == 1)
+            send_amb(vg);
+        if (vg->rim) /* VU1SkinLitRim's (Q, P', S0', S1') */
+            add_qw(vif[cur], 15, vg->rim);
         for (u32 b = 0; b < vg->nbatch; b++) {
             u32 ne = vg->batch[2 * b], nu = vg->batch[2 * b + 1];
             /* strip 2 (VU1SkinLit): {n} + strip GIF tag, the matrices, the arrays at fixed places; else indexed */
@@ -2821,7 +2897,7 @@ void render_world_done(void)
         model_textures(xlu[i].md);
         if (xlu[i].md->lit)
             send_light(xlu[i].light);
-        call_chain(xlu[i].md->chain_xlu, xlu[i].m);
+        call_chain(xlu[i].md->chain_xlu, xlu[i].m, xlu[i].md->lit & 1);
     }
     nxlu = 0;
     bloom_pass();

@@ -31,6 +31,8 @@ typedef struct {
                           * one): per batch only its s16 uv[n][2] (strip 1) or s8 normal[n][4] (strip 3), positions and
                           * colours read from that group's batch */
     u8 cull;             /* 1: GX_CULL_BACK (VU1Tex only: clockwise on screen kept; tools/slice.py, render.c add_cull) */
+    u8 vproj;            /* lit 3, header byte 14 = 2: proj is on the view (GX ViewProjmap: the texture on the screen),
+                          * columns X, Y, Z of render.c vproj_matrix; projm made per draw */
     const u16 *batch;    /* nbatch x {emitted, unique} ({n, 0} for strips) */
     const u8 *data;      /* per batch: s16 pos[unique][4] (x, y, z in steps of Model.qscale, w = 7 * matrix slot),
                           * s16 uv[unique][2] (12 fraction bits) if textured, s8 normal[unique][4] (x 127) if lit,
@@ -45,7 +47,10 @@ typedef struct {
     const float *proj;   /* lit 3 with header byte 14 (VU1AirProj, ProjectionMapAir): the texgen's columns x, y, z (in
                           * position steps) and its constant, 3 floats each: s, t, q of the projected texture */
     float *projm;        /* with proj: those through the BTK's UV matrix (render_proj), VU mem 8..10 and 15 */
-    const float *rim;    /* strip 4 (VU1RimStrip, a camera rim: tools/slice.py rim_fit): (ambient alpha, cap, ., s), VU mem 15 */
+    const float *amb;    /* lit 1 with header byte 14 bit 2: its material's ambient (tools/slice.py: x 2 / 255, w the vertex
+                          * colour's factor for ambSrc GX_SRC_VTX), VU mem 13 (render.c send_amb) */
+    const float *rim;    /* strip 4 (VU1RimStrip, a camera rim: tools/slice.py rim_fit): (ambient alpha, cap, ., s); lit 1
+                          * (VU1LitRim / VU1SkinLitRim: lit_rim_fit): (Q, P', S0', S1'); VU mem 15 */
     u16 swap[8];         /* its swappable textures (SWAP chunk; [0] its own), scene indices */
     u8 nswap, swap_kind; /* how many; 0 Mario's eyelids (the blink), 1 his ColorChange body / cap (calcAnim) */
     u8 hide;             /* skinned: left out of the draw (its shape hidden by a BVA at its frame: game.c bva_apply) */
@@ -97,6 +102,7 @@ typedef struct {
     u32 nbvas;
     const u8 *brkv; /* its BRKV entry after the name (tools/slice.py brkv_table: u16 frames, u8 samples, u8 groups, u8
                      * k[groups][samples][3]): a BRK as colour scales on its groups (anim_brkv), or NULL */
+    u8 vproj;       /* some group is view-projected (VuGroup.vproj: render.c vproj_matrix per draw) */
 } Model;
 
 #define SCENE_MAX_MODELS 512

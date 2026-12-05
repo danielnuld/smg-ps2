@@ -928,6 +928,20 @@ def light_mask(b, mat3, m):
     return b[off(0x28) + 8 * ci + 2] if ci != 0xFFFF and b[off(0x28) + 8 * ci] else 0
 
 
+def chan_ambient(b, mat3, m):
+    """Material m's lit colour channel 0 ambient: its MDL3 display list writes the ambient register (XF 0x100A, as MAT3's
+    ambient colour, u16 @0x14 -> table 0x2C) after ActorLightCtrl::loadLight's GXSetChanAmbColor (J3DMatPacket::draw:
+    callDL), so the material's wins over the area light's. -> (r, g, b), "vtx" for ambSrc GX_SRC_VTX (CLR0), None if
+    unlit or without one."""
+    off = lambda k: mat3 + u32(b, mat3 + k)
+    e = off(0x0C) + u16(b, off(0x10) + 2 * m) * 0x14C
+    ci, ai = u16(b, e + 0x0C), u16(b, e + 0x14)
+    if ci == 0xFFFF or not b[off(0x28) + 8 * ci]:
+        return None
+    src = b[off(0x28) + 8 * ci + 5]
+    return "vtx" if src == 1 else tuple(b[off(0x2C) + 4 * ai: off(0x2C) + 4 * ai + 3]) if src == 0 and ai != 0xFFFF else None
+
+
 def camera_alpha(b, mat3, m):
     """Material m's alpha channel 0 lit by GX_LIGHT2 alone, as Air's (LightFunction::loadActorLightInfo: GX_LIGHT2
     colour (0, 0, 0, Alpha2) at the view origin, no attenuation) -> (diffuse function: 1 SIGN, 2 CLAMP; cull mode:
