@@ -41687,9 +41687,17 @@ static void update_gaps(void)
  * the timer one after arg0 frames (mTimerMax 300) with its timer SEs (arg1 picks set A / B) SwitchUp (Off clip) -> Off.
  * PicketSwitch.cpp: a hip drop in Wait: LastDrop (Second clip, a very strong rumble, PICKET_SWITCH_DROP / ON), its SW_A
  * on at the clip's end (FirstDrop is never reached). row_turn the nerve, row_step its step, dsinit Mario on it last
- * frame (_CD). ponytail: no spring sag of the button, no On / Off / Second BRK colours (one BRKC a model: needs a
- * reslice), star pieces and the pointer's press don't bounce it, the stake does not sink */
+ * frame (_CD). A star piece on its collision (receiveMsgPlayerAttack: isMsgStarPieceAttack, _CE / mIsLightPressed)
+ * presses it lightly as Mario's landing does (the bound SE in Off). ponytail: no spring sag of the button, no On / Off /
+ * Second BRK colours (one BRKC a model: needs a reslice), the stake does not sink; the pointer's press is the 2P one */
 enum { HS_OFF, HS_DOWN, HS_ON, HS_UP };
+static int hipsw_shot(int i) /* a thrown piece bound on instance i's collision (sendMsgToBindedSensor): 1 if it took it */
+{
+    if (i >= 0 && i < ninsts && insts[i].kparent >= 0) i = insts[i].kparent; /* its Move part's collision ("hit") */
+    if (i < 0 || i >= ninsts || (insts[i].hipsw != 1 && insts[i].hipsw != 2)) return 0;
+    insts[i].dsinit |= 2;
+    return 1;
+}
 static void update_hip_switches(void)
 {
     static const unsigned timer_se[2][4] = {{SE_SY_TIMER_A_2, SE_SY_TIMER_A_1, SE_SY_TIMER_A_QUASI_0, SE_SY_TIMER_A_0},
@@ -41704,7 +41712,8 @@ static void update_hip_switches(void)
         V3 d = vsub(mario->pos, v3(in->m[12], in->m[13], in->m[14])); /* on it: over its footprint (the ground
                                                                          * instance may be the planet around it) */
         int on = hip_inst == i || (fabsf(vdot(d, mario->up)) < in->reach && vlen(vtangent(d, mario->up)) < 0.7f * in->reach);
-        int touch = mario->grounded && on, was = in->dsinit; /* isMsgFloorTouch this frame (_CE) / the last (_CD) */
+        int touch = (mario->grounded && on) || (in->dsinit & 2), was = in->dsinit & 1; /* isMsgFloorTouch or a star piece
+                                                                         * (hipsw_shot: bit 2) this frame (_CE) / the last (_CD) */
         in->dsinit = touch;
         if (in->hipsw == 3) { /* PicketSwitch */
             if (*n == HS_OFF && hip_hit && on) {
@@ -50817,7 +50826,9 @@ static void update_shots(void)
             se_start(SE_OJ_COIN_FLOWER_BLOOM, &in->m[12]); /* exeSpout */
             row_turn[in->row] = 1; /* the flower stays, bloomed */
         }
-        if (hit || kcl_query(s->pos, 20.0f, h, 1)) { /* StarPiece::exeThrow: setReflect (hit 2), else kill */
+        int bound = !hit && kcl_query(s->pos, 20.0f, h, 1);
+        if (bound && hipsw_shot(h[0].inst)) hit = 1; /* sendMsgToBindedSensor: HipDropSwitch / HipDropTimerSwitch take it */
+        if (hit || bound) { /* StarPiece::exeThrow: setReflect (hit 2), else kill */
             float d;
             if (hit == 2) se_start(in_water(s->pos, up_at(s->pos, mario->up), &d) ? SE_OJ_STAR_PIECE_REFLECT_W : SE_OJ_STAR_PIECE_REFLECT, &s->pos.x);
             else { if (hit) se_start(SE_OJ_STAR_PIECE_HIT_ENEMY, &s->pos.x); piece_break(s->pos); }
