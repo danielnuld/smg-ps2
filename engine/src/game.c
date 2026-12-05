@@ -5368,6 +5368,18 @@ static void biri_group(const Inst *from, int start)
         else if (start && row_turn[q->row] != 1) { row_turn[q->row] = 1; row_step[q->row] = 0; }
     }
 }
+/* Birikyu::receiveMsgPlayerAttack: a star piece (30) on its body (120 x scale, Birikyu 50) is always reflected
+ * (isMsgStarPieceReflect): 1 reflected */
+static int biri_shot(V3 at)
+{
+    FOR_KIND(i, biri) {
+        const Inst *in = &insts[i];
+        if (!in->biri || !row_shown(in->row) || !row_turn[in->row]) continue;
+        float rad = (in->biri == 1 ? 120.0f : 50.0f) * sc->objs[in->row].scale[0];
+        if (vlen(vsub(at, v3(in->m[12], in->m[13], in->m[14]))) <= rad + 30.0f) return 1;
+    }
+    return 0;
+}
 
 static void update_birikyu(void)
 {
@@ -50731,6 +50743,7 @@ static void update_shots(void)
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
         if (!hit && killer_shot(s->pos)) hit = 2; /* HomingKiller: isMsgStarPieceReflect */
+        if (!hit && biri_shot(s->pos)) hit = 2; /* Birikyu: isMsgStarPieceReflect */
         if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
