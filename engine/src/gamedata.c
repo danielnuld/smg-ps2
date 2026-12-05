@@ -600,6 +600,27 @@ int gd_luigi_hiding_current(const char *stage, int scen) /* MR::isOnLuigiHidingC
 }
 int gd_luigi_gone_or_hiding(const char *stage, int scen) { return gd_luigi_disappear() || gd_luigi_hiding(stage, scen); } /* isLuigiDisappearFromAstroGalaxyOrHiding */
 int gd_luigi_letter_at_messenger(const char *stage, int scen) { return gd_luigi_disappear() && !gd_luigi_hiding(stage, scen); } /* isLuigiLetterArrivalAtMessenger */
+/* TalkDirector::initBranchResult's result i (EventUtil.cpp), what TalkFunction::getBranchAstroGalaxyResult reads;
+ * 12 (isLuigiDisappearFromAstroGalaxy), 13 (isOnLuigiHiding) and 18 (isAnyPlayerLeftSupply) it asks live instead */
+int gd_astro_result(int i)
+{
+    static const char *const flag[28] = {
+        "EventKinopioExplorerRescued", "EventKinopioExplorerOrganize", "SpecialStarGrand2", "EventCometStarter",
+        "SpecialStarGrand3", "SpecialStarLuigiRescued", "SpecialStarGrand4", "SpecialStarGrand5", "SpecialStarGrand6",
+        [17] = "SpecialStarRed1", [20] = "ViewNormalEnding", "SpecialStarGrand2", "EventCometStarter",
+        "SpecialStarGrand3", "SpecialStarGrand5", "SpecialStarGrand4", "SpecialStarGrand6", "ViewNormalEnding"};
+    switch (i) {
+    case 9: return gd_flag_can_on("KoopaBattleVs3Galaxy"); /* isKinopioExplorerTalkGoFinalBattle */
+    case 10: return gd_luigi_end();                         /* isEndLuigiHideAndSeekEvent */
+    case 14: case 15: case 16: return green_num("") == i - 13; /* calcCurrentGreenStarNum == 1, 2, 3 */
+    case 19: return gd_luigi_active();                      /* isActiveLuigiHideAndSeekEvent */
+    }
+    return i >= 0 && i < 28 && flag[i] && gd_flag_is_on(flag[i]); /* 11 isKinopioExplorerCompleteTrickComet: false */
+}
+/* EventUtil.cpp: the MessageAlreadyRead value's bits (a message's _B) */
+void gd_message_read_on(int bit) { gd_set_value("MessageAlreadyRead", gd_value("MessageAlreadyRead") | 1 << bit); } /* onMessageAlreadyRead */
+int gd_message_read(int bit) { return (gd_value("MessageAlreadyRead") & 1 << bit) != 0; }                         /* isOnMessageAlreadyRead */
+
 int gd_luigi_hiding_galaxy_scenario(const char *g, int scen) /* MR::isLuigiHidingGalaxyAndScenario */
 {
     if (!gd_flag_is_on("SpecialStarLuigiRescued")) return 0;
