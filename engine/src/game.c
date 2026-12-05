@@ -3095,6 +3095,13 @@ void game_init(const Scene *s, const unsigned char *blob)
         row_dead[i] = !gd_galaxy_appear(ring_galaxy[a]);
         printf("TicoStarRing row %u (%s): %s\n", i, ring_galaxy[a], row_dead[i] ? "dead" : "out");
     }
+    for (u32 i = 0; i < s->nobjs; i++) { /* init's makeActorDead */
+        const char *c = s->types + 32 * s->objs[i].type;
+        int a2 = s->objs[i].arg[2], gn = gd_green_num();
+        if (!strcmp(c, "KinopioAstro") && !gd_flag_is_on("EventKinopioExplorerRescued")) row_dead[i] = 1; /* !isKinopioExplorerRescued */
+        if (!strcmp(c, "TicoAstro") && ((a2 == 0 && gn <= 0) || (a2 == 1 && gn <= 1) || (a2 == 2 && gn <= 2))) /* TicoAstro::init: */
+            row_dead[i] = 1;                                                                                 /* by arg2 and the green stars */
+    }
     row_step = mem_alloc(MEM_OBJECTS, s->nobjs * sizeof(unsigned short));
     row_angle = mem_alloc(MEM_OBJECTS, s->nobjs * sizeof(float));
     nrot_acc = 0; rot_acc_max = 0; rot_acc = NULL;
