@@ -3279,6 +3279,8 @@ void game_init(const Scene *s, const unsigned char *blob)
             kuribo[ik].row = i;
             kuribo[ik].up = up_at(kuribo[ik].pos, v3(0, 1, 0));
             kuribo[ik].jc = 1; /* Unizo::appear: mJumpCount sJumpNow */
+            if (kuribo[ik].kind == WALK_BUTTERFLY) kuribo[ik].from = mr_random(); /* Butterfly::init's setBckFrameAtRandom: its
+                                                                                * getRandom now, the frame at its first update */
             kuribo[ik++].state = strcmp(s->types + 32 * r->type, "ChildIceMeramera") ? KURIBO_WALK : KURIBO_DEAD; /* IceMerameraKing::init: its children makeActorDead */
             for (int f = 0, boss = ik - 1; kuribo[boss].kind == WALK_BBEGO && f < BB_FOLLOWERS; f++) { /* BossBegoman::init: its followers, makeActorDead */
                 memset(&kuribo[ik], 0, sizeof(Kuribo));
@@ -31009,7 +31011,7 @@ static void butterfly_update(Kuribo *k)
         k->dir = r->arg[1] != -1;                                  /* mStarPieceAppeared */
         k->act_rate = 1.0f;
         w_act(k, "Butterfly");
-        k->bshow = 1; k->from = (float)(int)((k->act_frames > 0 ? k->act_frames : 1) * mr_random()); /* setBckFrameAtRandom (at its first draw) */
+        k->bshow = 1; k->from = (float)(int)((k->act_frames > 0 ? k->act_frames : 1) * k->from); /* setBckFrameAtRandom (drawn at game_init) */
         w_nrv(k, BN_WAIT); k->step = 0;
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
