@@ -948,6 +948,42 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = y;
         break;
     }
+    case CAM_FOO_FIGHTER: { /* CameraFooFighter.cpp (CamTranslatorFooFighter: axis.y / axis.x the least / most distance,
+                             * dist the turn rate behind the target): flying Mario; its own pose from the camera man's */
+        if (fresh) { ff_count = 0; ff_dir = v3(0, 0, 0); ow_watch = type_watch; }
+        V3 gu = t->up, s = vcross(t->up, t->front), wf = vsub(w, type_eye);
+        float d = vlen(wf);
+        if (near_zero(wf)) wf = vcross(s, gu);
+        else d = clampf(d, p->axis[1], p->axis[0]);
+        wf = vnorm(wf);
+        V3 nf = wf, nu = rotate_between(vnorm(vsub(ow_watch, type_eye)), wf, type_up), ns = vcross(nu, nf);
+        ns = vnorm(vsub(ns, vmul(gu, vdot(gu, ns))));
+        nu = vcross(nf, ns);
+        ns = vcross(nu, nf);
+        if (vdot(gu, nu) < 0.0f) { /* upside down: the front turned onto the up (or down) */
+            V3 f0 = nf, to = vdot(nf, gu) < 0.0f ? vmul(gu, -1.0f) : gu;
+            nf = rotate_between(f0, to, nf); ns = rotate_between(f0, to, ns); nu = rotate_between(f0, to, nu);
+        }
+        if (camera_braking && camera_braking()) { /* slerped sRateWhenBraking 0.05 to (side, -front, up) */
+            frame_slerp(&ns, &nu, &nf, s, vmul(t->front, -1.0f), t->up, 0.05f);
+        } else {
+            V3 ts = vnorm(vtangent(s, gu)), n0 = ns;
+            float rate = p->dist * fabsf(vdot(gu, nf)), lm = vlen(move);
+            nf = rotate_part(n0, ts, nf, rate); nu = rotate_part(n0, ts, nu, rate);
+            if (lm > 5.0f) ff_dir = vnorm(move); /* sLastMoveLen */
+            if (lm > 5.0f && map_line(l2w(vsub(w, vmul(nf, d)), 1), l2w(vmul(nf, d), 0))) {
+                if (++ff_count > 60) ff_count = 60; /* sCollideCountMax */
+            } else if (--ff_count < 0) ff_count = 0;
+            if (ff_count > 0) { /* turned towards the move, sCollideRate 0.03 at the most */
+                V3 f0 = nf;
+                float k = ff_count * 0.03f / 60;
+                nf = rotate_part(f0, ff_dir, nf, k); nu = rotate_part(f0, ff_dir, nu, k);
+            }
+        }
+        ow_watch = w;
+        *eye = vsub(w, vmul(nf, d)); *up = nu;
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
