@@ -2110,7 +2110,7 @@ static void bloom_pass(void)
     AD(GS_SET_ALPHA(0, 2, 2, 1, 0x80), GS_REG_ALPHA);        /* Cs + Cd */
     ad_source(bloom_q, 3, 8, 6, 160, 56, 0);
     static const float r1[2][2] = {{0.01f, 0.0f}, {0.02f, 0.52f}}, r2[3] = {0.04f, 0.07f, 0.09f};
-    int c1 = bloom_k1 * 0x80 / 255, c2 = bloom_k2 * 0x80 / 255;
+    int c1 = (bloom_k1 * 0x100 + 255) / 510, c2 = (bloom_k2 * 0x100 + 255) / 510; /* k / 255 in 0x80 steps, rounded */
     for (int r = 0; r < 2; r++)
         for (int i = 0; i < 6; i++) {
             float a = r1[r][1] + i * 6.2831853f / 6, du = -r1[r][0] / aspect * cosf(a) * 160, dv = -r1[r][0] * sinf(a) * 56;
@@ -2126,7 +2126,7 @@ static void bloom_pass(void)
         }
     /* both added to the frame at intensity */
     AD(GS_SET_FRAME(fb >> 11, fw, FB_PSM, 0), GS_REG_FRAME);
-    int c = bloom_k * 0x80 / 255;
+    int c = (bloom_k * 0x100 + 255) / 510;
     ad_source(bloom_q2, 3, 8, 6, 160, 56, 0);
     ad_sprite(0, 0, SCREEN_W, SCREEN_H, 0, 0, 160, 56, c);
     ad_source(bloom_e, 2, 7, 5, 80, 28, 0);
