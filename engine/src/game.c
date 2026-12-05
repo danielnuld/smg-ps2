@@ -35137,6 +35137,7 @@ static int bg_touch_electric(Kuribo *k, V3 at, V3 dir) /* BegomanSpike::onTouchE
         if (k->nrv == BG_STEPBACK) { if (!k->on_ground) return 0; baby_kill(k); return 1; }
     }
     if (k->nrv == BG_ELECTRICDEATH || k->nrv == BG_INWATER || k->nrv == BG_BROKENPIECE) return 0;
+    if (k->kind == WALK_BEGOSPRING && (k->nrv == BG_HIDE || k->nrv == BG_HOP)) return 0; /* BegomanSpring::onTouchElectric */
     if (k->nrv == BG_BLOW || (k->nrv == BG_TURN && k->bshow)) { w_nrv(k, BG_ELECTRICDEATH); return 0; }
     if (k->nrv == BG_STEPBACK && !k->on_ground) return 0;
     k->lvt[2] = 1; /* BegomanBase::onTouchElectric */
@@ -35174,6 +35175,7 @@ static void bg_kill(Kuribo *k)
     row_kill(k->row);
     printf("begoman spike row %d dead\n", k->row);
 }
+static void bg_dead(Kuribo *k) { k->state = KURIBO_DEAD; if (!k->host) row_dead[k->row] = 1; } /* BegomanSpring::makeActorDead: no dead switch */
 static void baby_kill(Kuribo *k) /* BegomanBaby::kill: Death, EXPLODE_S */
 {
     printf("begoman baby row %d killed in nerve %d\n", k->row, k->nrv);
@@ -35452,7 +35454,7 @@ static void begospike_update(Kuribo *k)
     case BG_HITREACTION:
         bg_rotate(k, 0.25f, 0.5f);
         if (st == 0) { w_act(k, "HitReaction"); bg_head_end(k); } /* (BegomanSpring::exeHitReaction: tryHopEnd) */
-        bg_move(k, tgt, 0.0f, 3.0f, 0.95f, 0.0f); bg_rebound(k, 0); /* hHitReactionParam */
+        bg_move(k, tgt, 0.0f, 3.0f, 0.95f, spring ? 1.0f : 0.0f); bg_rebound(k, 0); /* hHitReactionParam (Spring's turns 1) */
         if (st > 0 && w_bck_stopped(k)) w_nrv(k, BG_PROVOKE);
         break;
     case BG_TIRED:
@@ -35501,7 +35503,7 @@ static void begospike_update(Kuribo *k)
         break;
     case BG_INWATER:
         if (st == 0) { k->vel = vadd(k->vel, k->grav); if (vlen(k->vel) > 1e-6f) k->vel = vmul(vnorm(k->vel), 10.0f); w_se(k, SE_EM_FALL_INTO_WATER_S); } /* sIsInWaterVel */
-        if (st > 60) { bg_fx(k, "DeathWater", k->pos); w_se(k, SE_EM_BEGOMAN_DEAD_IN_WATER); if (baby) baby_kill_item(k); else bg_kill(k); return; } /* sIsInWaterTime */
+        if (st > 60) { bg_fx(k, "DeathWater", k->pos); w_se(k, SE_EM_BEGOMAN_DEAD_IN_WATER); if (baby) baby_kill_item(k); else if (spring) bg_dead(k); else bg_kill(k); return; } /* sIsInWaterTime */
         break;
     case BG_SHAKE: /* BegomanSpring::exeShake (sShakeTime 180) */
         if (st == 0) { w_act(k, "Shake"); if (!k->jc) bg_head_hop(k); } /* !isSpringHop: tryHopStart */
@@ -35605,15 +35607,15 @@ static void begospike_update(Kuribo *k)
     if (k->nrv != BG_INWATER && k->nrv != BG_BROKENPIECE && (k->nrv != BG_NOCALCWAIT || k->kind == WALK_BEGOSPIKE) && in_water(k->pos, k->qy, &dep)) { /* (Baby / Spring: not in NoCalcWait) */ w_nrv(k, BG_INWATER); bg_fx(k, "WaterColumn", k->pos); }
     if (k->on_ground && !k->bind_off && (k->gattr & 0x3F) == 10) { /* control: isBindedGroundDamageFire: killed (Baby: killWithGenItem), the Fall effect */
         V3 at = k->pos;
-        if (baby) baby_kill_item(k); else bg_kill(k);
+        if (baby) baby_kill_item(k); else if (spring) bg_dead(k); else bg_kill(k); /* (Spring: makeActorDead) */
         bg_fx(k, "Fall", at);
         return;
     }
-    if (in_death(k->pos)) { if (baby) baby_kill(k); else bg_kill(k); return; }
-    if (k->nrv == BG_BLOW && !k->on_ground) { /* preventSwingby(0.7; Baby 1.0) */
-        float mag = vlen(vsub(k->grav, k->bvel)) * 0.5f;
+    if (in_death(k->pos)) { if (baby) baby_kill(k); else { if (spring) { bg_fx(k, "Death", k->pos); w_se(k, SE_EM_EXPLODE_S); } bg_kill(k); } return; } /* (BegomanSpring::kill: Death, EXPLODE_S) */
+    if (k->nrv == BG_BLOW && (!k->on_ground || spring)) { /* preventSwingby(0.7; Baby 1.0) in the air; Spring's preventSlopeBlow(0.2) on the ground */
+        float mag = (k->on_ground ? vlen(vadd(k->grav, k->gn)) : vlen(vsub(k->grav, k->bvel))) * 0.5f;
         V3 v = vmul(k->grav, vdot(k->grav, k->vel)), h = vsub(k->vel, v);
-        float f = baby ? 1.0f : 0.7f;
+        float f = k->on_ground ? 0.2f : baby ? 1.0f : 0.7f;
         if (vdot(v, k->grav) < 0) v = vmul(v, mag * f + (1 - mag));
         k->vel = vadd(vmul(h, mag * f + (1 - mag)), v);
     }
@@ -50937,6 +50939,7 @@ static void update_shots(void)
             else if (e->kind == WALK_BOMBHEI) { if (e->nrv == BH_GONE) { hit = 0; continue; } } /* isMsgStarPieceReflect */
             else if (e->kind == WALK_PUKUPUKU) hit = 2; /* isMsgStarPieceReflect: nothing more */
             else if (e->kind == WALK_STRSPIDER) { if (ss_down(e)) { hit = 0; continue; } strspider_star(e, s->pos); }
+            else if (e->kind == WALK_BEGOSPRING && (e->nrv == BG_HIDE || (e->nrv == BG_HOP && e->step < 40))) hit = 2; /* isMsgStarPieceReflect hidden / hopping out (hHopStarPieceReflectTime 40) */
             else if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING) { if (!bg_hitall(e, s->pos)) { hit = 0; continue; } } /* isMsgStarPieceAttack: as a HitAll (finishNoCalcWait, Blow) */
             else if (e->kind == WALK_BBEGO) { } /* isMsgStarPieceReflect */
             else if (e->kind == WALK_KAMECK) { if (!km_guard(e, s->vel)) { hit = 0; continue; } } /* isMsgStarPieceReflect: requestGuard */
