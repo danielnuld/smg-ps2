@@ -30459,8 +30459,8 @@ static void asc_update(Kuribo *k, const float p[7]) { asc_core(&k->phase, &k->ti
  * CameraSetId, none on the disc's two owners), Appear (Rotation at 3 easing to 1.5 over 180, 40 along gravity, 2 a frame; a bound of 10 or more:
  * KEY_SWITCH_BOUND (2 x speed, at most 100) and calcReboundVelocity 0.6 / 0.7, under 10 Wait), Wait (Rotation at 1).
  * Taken by Mario's body (its sensor 105 at 105 up) but in Appear's first 60 frames: KEY_SWITCH_GET, a middle rumble,
- * kill: the owner's SW_A on, SE_SY_READ_RIDDLE_S, Get. A placed one with an appear switch the same (okey_placed). ponytail: tryAvoid (ATYPE_KEY_SWITCH_AVOID floors) left out:
- * no such sensor in the port */
+ * kill: the owner's SW_A on, SE_SY_READ_RIDDLE_S, Get. A placed one with an appear switch the same (okey_placed). tryAvoid: a
+ * CapsuleCage under it pushes it off */
 enum { OK_DEMOSTART, OK_APPEAR, OK_WAIT };
 static const char *const okey_demo = "\xe3\x82\xab\xe3\x82\xae\xe5\x87\xba\xe7\x8f\xbe"; /* カギ出現 */
 static void okey_se(int i, u32 id) { float at[3] = {okeys[i].pos.x, okeys[i].pos.y, okeys[i].pos.z}; se_start(id, at); }
@@ -30519,6 +30519,17 @@ static void update_okeys(void)
                     if (h) se_volpitch(h, (mag > 100 ? 100 : mag) / 100.0f, 1.0f); /* startSound(.., mag): its volume level */
                     rebound_hv(&o->vel, o->up, 0.6f, 0.7f); /* calcReboundVelocity(-gravity, 0.6, 0.7) */
                 } else stop = 1;
+            }
+            /* tryAvoid: its ground's (else its wall's) sensor an ATYPE_KEY_SWITCH_AVOID (CapsuleCage's body): 10 away from
+             * that actor square to its up (its front when right over it) */
+            int av = ground ? ground_inst : wall ? wall_inst : -1;
+            if (av >= 0 && av < ninsts && !strcmp(sc->types + 32 * sc->objs[insts[av].row].type, "CapsuleCage")) {
+                const Inst *h = &insts[av];
+                V3 hu = vnorm(v3(h->m[4], h->m[5], h->m[6])), d = vsub(o->pos, v3(h->m[12], h->m[13], h->m[14]));
+                d = vsub(d, vmul(hu, vdot(d, hu)));
+                d = vlen(d) > 1e-6f ? vnorm(d) : vnorm(v3(h->m[8], h->m[9], h->m[10])); /* normalizeOrZero, calcFrontVec */
+                o->vel = vmul(d, 10.0f);
+                stop = 0;
             }
             if (stop) { o->nrv = OK_WAIT; o->step = -1; }
         } else if (o->step == 0) { o->rate = 1.0f; o->vel = v3(0, 0, 0); } /* Wait: offCalcGravity */
