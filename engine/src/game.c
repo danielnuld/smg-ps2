@@ -1202,7 +1202,8 @@ static struct { int row, nrv, t; Anim anim; } *bridges; /* (game_init: row_table
 static int nfollows;
 #define MAX_FOLLOWS 8
 #define FOLLOW_N 16
-static struct { int row, nrv, step, n, slot[FOLLOW_N], alive; float angle; V3 x, y, z, off[FOLLOW_N], vel[FOLLOW_N]; } follows[MAX_FOLLOWS];
+static struct { int row, nrv, step, n, slot[FOLLOW_N], alive; float angle; V3 x, y, z, off[FOLLOW_N], vel[FOLLOW_N];
+                signed char col[FOLLOW_N]; /* its StarPieces' colours (drawn at its init) */ } follows[MAX_FOLLOWS];
 #define MAX_SEESAWS 16 /* (IceMountainZone has twelve) */
 static struct { int row, nrv, step, hip; float vel, angle; Quat q; /* the two axis one's mRotateMtx; vel its mRotateSpeed */
                 float accel, prev, coord; int off, nut, cc, dir; u32 nlv[3]; /* mAngularAccel; SeesawMoveNut (seesaw_nut) */ } seesaws[MAX_SEESAWS];
@@ -3246,11 +3247,18 @@ void game_init(const Scene *s, const unsigned char *blob)
      * initMultiFur, per Fur material (its one, FurGreen_v: no Density.bti, its fur.txt the default densities) a
      * FurDrawer whose constructor makes the fur map and FurCtrl::createFurMap makes it again; a second placement of the
      * model is FurBank's clone (setupFurClone: neither). The map itself is not drawn by the engine: only its draws */
-    int t_furplanet = scene_type(s, "DinoPackunBattlePlanet"), fur_done = 0;
+    int t_furplanet = scene_type(s, "DinoPackunBattlePlanet"), fur_done = 0, t_follow = scene_type(s, "StarPieceFollowGroup");
     for (u32 i = 0; i < s->nobjs; i++) {
         const Row *r = &s->objs[i];
         int c0 = ic, p0 = ip, s0 = is;
         if (r->type == t_furplanet && !fur_done++) { fur_map_draws(); fur_map_draws(); }
+        if (r->type == t_follow && nfollows < MAX_FOLLOWS) { /* StarPieceFollowGroup::init: mNumPiecesTotal (arg0, else 6)
+                                                            * new StarPieces, initWithoutIter: a random colour each */
+            int f = nfollows++, n = r->arg[0] != -1 ? r->arg[0] : 6;
+            memset(&follows[f], 0, sizeof follows[0]);
+            follows[f].row = (int)i;
+            for (int j = 0; j < n; j++) { int c = mr_random_i(0, PIECE_COLOURS); if (j < FOLLOW_N) follows[f].col[j] = (signed char)c; }
+        }
         if (r->type == t_coin || r->type == t_replica) { coins[ic].pos = row_pos(r); coins[ic++].alive = 1; }
         else if (r->type == t_shellcoin) { coins[ic].pos = row_pos(r); coins[ic++].alive = PICK_GONE; } /* update_shellfish shows it */
         else if (r->type == t_pc) { purple[ip].pos = row_pos(r); purple[ip++].alive = 1; }
@@ -3330,9 +3338,11 @@ void game_init(const Scene *s, const unsigned char *blob)
             for (int k = c0; k < ic; k++) coins[k].alive = PICK_WAIT;
             for (int k = p0; k < ip; k++) purple[k].alive = PICK_WAIT;
         }
-        for (int k = s0; k < is; k++) { /* placed: arg3 or random; a group's (new StarPiece, no arg3): random */
+        for (int k = s0; k < is; k++) { /* StarPiece::init: arg3 if 0..5, else random; a StarPieceGroup's / StarPieceFlow's
+                                         * pieces (initAndSetFloatingFromGroup / initAndSetRailMoveFromGroup) run it on
+                                         * the group's placement: its arg3 */
             pieces[k].row = i;
-            piece_col[k] = r->type == t_piece && r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : mr_random_i(0, PIECE_COLOURS);
+            piece_col[k] = r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : mr_random_i(0, PIECE_COLOURS);
         }
     }
     npurple = ip;
@@ -38301,7 +38311,7 @@ static void update_follow_groups(void)
                 float a = 6.2831853f * j / n;
                 pieces[slot].pos = vadd(row_pos(r), vadd(vmul(z, cosf(a) * rad), vmul(x, sinf(a) * rad)));
                 pieces[slot].row = -1; pieces[slot].alive = PICK_ON; piece_t[slot] = 0;
-                piece_col[slot] = mr_random_i(0, PIECE_COLOURS); /* its own StarPiece, random */
+                piece_col[slot] = o->col[j]; /* its own StarPiece's (init) */
                 o->slot[o->n++] = slot;
             }
             o->alive = 1; o->nrv = 0; o->step = -1; o->angle = 0;
