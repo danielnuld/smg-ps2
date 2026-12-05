@@ -17652,11 +17652,29 @@ static float acos_ex(float x)
     return x < 0.0f ? 3.1415927f - t : t;
 }
 
-static float ang_abs(V3 a, V3 b) /* MR::diffAngleAbs */
+/* The original's vector maths in its own order of operations (smg-native's C of PSVECSquareMag / PSVECMag /
+ * PSVECNormalize / TVec3::dot / setLength, read from its ELF), and -ffast-math may not fold x / (|a| |b|) into one
+ * rsqrt.s of |a|^2 |b|^2 nor a / |a| into a times 1 / |a|. The head's stop (mHeadAngleFixMargin: the step's dot read
+ * as 1.0 or not) hangs on the last bits of these: as -ffast-math built them the head stopped some 0.4 degrees further
+ * from the up than the original's (EggStar 1 egg walk: 2.725 against 2.27) */
+#define PS_MATH __attribute__((noinline, optimize("no-unsafe-math-optimizations")))
+static PS_MATH float ps_sq(V3 a) { return (a.x * a.x + a.z * a.z) + a.y * a.y; }   /* PSVECSquareMag */
+static PS_MATH float ps_dot(V3 a, V3 b) { return (a.x * b.x + a.y * b.y) + a.z * b.z; } /* TVec3f::dot */
+static PS_MATH float ps_mag(V3 a) { float s = ps_sq(a); return s == 0.0f ? 0.0f : sqrtf(s); } /* PSVECMag */
+static PS_MATH V3 ps_norm(V3 a) { return vmul(a, 1.0f / sqrtf(ps_sq(a))); }           /* PSVECNormalize */
+static PS_MATH V3 ps_set_length(V3 v, float l) /* TVec3f::setLength: inv_sqrt, one Newton step on 1 / sqrt */
 {
-    float la = vlen(a), lb = vlen(b);
+    float s = ps_sq(v);
+    if (s <= 32.0f * 1.1920929e-7f) return v;
+    float r = 1.0f / sqrtf(s);
+    return vmul(v, r * 0.5f * (3.0f - r * r * s) * l);
+}
+
+static PS_MATH float ang_abs(V3 a, V3 b) /* MR::diffAngleAbs */
+{
+    float la = ps_mag(a), lb = ps_mag(b);
     if (la == 0 || lb == 0) return 0;
-    float x = vdot(a, b) / (la * lb);
+    float x = ps_dot(a, b) / (la * lb);
     return x >= 1.0f ? 0.0f : x <= -1.0f ? 3.14159265f : acos_ex(x);
 }
 
@@ -17670,12 +17688,18 @@ static float jma_sin(float v)
                     : sinf((float)((unsigned short)(v * k) & 16383) * (6.2831855f / 16384.0f));
 }
 
-static int blend_sphere(V3 a, V3 b, V3 *o, float t) /* MR::vecBlendSphere */
+static int v_near0(V3 v, float t);
+static PS_MATH int blend_sphere(V3 a, V3 b, V3 *o, float t) /* MR::vecBlendSphere */
 {
-    float la = vlen(a), lb = vlen(b), d = la == 0 || lb == 0 ? 0 : ang_abs(a, b), l = la * (1 - t) + lb * t;
-    if (d < 0.1f) { *o = vmul(vnorm(vadd(vmul(vnorm(a), 1 - t), vmul(vnorm(b), t))), l); return 1; }
+    float la = ps_mag(a), lb = ps_mag(b), d = la == 0 || lb == 0 ? 0 : ang_abs(a, b), l = (1.0f - t) * la + t * lb;
+    if (d < 0.1f) { /* vecBlendNormal: each normalised (zero if isNearZero) and weighted, summed; then setLength */
+        V3 va = v_near0(a, 0.001f) ? v3(0, 0, 0) : vmul(ps_norm(a), 1.0f - t);
+        V3 vb = v_near0(b, 0.001f) ? v3(0, 0, 0) : vmul(ps_norm(b), t);
+        *o = ps_set_length(vadd(va, vb), l);
+        return 1;
+    }
     if (d >= 3.14159265f) return 0;
-    *o = vmul(vnorm(vadd(vmul(a, jma_sin(d * (1 - t))), vmul(b, jma_sin(d * t)))), l);
+    *o = ps_set_length(vmul(vadd(vmul(a, jma_sin(d * (1 - t))), vmul(b, jma_sin(d * t))), 1.0f / jma_sin(d)), l);
     return 1;
 }
 
@@ -25911,11 +25935,12 @@ static void m_gravity_turn(Player *m, V3 up0, int zero)
                  : c < 0.99f ? MC.mRotateHeadVecSpeedByGravityM : MC.mRotateHeadVecSpeedByGravityS;
         V3 nh;
         if (!blend_sphere(m_headv, m->up, &nh, sp)) nh = rot_toward(m_headv, m->up, m->face, sp); /* vecRotAxis about mFrontVec */
-        nh = vlen(nh) > 1e-3f ? vnorm(nh) : m->up;
-        /* mHeadAngleFixMargin: a step under it is undone, but diffAngleAbs's acosEx reads any dot under 1 as 0.0125 or
-         * more: the head stops only when the step's dot rounds to 1 (smg-native: EggStar 1 g 153, 2.27 degrees off).
+        nh = vlen(nh) > 1e-3f ? ps_norm(nh) : m->up; /* MR::normalize */
+        /* mHeadAngleFixMargin: a step under it is undone (the old head normalised again), but diffAngleAbs's acosEx
+         * reads any dot under 1 as 0.0125 or more: the head stops only when the step's dot rounds to 1 (smg-native:
+         * EggStar 1 g 153, 2.27 degrees off; ps_* above round as its maths).
          * ponytail: the _60D branch (camera turned 45 with the stick on: no margin) not told apart */
-        if (ang_abs(nh, m_headv) >= MC.mHeadAngleFixMargin) m_headv = nh;
+        m_headv = ang_abs(nh, m_headv) >= MC.mHeadAngleFixMargin ? nh : ps_norm(m_headv);
     }
 }
 /* Mario::tryFreeJump(v, true): the jump kind 0, digital, his jump vector v */
