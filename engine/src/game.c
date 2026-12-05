@@ -2304,6 +2304,7 @@ static void kcl_cand_begin(V3 c, float r)
     }
 }
 static void kcl_cand_end(void) { nkcl_cand = -1; }
+static int hdrock_wreck(int row); /* a HipDropRock broken, left on its BreakLevel BVA (break_inst) */
 static int kcl_off_row = -1; /* MR::invalidateCollisionParts: a row's collision left out (RosettaChair in its demo) */
 static int kcl_ml = -1; /* the MoveLimit part's row a walker binds (setExCollisionParts), -2 the MoveLimit parts alone */
 static int kcl_each(V3 c, float radius, KclEach fn, void *ctx)
@@ -2320,6 +2321,7 @@ static int kcl_each(V3 c, float radius, KclEach fn, void *ctx)
         if (!in->kcl || in->row == kcl_off_row || in->nokcl) continue;
         if (kcl_ml == -2 ? !in->movelimit : in->movelimit && in->row != kcl_ml) continue;
         if (in->beeflower && row_turn && row_turn[in->row] >= 3) continue; /* BeeFlowerHover: its collision off (HardTouch, Recover) */
+        if (in->breaks == 2 && row_turn && row_turn[in->row] == 1 && hdrock_wreck(in->row)) continue; /* HipDropRock::exeBreak: invalidateCollisionParts */
         if ((in->kparent >= 0 ? insts[in->kparent].screw : in->screw) == 2 && row_turn && row_turn[in->row] == 3) continue; /* ScrewSwitchReverse: invalidateCollisionParts at its throw */
         if (in->otamagma && ota.nrv == OTA_DEAD) continue;            /* drawn till then (game_draw) */
         if (in->tdoor && !door_solid(in)) continue;
@@ -38697,8 +38699,7 @@ static void update_kuribo_one(Kuribo *k)
 }
 
 /* Breakables (breakable()): Mario's spin near one, or his hip drop landing on it, breaks it; collision goes at once,
- * then its drops appear (WoodBox / PunchBox: the upper punch too, upper_punch_receive). ponytail: drops appear where the box was instead of popping out, a broken
- * HipDropRock is gone (no wreck left, no HipDropRockBreak model: PunchBox's break effect stands in for it, its dead switch at once instead of at step 30), no star
+ * then its drops appear (WoodBox / PunchBox: the upper punch too, upper_punch_receive). ponytail: drops appear where the box was instead of popping out, no star
  * piece on a switch kill */
 /* MR::appearStarPiece (StarPieceDirector::appearPiece, StarPiece::launch): n star pieces from p, each 40 along `up`
  * plus up to 10 at random on each axis, falling (update_launched_pieces); gettable after 25 frames */
@@ -38926,6 +38927,8 @@ static void update_wrecks(void)
     if (cage_dead_row >= 0 && --cage_dead_t <= 0) cage_dead_flush();
     for (int i = 0; i < nwrecks; i++) {
         if (wrecks[i].t < 0) continue;
+        if (wrecks[i].t == 30 && wrecks[i].bname && !strcmp(wrecks[i].bname, "HipDropRockBreak") && sc->objs[wrecks[i].row].sw[SW_DEAD] >= 0)
+            sw_set((Row *)&sc->objs[wrecks[i].row], SW_DEAD, 1); /* HipDropRock::exeBreak: onSwitchDead at sStepToSwitchOn 30 */
         if (++wrecks[i].t == 16) { /* exeHit step 15 */
             if (wrecks[i].coins || wrecks[i].pieces) printf("wreck row %d: %d coins, %d star pieces out%c", wrecks[i].row, wrecks[i].coins, wrecks[i].pieces, 10);
             pop_coins(wrecks[i].p, wrecks[i].up, wrecks[i].coins);
@@ -40076,6 +40079,12 @@ static void ddm_draw(const Inst *in)
     if (sc->objs[in->row].arg[7] == 0) render_model(in->ddm, m, 0xF0, 0xD0, 0x30);
     else render_model(in->ddm, m, 0x80, 0x80, 0x80);
 }
+static int wreck_slot(void) /* a wrecks[] entry: one done leaving nothing (t < 0, no left model) again, else the next */
+{
+    for (int i = 0; i < nwrecks; i++) if (wrecks[i].t < 0 && !wrecks[i].left) return i;
+    return nwrecks < MAX_WRECKS ? nwrecks++ : -1;
+}
+static int hdrock_wreck(int row) { return row_turn[row] == 1 && !strcmp(sc->types + 32 * sc->objs[row].type, "HipDropRock"); }
 static void break_inst(const Inst *in, int drops)
 {
     V3 p = v3(in->m[12], in->m[13], in->m[14]);
@@ -40117,6 +40126,26 @@ static void break_inst(const Inst *in, int drops)
         fx_named(name, "Break", in->m, NULL, NULL);
         row_kill(in->row);
         printf("%s %d melted, %d coins, %d star pieces\n", name, in->row, n, sp);
+        return;
+    }
+    if (!strcmp(name, "HipDropRock")) { /* HipDropRock::exeBreak: collision off, hidden (arg7 set) or on its BVA BreakLevel for
+        * good (Wreck: row_turn 1, hdrock_wreck); its break model HipDropRockBreak (initBreakModel: its base matrix turned
+        * getRandom(0, 180) radians about its Y, makeMtxMoment) plays its HipDropRockBreak clip; appearItem; SW_DEAD at
+        * step 30 (update_wrecks; at once without a free wreck or the model) */
+        int w = scene_model(sc, "HipDropRockBreak") ? wreck_slot() : -1;
+        if (w >= 0) {
+            float a = mr_random_f(0.0f, 180.0f), cs = cosf(a), sn = sinf(a);
+            typeof(&wrecks[0]) k = &wrecks[w];
+            memcpy(k->m, in->m, 64);
+            for (int j = 0; j < 3; j++) { k->m[j] = cs * in->m[j] - sn * in->m[8 + j]; k->m[8 + j] = sn * in->m[j] + cs * in->m[8 + j]; }
+            k->bname = "HipDropRockBreak"; k->brk = scene_model(sc, k->bname); k->left = NULL; k->hide = 0;
+            k->t = 0; k->row = in->row; k->p = p; k->up = up; k->coins = k->pieces = 0; k->lo = v3(0, 0, 0);
+        } else if (r->sw[SW_DEAD] >= 0) sw_set((Row *)r, SW_DEAD, 1);
+        pop_coins(p, up, n); drop_pieces(p, up, sp);
+        if (r->arg[7] != -1 && r->arg[7] != 0) row_dead[in->row] = 1; /* mObjArg7 (NoInit): hideModel, kill at the clip's end */
+        else row_turn[in->row] = 1;
+        sw_changed = 1;
+        printf("%s %d broken, %d coins, %d star pieces%c", name, in->row, n, sp, 10);
         return;
     }
     if (!strcmp(name, "SpiderMapBlock")) { /* SpiderMapBlock::kill */
@@ -64812,6 +64841,11 @@ void game_draw(void)
             inst_draw(in, md, in->m);
             continue;
         }
+        if (in->breaks == 2 && hdrock_wreck(in->row)) { /* HipDropRock's Wreck: startBva BreakLevel */
+            const Model *bl = scene_model(sc, "HipDropRock#BreakLevel");
+            inst_draw(in, bl ? bl : in->md, in->m);
+            continue;
+        }
         if (in->breaks == 1 && (row_step[in->row] & 0x8000) && !strcmp(sc->types + 32 * sc->objs[in->row].type, "CrystalCageL")) {
             cagel_draw(in);
             continue;
@@ -64988,7 +65022,7 @@ void game_draw(void)
             char clip[48];
             int k = 0;
             for (; w->bname[k] && k < 40; k++) clip[k] = (char)tolower((unsigned char)w->bname[k]);
-            strcpy(clip + k, "/break");
+            strcpy(clip + k, strcmp(w->bname, "HipDropRockBreak") ? "/break" : "/hipdroprockbreak"); /* (HipDropRock: startBck HipDropRockBreak) */
             anim_start(ba, clip, 0);
             wclip[i] = ba->clip_id;
         }
