@@ -50599,6 +50599,11 @@ static int obj_reflect(V3 p)
         V3 c = item_sensor(in, &r); /* BenefitItemObj: body 50 at 50 up; QuestionCoin: binder 150 x scale at 210 x scale up */
         if (vlen(vsub(p, c)) <= r + 30.0f) return 2;
     }
+    for (int i = 0; i < nmis; i++) { /* MorphItemObjNeo: its body (80 at 60 up; in the box 130 at 190), not in Appear */
+        const MorphItem *k = &mis[i];
+        if (k->dead || k->sensor_off || k->nrv == MI_APPEAR) continue;
+        if (vlen(vsub(p, vsub(k->pos, vmul(k->grav, k->sens_off)))) <= k->sens_r + 30.0f) return 2;
+    }
     return 0;
 }
 
@@ -50723,7 +50728,7 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo */
         if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
