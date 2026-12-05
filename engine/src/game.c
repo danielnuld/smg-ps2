@@ -41594,6 +41594,11 @@ int game_test_hanachan(int how) /* hanachan test: Mario put over the nearest liv
     return -1;
 }
 int game_test_free(void) { return !in_opening && mario->launch < 0; } /* tests: the flight in over, Mario free */
+int game_test_landed(void) /* tests: Mario free on the ground of a zone in full (its collision streamed in) */
+{
+    return mario->launch < 0 && mario->grounded && ground_inst >= 0 && ground_inst < ninsts &&
+           !(insts[ground_inst].zone < MAX_ZONES && zone_low[insts[ground_inst].zone]);
+}
 int game_hanachan_state(void) { for (int k = 0; k < nhanas; k++) if (hanas[k].nrv != HN_DEAD) return hanas[k].nrv; return -1; }
 /* the moves test: from Mario free and standing still, a step every 150 frames driven by the pad (the stick neutral),
  * Mario logged each of its first 100 frames: his jump, spin flags, clip and height over where the step began */
@@ -55364,6 +55369,7 @@ int game_test_demo(int k)
     return 0;
 }
 int game_test_demo_name(const char *name) { return dx_request(name, 0); } /* tests: requestStartTimeKeepDemo by name */
+int game_test_demo_is(const char *prefix) { return dx.on && !strncmp(demos[dx.cur].h->name, prefix, strlen(prefix)); } /* tests */
 /* StorySequenceExecutor's nerves once the scene started (setNerveSceneStart): PlayDemoSequence, WaitTimeKeepDemoEnd,
  * WaitSaveEnd, StartSaveAfterSequence / WaitSaveEndAfterSequence (a list ending in 13 whose sequence has not saved: _B0),
  * FadeinAfterSequence. Movies (2) play between two loads of the stage (movie.c), the staff roll (9) is menu.c's, the
@@ -57546,9 +57552,11 @@ int game_test_down(int kind)
     return 0;
 }
 int game_test_dome(int what, int on) /* test builds: the cursor on the dome's blue star (0, R2 held while on) or on its
-                                     * Good Egg's galaxy (what 1); its state, -1 none */
+                                     * Good Egg's galaxy (what 1); its state, -1 none; what 2: the selector's nerves
+                                     * (AstroDomeGalaxySelector x 100 + AstroDomeBlueStar x 10 + SphereSelector) */
 {
     V3 p;
+    if (what == 2) return dm.on ? dm.gs.cur * 100 + dm.bs.cur * 10 + dm.sel.cur : -1;
     test_r2 = 0;
     if (!dm.on) return -1;
     if (what == 0) { p = dm.bs_home; test_r2 = on; }

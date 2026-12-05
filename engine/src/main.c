@@ -1337,7 +1337,8 @@ int main(void)
 #if defined(PACKS) && defined(SPIECE_TEST)
         { /* EggStar's star 1 faked (the dome lecture heard): the star return, the result, スターピース解説前半, five star
            * pieces at the Butler, スターピース解説後半 */
-            static int shots;
+            static int shots, hits, again;
+            static u32 passed_f, moved_f;
             pad_force = frame > 600 && frame % 60 < 10 ? PAD_CROSS : 0;
             if (menu_saving()) menu_test_point("BoxRight"); /* the save prompt: Yes */
             if (frame == 200) {
@@ -1353,9 +1354,23 @@ int main(void)
             }
             if (frame > 600 && frame % 90 == 45 && !game_story_busy() && game_test_demo(-1) < 0 && shots < 12) {
                 pad_force = 0;
-                printf("spiece test f %u: shot, hits %d\n", frame, game_test_butler_shoot());
+                int h = game_test_butler_shoot();
+                if (h >= 0) hits = h;
+                printf("spiece test f %u: shot, hits %d\n", frame, h);
                 shots++;
             }
+            /* the lecture over (its five hits): the dome entered again, where スターピース解説 must not come back (it
+             * played at every entry while the shots missed the Butler, b2bc708); the smoke list's pass line */
+            if (!passed_f && gd_story_passed("スターピースレクチャー")) {
+                passed_f = frame; shots = 12;
+                printf("spiece test f %u: lecture passed, hits %d\n", frame, hits);
+            }
+            if (passed_f && !moved_f && frame > passed_f + 300 && !game_story_busy() && game_test_demo(-1) < 0 && !menu_saving()) {
+                moved_f = frame;
+                seq_galaxy_move(SEQ_MOVE, "AstroDome", 1, -1, 0);
+            }
+            if (moved_f && game_test_demo_is("スターピース解説")) again = 1;
+            if (moved_f && frame == moved_f + 1500) printf("spiece test: done, hits %d, lecture again %d\n", hits, again);
             if (frame > 200 && frame % 60 == 0 && frame < 5000)
                 printf("spiece test f %u: busy %d demo %d lecture %d saving %d guidance %d counter %d\n", frame, game_story_busy(),
                        game_test_demo(-1), gd_story_passed("スターピースレクチャー"), menu_saving(), menu_guidance_exists(), game_test_spc());
@@ -1562,7 +1577,13 @@ int main(void)
             }
             if (frame >= 300 && frame < 345) { int r = game_test_dome(0, 1); if (frame == 300) printf("dome test f %u: blue star %d\n", frame, r); }
             if (frame == 345) game_test_dome(0, 0);
-#ifndef DOME_COMET /* (the select left on screen) */
+#ifdef DOME_LEAVE /* XF=-DDOME_LEAVE: the select entered, left by B, entered again (the smoke list's) */
+            if (frame == 600) { pad_force = PAD_CIRCLE; printf("dome test f %u: in, state %d\n", frame, game_test_dome(2, 0)); }
+            if (frame == 900) printf("dome test f %u: left, state %d, free %d\n", frame, game_test_dome(2, 0), game_test_free());
+            if (frame >= 1000 && frame < 1045) game_test_dome(0, 1);
+            if (frame == 1045) game_test_dome(0, 0);
+            if (frame == 1300) { int st = game_test_dome(2, 0); printf("dome test: entered again, gs %d, state %d\n", st / 100, st); }
+#elif !defined(DOME_COMET) /* (the select left on screen) */
             if (frame >= 600 && frame <= 620) { int st = game_test_dome(1, 0); if (frame == 600) printf("dome test f %u: galaxy 0 state %d\n", frame, st); }
             if (frame == 620) pad_force = PAD_CROSS;
             if (frame >= 820 && frame <= 840) { int st = game_test_dome(1, 0); if (frame == 820) printf("dome test f %u: galaxy 0 state %d\n", frame, st); }
@@ -2889,6 +2910,13 @@ int main(void)
 #define LAUNCH_AT 1200
 #endif
         if (frame == LAUNCH_AT) printf("launch test: launch star %d\n", game_test_launch(LAUNCH_N_TEST));
+        { /* his landing: on a full zone's ground (its collision streamed in), held there 120 frames: the smoke list's
+           * EggStar 3 house -> palm planet (XF=-DLAUNCH_N_TEST=7; the console froze there, fffe4ab) */
+            static u32 land_f, ground;
+            if (frame > LAUNCH_AT && !land_f && game_launch_state() < 0) land_f = frame;
+            ground = land_f && game_test_landed() ? ground + 1 : 0;
+            if (ground == 120) printf("launch test f %u: landed, on the ground 120 frames, %u after the flight\n", frame, frame - 120 - land_f);
+        }
         if (frame > LAUNCH_AT && frame <= LAUNCH_AT + 900 && frame % 30 == 0) {
             char d[128];
             game_debug(d, sizeof d);
