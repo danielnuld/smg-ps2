@@ -41023,6 +41023,25 @@ static void hn_mario(int k) /* the parts' sensors and Mario: attackSensor / rece
         if (vlen(out) > 1e-3f) mario->pos = vadd(mario->pos, vmul(vnorm(out), 85.0f + HIT_BODY_R - d));
     }
 }
+/* HanachanParts::attackSensor on an enemy sensor (not its own): a part in BecomeAngry / AngryPursue blows the walker
+ * it touches (sendMsgToEnemyAttackBlow); taken by the head's, the host's WallHitEnd. (The push otherwise: the walkers'
+ * own pass.) */
+static void hn_enemies(int k)
+{
+    typeof(&hanas[0]) h = &hanas[k];
+    for (int i = 0; i < 5; i++) {
+        HnPart *p = &h->p[i];
+        if (p->dead || (p->nrv != HN_BECOMEANGRY && p->nrv != HN_PURSUE)) continue;
+        V3 s = hn_sensor(p, i);
+        for (int w = 0; w < nkuribo; w++) {
+            Kuribo *e = &kuribo[w];
+            if (e->state == KURIBO_DEAD || !row_shown(e->row) || vlen(vsub(vadd(e->pos, vmul(e->up, 50.0f)), s)) > 85.0f + 60.0f) continue;
+            int took = walker_blow(e, s);
+            if (took < 0) { e->state = KURIBO_DEAD; row_kill(e->row); pop_coins(e->pos, e->up, 1); }
+            if (took && i == 0) { hn_set(k, HN_WALLHITEND); printf("hanachan row %d: its head blew walker row %d%c", h->row, e->row, 10); return; }
+        }
+    }
+}
 int hana_shot(V3 at) /* a star piece shot (isMsgStarPieceAttack) on a part: 1 if one took it */
 {
     for (int k = 0; k < nhanas; k++) {
@@ -41108,6 +41127,7 @@ static void update_hanachans(void)
                 if (l < 85.0f && l > 1e-3f) h->p[j].push = vadd(h->p[j].push, vmul(d, 0.25f * (85.0f - l) / l)); /* hPushRate */
             }
         hn_mario(k);
+        hn_enemies(k);
         int alive = 0;
         for (int i = 0; i < 5; i++) alive += !h->p[i].dead;
         if (!alive) { /* Hanachan::kill */
