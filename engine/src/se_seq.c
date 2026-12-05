@@ -84,6 +84,7 @@ struct Sound {
     float vol, pitch, acc, pos[3], base; /* base: the table's volume */
     float pan;                           /* not placed: its pan (se_note_params; 0.5 the middle) */
     float fx_dip;                        /* AudSeStrategy::calc's special effect volume: 1 - it (se_special_fx) */
+    float fxmix;                         /* an ME note's FX mix (se_note_params) */
     Track *root;
 };
 static Chan ch[MAX_CH];
@@ -112,11 +113,11 @@ static const float curves[4][17] = {
 static int luigi_voice; /* AudSceneMgr::isPlayerModeLuigi */
 /* The reverb (AudEffector's FX lines: JASDsp's delay lines, which smg-native renders as a Freeverb room of size 0.5,
  * damping 0.7): core 0's hardware reverb in Hall mode, its work area (libsd EffectSizes: 0xADE0 bytes) under the top
- * of SPU RAM, on while the pack's waves end under it. A sound's voices go wet while the send (se_fx_send) is on and
- * its table entry has isUseFxMix (mSoundSw bit 9); the send sets the return level (EVOL; left as it is when the
- * send goes to 0, so the tails decay).
- * ponytail: SPU2 sends per voice are on / off, so 0.8 (type 4) scales the return instead; Hall and REV_DEPTH chosen
- * by ear against smg-native's Freeverb, to tune on the console */
+ * of SPU RAM, on while the pack's waves end under it, its return (EVOL) REV_DEPTH. A channel's FX mix: an SE whose
+ * table entry has isUseFxMix (mSoundSw bit 9) the area's send (se_fx_send: AudSeStrategy::calc's moveFxMix), an ME
+ * note its tracks' (se_note_params: AudMeTrack's cmdFxMix and the player's FxMix param); its voice goes wet from 0.5.
+ * ponytail: SPU2 sends per voice are on / off (a mix of 0.8, type 4, as 1; the audience's distance mix, at most 0.1,
+ * as 0); Hall and REV_DEPTH chosen by ear against smg-native's Freeverb, to tune on the console */
 #define SW_FXMIX 0x200
 #define SW_LPF 0x400
 #define REV_ESA (0x1FFFFFu - (0xADE0u - 2u)) /* libsd sceSdSetEffectAttr: EEA - ((EffectSizes[HALL] << 4) - 2) */
@@ -124,14 +125,7 @@ static int luigi_voice; /* AudSceneMgr::isPlayerModeLuigi */
 static int rev_ok;
 static float fx_send;
 static u32 fx_mask = ~0u;
-void se_fx_send(float send)
-{
-    fx_send = send;
-    if (rev_ok && send > 0) {
-        se_param(0 | SD_PARAM_EVOLL, (u16)(REV_DEPTH * send));
-        se_param(0 | SD_PARAM_EVOLR, (u16)(REV_DEPTH * send));
-    }
-}
+void se_fx_send(float send) { fx_send = send; }
 int se_load(const u8 *b, int luigi)
 {
     if (!b || memcmp(b, "SNDB", 4)) { printf("se: no sound.bin\n"); return -1; }
@@ -162,9 +156,8 @@ int se_load(const u8 *b, int luigi)
     if (!h[14]) se_upload(SPU_BASE, b + h[8], h[9]);
     else if (!luigi) se_upload(SPU_BASE, b + h[8], h[14]);
     else { se_upload(SPU_BASE, b + h[8], h[13]); se_upload(SPU_BASE + h[13], b + h[8] + h[14], h[9] - h[14]); }
-    if (top <= REV_ESA) { /* the work area cleared, the return at the send's level, then on */
-        u16 depth = fx_send > 0 ? (u16)(REV_DEPTH * fx_send) : 0;
-        se_effect(0 | (SD_EFFECT_MODE_HALL | SD_EFFECT_MODE_CLEAR) << 1, depth);
+    if (top <= REV_ESA) { /* the work area cleared, its return, then on */
+        se_effect(0 | (SD_EFFECT_MODE_HALL | SD_EFFECT_MODE_CLEAR) << 1, REV_DEPTH);
         se_core(0 | SD_CORE_EFFECT_ENABLE, 1);
         rev_ok = 1;
     } else printf("se: no reverb (waves end at %06x, its area starts at %06x)\n", top, REV_ESA);
@@ -860,11 +853,11 @@ void se_note_off(u32 h, u16 dr) /* JASChannel::release */
     if (s) note_off(s->root, 0, dr);
 }
 int se_note_alive(u32 h) { Sound *s = note_sound(h); return s && s->root->notes[0]; }
-void se_note_params(u32 h, float vol, float pitch, float pan, float oct) /* JASChannel::setParams (JASChannelParams) */
+void se_note_params(u32 h, float vol, float pitch, float pan, float oct, float fxmix) /* JASChannel::setParams (JASChannelParams) */
 {
     Sound *s = note_sound(h);
     if (!s) return;
-    s->vol = vol; s->pitch = pitch; s->pan = pan < 0 ? 0 : pan > 1 ? 1 : pan;
+    s->vol = vol; s->pitch = pitch; s->pan = pan < 0 ? 0 : pan > 1 ? 1 : pan; s->fxmix = fxmix;
     s->root->params[1] = oct; s->root->bend = 3; /* updateTrack's octaves: params[1] x bend / 3 */
 }
 
@@ -1050,7 +1043,7 @@ void se_update(int steps)
             se_param(SD_VOICE(0, c->voice) | SD_VPARAM_VOLL, vl);
             se_param(SD_VOICE(0, c->voice) | SD_VPARAM_VOLR, vr);
         }
-        if (rev_ok && fx_send > 0 && (t->snd->sw & SW_FXMIX)) wet |= 1u << c->voice; /* AudSeStrategy::calc: moveFxMix */
+        if (rev_ok && ((t->snd->sw & SW_FXMIX) ? fx_send : t->snd->fxmix) >= 0.5f) wet |= 1u << c->voice; /* its FX mix */
         c->age++;
     }
     if (wet != fx_mask) { /* the voices into core 0's reverb */

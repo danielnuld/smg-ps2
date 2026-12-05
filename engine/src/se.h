@@ -31,7 +31,7 @@ void se_fx_send(float send); /* AudEffector::setFxSend: the reverb send (0..1) o
 u32 se_note(int bank, int prog, int key, int vel, const u8 *adsr, u16 release);
 void se_note_off(u32 handle, u16 dr);
 int se_note_alive(u32 handle);
-void se_note_params(u32 handle, float vol, float pitch, float pan, float oct);
+void se_note_params(u32 handle, float vol, float pitch, float pan, float oct, float fxmix);
 /* animation sounds (.bas): clip "<archive>/<clip>" lower case went from frame `from` (-1 just started) to `to` */
 void se_wait(void);    /* the last se_flush answered */
 void se_silence(void); /* every voice off (before a scene change) */
