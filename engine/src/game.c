@@ -36616,7 +36616,10 @@ static void kabo_update(Kuribo *k)
     }
     if (msg == MSG_TRAMPLE) { w_nrv(k, KB_TRAMPLED); mario_trample(); return; }
     if (teresa_touch(body, 100.0f * sy, 1) || teresa_touch(att, 70.0f * sy, 1)) return; /* as Teresa: its body, its attack */
-    if (enable_attack && !mario->hurt_timer && mario->hip != HIP_FALL && mario_touch(att, 70.0f * sy)) { hurt_mario(att, 15.0f); w_nrv(k, KB_ATTACKSUCCESS); } /* sendMsgEnemyAttack */
+    if (enable_attack && mario_touch(att, 70.0f * sy)) { /* its attack sensor */
+        if (!mario->hurt_timer && mario->hip != HIP_FALL) { hurt_mario(att, 15.0f); w_nrv(k, KB_ATTACKSUCCESS); } /* sendMsgEnemyAttack */
+        else mario_push_out(att, 70.0f * sy); /* else sendMsgPush */
+    } else if (!enable_attack && mario_touch(body, 100.0f * sy)) mario_push_out(body, 100.0f * sy); /* its body: sendMsgPush (isEnablePush) */
 }
 
 /* Pukupuku.cpp after Petari (walker kit): a fish on its rail (from the nearest place). In water it swims along it at
@@ -38816,6 +38819,7 @@ static void update_invincible(void)
         if (e->kind == WALK_PUKUPUKU) { if (pk_blow(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll: BlownOff */
         if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING || e->kind == WALK_BEGOBABY) { if (bg_hitall(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll on its body: Blow */
         if (e->kind == WALK_SAMBOHEAD) continue; /* (its own update takes the rainbow touch: HitBlow) */
+        if (e->kind == WALK_KABOKURI) { if (kabo_break(e)) m_invincible_hit(es); continue; } /* a HitAll: requestHitAttacked */
         if (e->kind == WALK_MOGUCCHI) { if (mc_hitall(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll on its body while down: Scatter */
         if (e->kind == WALK_BOMBBIRD) { if (bbd_hitall(e, mario->pos)) m_invincible_hit(es); continue; } /* a HitAll: Blow swooning, Damage in flight */
         if (e->kind == WALK_MOGU) { if (mg_hitall(e)) m_invincible_hit(es); continue; } /* isMsgInvincibleAttack: tryPunchHitted */
