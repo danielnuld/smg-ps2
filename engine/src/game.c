@@ -35800,7 +35800,7 @@ static void bl_update(Kuribo *k)
             for (int i = 0; i < n; i++) { /* appearFromLaunch: BegomanBase::appear, Death effect, BEGOMAN_APPEAR, AfterLaunch */
                 Kuribo *e = &b[i];
                 e->state = KURIBO_WALK; e->grav = k->grav; e->qy = vmul(k->grav, -1.0f); e->up = e->qy; e->bvel = e->grav;
-                e->tcenter = e->pos; e->phase = r->arg[0] != -1; e->to = e->from = 0; e->bshow = 0; e->item = 0; e->bind_off = 0;
+                e->tcenter = k->pos; e->phase = r->arg[0] != -1; e->to = e->from = 0; /* mInitPos: initCore's, the launcher's row (init(rIter)) */ e->bshow = 0; e->item = 0; e->bind_off = 0;
                 e->lvt[0] = e->lvt[1] = e->lvt[2] = 0; e->clipped = 0; e->act[0] = 0;
                 V3 v = vtangent(vsub(e->pos, k->pos), e->qy);
                 if (vlen(v) > 1e-6f) e->front = vnorm(v);
