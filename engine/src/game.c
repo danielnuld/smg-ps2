@@ -4019,8 +4019,8 @@ static int npc_mode(const NpcTurn *t, const Row *r, NpcTurn *m)
     } else if (!strcmp(t->cls, "Penguin")) { /* mBehavior (arg0)
      * arg0 3 Dive, 4's jet sound and shell (penguin_turtle), TalkA / TalkB: penguin_wait. ponytail (unmarked until the 2026-11-02
      * audit): PenguinCoach / PenguinStudent: student_update, coach_takeout;
-     * TicoRail's colour BRK by arg; Caretaker's BodyColor BRK at arg3 (its frames bake to one colour: the BRK drives registers tex.py does not bake) and Dirt BTK (frame 0), its
-     * tidy-up mission (arg0 0: CountDown, Tidy, BombTimer, TakeOutStar; CareTaker.cpp:113-546) not ported (Rabbit: rabbit_lecture) */
+     * TicoRail's colour BRK by arg; Caretaker's BodyColor BRK at arg3 (its frames bake to one colour: the BRK drives registers tex.py does not bake) and Dirt BTK (frame 0);
+     * its tidy-up mission: care_update (Rabbit: rabbit_lecture) */
         switch (r->arg[0]) {
         case 0: npc_set(m, "sitdown", NULL, "sitdowntalk", NULL); m->near = m->talk = 0; break; /* setMoveTalkNoTurnAction */
         case 1: m->act[0] = "swimwait"; m->act[1] = "swimwaittalk"; break;                  /* setMoveAction */
