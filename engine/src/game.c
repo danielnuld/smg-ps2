@@ -43137,7 +43137,7 @@ static void update_dossuns(void)
  * speed guessed (15); the head's clip end read off its drawn pose (unseen: HopStart 30, HopJump 20 frames) */
 #define MAX_RBEAMERS 64
 enum { RB_WAIT, RB_ATTACK, RB_INTER, RB_HIDE, RB_UP, RB_DOWN, RB_PREOPEN, RB_CLOSE, RB_HOPSTART, RB_HOPWAIT, RB_HOPJUMP, RB_HOPEND, RB_OPEN };
-static struct { int row, nrv, step, alive[3], life[3], hseq, hdrawn, jon, cam, nact, act[4]; float rad[3], br, hry; u32 lv, lvb[3], lvs; const char *hclip; V3 c4; } rbms[MAX_RBEAMERS]; /* hry: JumpGuarder's head rotation Y, act its babies out (mActiveBabies) */
+static struct { int row, nrv, step, alive[3], life[3], hseq, hdrawn, jon, cam, nact, act[4], swboff; float rad[3], br, hry; u32 lv, lvb[3], lvs; const char *hclip; V3 c4; } rbms[MAX_RBEAMERS]; /* hry: JumpGuarder's head rotation Y, act its babies out (mActiveBabies) */
 static int jb_cam_owner = -1; /* the beamer whose event camera runs (mIsEventCamera) */
 static void jb_cam_end(int k) /* JumpEmitter::endEventCamera */
 {
@@ -43172,10 +43172,9 @@ static void jb_head_mtx(const Inst *in, float hm[16]) /* JumpBeamer's head: at t
                                                        * its Body joint x makeMtxTRS((0, 44, 0), the head's rotation) */
 {
     if (!in->anim || !in->anim->skin || in->anim->skin->njoints < 3) { memcpy(hm, in->m, 64); return; } /* (no pose yet) */
-    if (in->rbeamer != 3) { mat_mul(hm, in->m, in->anim->world[2]); return; }
     int k = rbm_of(in->row);
-    float bm[16], t[16], pos[3] = {0.0f, 44.0f, 0.0f}, rot[3] = {0.0f, k >= 0 ? rbms[k].hry : 0.0f, 0.0f}, one[3] = {1.0f, 1.0f, 1.0f};
-    mat_mul(bm, in->m, in->anim->world[1]);
+    float bm[16], t[16], pos[3] = {0.0f, in->rbeamer == 3 ? 44.0f : 0.0f, 0.0f}, rot[3] = {0.0f, k >= 0 ? rbms[k].hry : 0.0f, 0.0f}, one[3] = {1.0f, 1.0f, 1.0f};
+    mat_mul(bm, in->m, in->anim->world[in->rbeamer == 3 ? 1 : 2]); /* (JumpBeamer: Top x makeMtxTRS(0, its head's rotation)) */
     mat_translate_rot_scale(t, pos, rot, one);
     mat_mul(hm, bm, t);
 }
@@ -43198,7 +43197,7 @@ static int rbm_of(int row)
     for (int i = 0; i < nrbms; i++) if (rbms[i].row == row) return i;
     if (nrbms == MAX_RBEAMERS) return -1;
     memset(&rbms[nrbms], 0, sizeof rbms[0]);
-    rbms[nrbms].row = row;
+    rbms[nrbms].row = row; rbms[nrbms].swboff = -1;
     return nrbms++;
 }
 static V3 rbm_up(const Row *r)
@@ -43332,7 +43331,9 @@ static void update_rbeamers(void)
         if (jb) jb_cam_update(k); /* (control: updateEventCamera) */
         if (jg && !o->hclip) o->hry = 0.0f;
         if (jb && !o->hclip) { o->nrv = RB_HIDE; o->step = -1; o->br = 145.0f; jb_head(k, "Wait"); obj_play(in, "Down", 0, 0); if (in->anim) in->anim->frame = (float)anim_length(in->anim) - 1.0f; }
-        if (r->sw[SW_B] >= 0 && !sw_on(r, SW_B) && o->nrv != RB_INTER) { /* syncSwitchOffB */
+        int swboff = r->sw[SW_B] >= 0 && !sw_on(r, SW_B), was = o->swboff;
+        o->swboff = swboff;
+        if (!jg && swboff && was == 0) { /* listenStageSwitchOffB: syncSwitchOffB at its turning off (JumpGuarder: none) */
             o->nrv = RB_INTER; o->step = -1;
             for (int b = 0; b < 3; b++) o->alive[b] = 0;
         }
@@ -43346,11 +43347,12 @@ static void update_rbeamers(void)
                 else if (jg_baby_dead(in->row) && st % 360 == 0) { o->nrv = RB_PREOPEN; o->step = -1; }
                 break;
             }
+            jg_rotate(in, o); /* JumpBeamer::exeWait: updateRotate */
             if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_DOWN);
             else if (r->sw[SW_B] < 0 || sw_on(r, SW_B)) { o->nrv = RB_PREOPEN; o->step = -1; }
             break;
         case RB_HIDE:
-            if (jg) jg_rotate(in, o);
+            if (jg || r->sw[SW_B] < 0 || sw_on(r, SW_B)) jg_rotate(in, o); /* (JumpBeamer: not while its SW_B is off) */
             if (st == 0) jb_head(k, "Wait");
             if (rbm_near(in->row, jg ? 2000.0f : 3000.0f, 500.0f)) rbm_group_nerve(in->row, RB_UP); /* sAppearDistance */
             break;
@@ -43365,7 +43367,8 @@ static void update_rbeamers(void)
                 else if (st == 0) { o->nrv = RB_OPEN; o->step = -1; }
                 break;
             }
-            if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_INTER);
+            jg_rotate(in, o); /* JumpBeamer::exePreOpen */
+            if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_DOWN); /* ACTMES_GROUP_HIDE: Down */
             else { o->nrv = RB_ATTACK; o->step = -1; }
             break;
         case RB_CLOSE:
@@ -43375,20 +43378,21 @@ static void update_rbeamers(void)
                 if (st > 0 && (!in->anim || in->anim->done)) { o->nrv = RB_INTER; o->step = -1; }
                 break;
             }
+            o->lvs = se_level(SE_EM_LV_JGUARDER_SHUTTER_CLOSE, &in->m[12], o->lvs); /* JumpBeamer::exeClose */
             if (!in->anim || in->anim->done) { o->nrv = RB_INTER; o->step = -1; }
             break;
         case RB_OPEN: jg_open(in, o, st); break;
         case RB_HOPSTART:
             if (st == 0) { jb_head(k, "HopStart"); obj_play(in, "Damage", 0, 0); se_start(SE_EM_JGUARDER_HIT, &in->m[12]); o->br = 120.0f; }
-            if (jg) { /* JumpGuarder::exeHopStart: its shake, its babies out gone at step 10 */
-                o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
+            o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
+            if (jg) { /* JumpGuarder::exeHopStart: its babies out gone at step 10 */
                 if (st == 10) { for (int a = 0; a < o->nact; a++) kuribo[o->act[a]].state = KURIBO_DEAD; o->nact = 0; }
             }
             if (st > 0 && jb_head_stopped(k, st, 30)) { o->nrv = RB_HOPWAIT; o->step = -1; }
             break;
         case RB_HOPWAIT:
             if (st == 0) { if (in->anim) in->anim->speed = 0.0f; jb_head(k, "HopWait"); o->jon = 1; } /* stopBck */
-            if (jg) o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
+            o->lvs = se_level(SE_EM_LV_JGUARDER_SHAKE, &in->m[12], o->lvs);
             if (st == 300) { o->nrv = RB_HOPEND; o->step = -1; }
             break;
         case RB_HOPJUMP:
@@ -43402,10 +43406,10 @@ static void update_rbeamers(void)
         case RB_ATTACK:
             if (st == 0) obj_play(in, "Open", 0, 0);
             if (st >= 240) { o->nrv = jb ? RB_CLOSE : RB_INTER; o->step = -1; break; }
-            if (st % 80 < 79) o->lv = se_level(SE_EM_LV_RINGBEAM_CHARGE, &in->m[12], o->lv);
+            if (st % 80 < 79 && !jb) o->lv = se_level(SE_EM_LV_RINGBEAM_CHARGE, &in->m[12], o->lv); /* (JumpBeamer::exeOpen: no charge SE) */
             if (st % 80 < 79) fx_named("RingBeamer", "Charge", in->m, in->anim ? (const float (*)[16])in->anim->world : NULL, &rbms[k]);
             if (st % 80 == 79) {
-                if (!rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_INTER);
+                if (!jb && !rbm_near(in->row, 3200.0f, 500.0f)) rbm_group_nerve(in->row, RB_INTER); /* (JumpBeamer: no reach test while open) */
                 else if (!o->alive[st / 80]) { /* RingBeam::appear: exeSpread from the start */
                     int b = st / 80;
                     o->alive[b] = 1; o->life[b] = 0; o->rad[b] = 0.0f;
@@ -43420,6 +43424,8 @@ static void update_rbeamers(void)
                 else { o->nrv = RB_WAIT; o->step = -1; }
                 break;
             }
+            if (jb && (r->sw[SW_B] < 0 || sw_on(r, SW_B))) jg_rotate(in, o); /* JumpBeamer::exeInter */
+            if (jb && !rbm_near(in->row, 3200.0f, 500.0f)) { rbm_group_nerve(in->row, RB_DOWN); break; } /* ACTMES_GROUP_HIDE */
             if (st >= 80 && !o->alive[0] && !o->alive[1] && !o->alive[2]) { o->nrv = RB_WAIT; o->step = -1; }
             break;
         }
@@ -43459,7 +43465,7 @@ static void update_rbeamers(void)
                 }
             }
             float br = o->br;
-            int msg = o->nrv == RB_HIDE || o->nrv == RB_DOWN ? MSG_NONE : mario_offence(o, body, br, vmul(up, -1.0f));
+            int msg = mario_offence(o, body, br, vmul(up, -1.0f)); /* (its Body sensor valid hidden too) */
             if (msg == MSG_TRAMPLE) { mario_trample(); o->nrv = RB_HOPSTART; o->step = -1; }
             else if (msg == MSG_HIPDROP) m_force_jump_delay(up); /* forceJumpPlayer(-mGravity) */
             else if (msg == MSG_HITALL && o->nrv != RB_HOPSTART) { m_punch(o, body, 0); o->nrv = RB_HOPSTART; o->step = -1; }
