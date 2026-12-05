@@ -478,6 +478,50 @@ static void water_follow(const CamParam *p, const CamTarget *t, V3 w, V3 move, V
     *up = u;
 }
 
+/* CameraWaterPlanet.cpp (CamTranslatorWaterPlanet: axis.x the least distance, axis.y the most, angleA the least
+ * pitch): reset: the camera man's eye, looking at the watch point, its up rolled by the man's roll and turned with the
+ * view. calc: the eye in the frame of Mario's side, the gravity's up and side x up (at the watch point) lifted 0.05 a
+ * frame towards angleA when under it, the up turned with the view, the distance clamped; any zero direction: the
+ * camera keeps its pose */
+static float man_roll; /* CameraLocalUtil::getRoll(mCameraMan): the last game camera's roll */
+static void water_planet(const CamParam *p, const CamTarget *t, V3 w, V3 *eye, V3 *watch, V3 *up)
+{
+    V3 pos = type_eye, u = type_up;
+    if (fresh) {
+        wa_watch = type_watch;
+        V3 f = vsub(type_watch, pos), wf = vsub(w, pos);
+        if (!near_zero(f) && !near_zero(wf)) {
+            f = vnorm(f);
+            u = rotate_part(f, vnorm(wf), rot_axis(u, f, man_roll), 1.0f);
+            wa_watch = w;
+        }
+    }
+    *eye = pos; *watch = wa_watch; *up = u;
+    V3 f = vsub(wa_watch, pos), a = t_side(t), b = t->up, c = vcross(a, b);
+    if (near_zero(f) || near_zero(c)) return;
+    f = vnorm(f); c = vnorm(c);
+    /* the inverse of the matrix (a, b, c) at w by its cofactors (a need not be square to b) */
+    V3 bc = vcross(b, c), ca = vcross(c, a), ab = vcross(a, b), d = vsub(pos, w);
+    float det = vdot(a, bc);
+    V3 l = v3(vdot(bc, d) / det, vdot(ca, d) / det, vdot(ab, d) / det);
+    float len = vlen(l), ax = atan2f(l.y, sqrtf(l.x * l.x + l.z * l.z)), ay = atan2f(l.x, l.z); /* crossToPolar */
+    if (ax < p->angle_a) {
+        ax += (p->angle_a - ax) * 0.05f;
+        l = polar(len, ax, ay);
+    }
+    pos = vadd(w, vadd(vadd(vmul(a, l.x), vmul(b, l.y)), vmul(c, l.z)));
+    V3 wf = vsub(w, pos);
+    if (near_zero(wf)) return;
+    u = rotate_part(f, vnorm(wf), u, 1.0f);
+    V3 off = vsub(pos, w);
+    float dd = vlen(off);
+    if (dd < p->axis[0]) off = vmul(vnorm(off), p->axis[0]);
+    else if (dd > p->axis[1]) off = vmul(vnorm(off), p->axis[1]);
+    wa_watch = *watch = w;
+    *eye = vadd(w, off);
+    *up = u;
+}
+
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
     V3 Y = v3(0, 1, 0);
@@ -624,6 +668,9 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
     }
     case CAM_WATER_FOLLOW:
         water_follow(p, t, w, move, eye, watch, up);
+        break;
+    case CAM_WATER_PLANET:
+        water_planet(p, t, w, eye, watch, up);
         break;
     case CAM_EYEPOS_FIX: /* CameraFixedPoint.cpp:20-60 */
         *eye = vec(p->wpoint);
@@ -1336,6 +1383,7 @@ static void update(const CamTarget *t)
     if (camint > 0 && timer < camint) { timer++; r = (float)timer / camint; r *= r; }
     float fovy = p->flags & 2 ? p->fovy : 45.0f;
     view_interp(e, w, u, p->roll, r, !(p->flags & 8)); /* CameraManGame::applyParameter: setRoll(mExParam.mRoll) */
+    man_roll = p->roll;
     if (p->flags & 8) { f_fovy = fovy; return; } /* antibluroff */
     f_fovy = 0.9f * f_fovy + 0.1f * fovy; /* CameraViewInterpolator.cpp:214-241: 0.1 for fovy */
 }

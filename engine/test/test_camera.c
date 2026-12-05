@@ -112,7 +112,7 @@ int main(void)
     }
     { /* the water types, Mario swimming along +Z (gravity -Y, no map): WATER_FOLLOW turned by the reset (C) to his
        * side over 60 frames (then looking along his front); WATER_PLANET lifted to angleA, in its distances */
-        for (int type = CAM_WATER_FOLLOW; type <= CAM_WATER_FOLLOW; type++) {
+        for (int type = CAM_WATER_FOLLOW; type <= CAM_WATER_PLANET; type++) {
             static CamParam c;
             memset(&c, 0, sizeof c);
             c.type = type; c.fovy = 45;
