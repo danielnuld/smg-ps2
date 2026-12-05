@@ -27,6 +27,13 @@ static int sp_ball(V3 c, float r, V3 *n, float *depth, int max)
 
 static V3 fake_ground_at;
 static V3 fake_ground(void) { return fake_ground_at; }
+static const float *line_rail(int zone, int id, int *n, int *closed) /* a rail from the origin 10000 along X */
+{
+    static const float r[6] = {0, 0, 0, 10000, 0, 0};
+    (void)zone; (void)id;
+    *n = 2; *closed = 0;
+    return r;
+}
 
 int main(void)
 {
@@ -197,6 +204,31 @@ int main(void)
             }
         }
         camera_ground = NULL;
+    }
+    { /* CAM_TWISTED_PASSAGE (TeresaHouseZone's c:0579: axis.x 800, axis.y 1000): a straight rail along X, Mario walks
+       * along it away from the camera man's eye; the eye stays on the rail 800..1000 behind him */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_TWISTED_PASSAGE; c.num1 = 0; c.axis[0] = 800; c.axis[1] = 1000; c.woffset[1] = 100; c.camint = 0;
+        c.fovy = 45;
+        camera_rail = line_rail;
+        CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+        CamTarget t = {v3(3000, 0, 300), v3(1, 0, 0), v3(0, 1, 0), 0};
+        camera_reset();
+        camera_init(&c, 1, &all, 1, NULL, &t);
+        for (int f = 0; f < 300; f++) {
+            t.pos = v3(3000 + f * 15.0f, 0, 300);
+            camera_update(&t);
+            V3 e, w, u;
+            float fov;
+            camera_pose(&e, &w, &u, &fov);
+            float back = t.pos.x - e.x;
+            if (f > 60 && !(back > 780 && back < 1060 /* (the 0.3 smoothing lags 35 at 15 a frame) */ && fabsf(e.y) < 5 && fabsf(e.z) < 5 && fabsf(vlen(u) - 1) < 0.01f)) {
+                printf("twisted passage frame %d: eye %g %g %g mario x %g\n", f, e.x, e.y, e.z, t.pos.x);
+                return 1;
+            }
+        }
+        camera_rail = NULL;
     }
     printf("test_camera ok\n");
     return 0;

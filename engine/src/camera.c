@@ -416,6 +416,26 @@ static float it_angle_y;         /* CameraInwardTower::mAngleY */
 static int it_resetting;         /* CameraInwardTower::mIsResetting */
 static V3 gr_last;               /* CameraGround::mLastWatchPoint (zone frame) */
 static V3 ic_last;               /* CameraInnerCylinder::mLastWatchPoint (world) */
+static float tp_coord;           /* CameraTwistedPassage: its RailRider's mCoord */
+static int tp_rev;               /* CameraTwistedPassage::mIsReversed */
+
+/* RailRider::calcPosAtCoord on a rail's polyline: a loop's coord wrapped, else clamped */
+static V3 rl_at_coord(const float *r, int n, int cl, float len, float c)
+{
+    if (cl) c = fmodf(c, len) + (c < 0.0f ? len : 0.0f);
+    return rl_at(r, n, cl, c);
+}
+/* CameraTwistedPassage::calcNearestCoordBetweenTwoRailCoord: the coord of q's foot on the chord a-b. 0: a zero chord
+ * (0 / 0 in the original: a NaN, failing both of calcNearestCoord's tests) */
+static int tp_between(const float *r, int n, int cl, float len, float a, float b, V3 q, float *out)
+{
+    V3 pa = rl_at_coord(r, n, cl, len, a), d = vsub(rl_at_coord(r, n, cl, len, b), pa);
+    float l = vlen(d);
+    if (l <= 0.0f) return 0;
+    *out = a + (b - a) * (vdot(vmul(d, 1.0f / l), vsub(q, pa)) / l);
+    return 1;
+}
+
 /* CameraLocalUtil::makeWatchPoint moved onto the target's ground pos (CameraGround, CameraInnerCylinder), in the zone
  * frame */
 static V3 ground_watch(const CamTarget *t, V3 w)
@@ -818,6 +838,45 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         V3 l = polar(p->dist, -a, b); /* rotY(b) rotX(a) (0, 0, dist) */
         *eye = vadd(w, vadd(vadd(vmul(side, l.x), vmul(cu, l.y)), vmul(axis, l.z)));
         *up = Y;
+        break;
+    }
+    case CAM_TWISTED_PASSAGE: { /* CameraTwistedPassage.cpp (CamTranslatorTwistedPassage: num1 the rail (its l_id:
+                                 * camera.py), axis.x / axis.y the least / most rail length between the eye and the
+                                 * target, sUpVecBlend 0.97); the rail in the world. reset (initStartPos): the rider at
+                                 * the target's nearest coord, reversed when the camera man's eye is nearer the rail's
+                                 * end. calc: the target's coord (calcNearestCoord: the chord to 110 before its nearest
+                                 * point; its tests always pass, as decompiled), the rider kept within the lengths
+                                 * behind (ahead when reversed), a loop's coord wrapped, else clamped; the eye there,
+                                 * the up 0.97 the last one's + 0.03 against gravity (not normalized) */
+        int n = 0, cl = 0;
+        const float *r = camera_rail && p->num1 >= 0 ? camera_rail(p->zone, p->num1, &n, &cl) : NULL;
+        float len = r && n >= 2 ? rl_len(r, n, cl) : 0.0f;
+        if (len <= 0.0f) { *eye = type_eye; *up = type_up; break; } /* no rider: calc returns at once */
+        V3 tw = world_t->pos, u0 = type_up;
+        if (fresh) {
+            tp_coord = rl_nearest(r, n, cl, tw);
+            tp_rev = tp_coord < rl_nearest(r, n, cl, pose_m ? to_world(pose_m, type_eye, 1) : type_eye);
+            u0 = t->up; /* reset: setUpVecAndWatchUpVec(-gravity) */
+        }
+        float nr = rl_nearest(r, n, cl, tw), nc, c = tp_coord;
+        if (!tp_between(r, n, cl, len, nr, nr - 110.0f, tw, &nc) && !tp_between(r, n, cl, len, nr, nr + 110.0f, tw, &nc))
+            nc = nr;
+        float dmin = p->axis[0], dmax = p->axis[1];
+        if (tp_rev) {
+            if (c - nc < dmin) c = nc + dmin;
+            else if (c - nc > dmax) c = nc + dmax;
+        } else {
+            if (nc - c < dmin) c = nc - dmin;
+            else if (nc - c > dmax) c = nc - dmax;
+        }
+        if (cl) {
+            while (c >= len) c -= len;
+            while (c < 0.0f) c += len;
+        } else c = clampf(c, 0.0f, len);
+        tp_coord = c; /* setSpeed / move (reversed for a negative speed): the rider at c */
+        V3 e = rl_at(r, n, cl, c);
+        *eye = pose_m ? to_local(pose_m, e, 1) : e;
+        *up = vadd(vmul(u0, 0.97f), vmul(t->up, 0.03f));
         break;
     }
     case CAM_INWARD_SPHERE: { /* CameraInwardSphere.cpp (CamTranslatorInwardSphere: angleA the least distance, dist
