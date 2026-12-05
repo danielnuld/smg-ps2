@@ -14901,6 +14901,7 @@ static void update_talkers(void)
             float w[16]; /* NPCActor's body sensor (100 at Center + 100), updateReaction; startReactionSound */
             mat_mul(w, in->m, in->anim->world[1]);
             V3 up = vnorm(v3(m[4], m[5], m[6])), body = v3(w[12] + w[4] * 100.0f, w[13] + w[5] * 100.0f, w[14] + w[6] * 100.0f);
+            tcm.re.atk = 1; /* TicoEat (Tico)::receiveMsgPlayerAttack: isMsgStarPieceAttack, the piece taken (not reflected) */
             int rf = npc_react(&tcm.re, body, 100.0f, up, v3(m[12], m[13], m[14]), 1000.0f, row_step[in->row] != 0);
             int shop = in->talkcls == 11;
             if (row_step[in->row] || tcm.nrv) rf = 0; /* tryReaction: in Wait / Talk only */
