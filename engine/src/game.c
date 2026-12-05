@@ -32727,7 +32727,11 @@ static void jelly_update(Kuribo *k)
         break;
     case JF_RAILGOAL:
         if (st == (r->arg[1] != -1 ? r->arg[1] : 60)) {
-            if (r->arg[2] == 1) { k->lva[1] = 0; k->dir = 1; } /* moveCoordAndTransToRailPoint(0) */
+            if (r->arg[2] == 1) { /* moveCoordAndTransToRailPoint(0), _98 the rail's direction there */
+                k->lva[1] = 0; k->dir = 1;
+                V3 p0 = rail_at(rail, rn, 0.0f), p1 = rail_at(rail, rn, 1.0f);
+                if (vlen(vsub(p1, p0)) > 1e-3f) k->front = vnorm(vsub(p1, p0));
+            }
             else k->dir = -k->dir; /* reverseRailDirection */
             w_nrv(k, JF_WAIT);
         }
@@ -32745,10 +32749,6 @@ static void jelly_update(Kuribo *k)
             if (k->nrv == JF_RAILGOAL || (k->dir > 0 ? k->lva[1] >= len : k->lva[1] <= 0)) {
                 if (k->nrv != JF_RAILGOAL) { k->pos = p; w_nrv(k, JF_RAILGOAL); }
             } else k->pos = p;
-            if (r->arg[2] == 1 && k->nrv != JF_RAILGOAL) { /* getRailDirection */
-                V3 ahead = rail_at(rail, rn, k->lva[1] + 1.0f);
-                if (vlen(vsub(ahead, p)) > 1e-3f && k->nrv == JF_WAIT) k->front = vnorm(vsub(ahead, p));
-            }
         }
         k->vel = vmul(k->grav, sinf((k->lva[0] + 45.0f) * 0.0174533f));
         k->lva[0] += 1.0f;
@@ -32772,10 +32772,11 @@ static void jelly_update(Kuribo *k)
         w_nrv(k, JF_DEATH);
         return;
     }
-    if (vlen(vsub(msens.c, body)) < 100.0f + HIT_BODY_R && !mario->hurt_timer) {
-        mario_attack(ATK_STRONG, body); /* sendMsgEnemyAttackStrong */
-        w_hit_mark(k, body, 100.0f);
-        w_nrv(k, JF_ATTACK);
+    if (vlen(vsub(msens.c, body)) < 100.0f + HIT_BODY_R) {
+        if (!mario->hurt_timer && mario_attack(ATK_STRONG, body)) { /* sendMsgEnemyAttackStrong */
+            w_hit_mark(k, body, 100.0f);
+            w_nrv(k, JF_ATTACK);
+        } else mario_push_out(body, 100.0f); /* else sendMsgPush */
     }
 }
 
@@ -38385,6 +38386,7 @@ static int w_noclip_b(const Kuribo *k) /* the walkers' invalidateClipping nerves
 {
     if (k->kind == WALK_KANINA) return k->nrv == KA_DAMAGEFB; /* exeDamageFireBall */
     if (k->kind == WALK_STRSPIDER) return k->nrv != SR_WAIT; /* endWait: invalidateClipping (validated again in Wait) */
+    if (k->kind == WALK_JELLYFISH) return k->nrv == JF_DEATH; /* exeDeath */
     return 0;
 }
 static int kr_jet(Kuribo *k) /* isMsgJetTurtleAttack: startBlowHitSound, Broken */
