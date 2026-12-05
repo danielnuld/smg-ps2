@@ -50616,6 +50616,13 @@ static int obj_reflect(V3 p)
         if (jet.inst == i ? jet.phase != 2 : in->jet != 1) continue;
         if (vlen(vsub(p, in->head)) <= 50.0f + 30.0f) return 2;
     }
+    FOR_KIND(i, meteor) { /* MeteorStrike / MeteorCannon falling: its body (90); an Environment one has no sensor */
+        const Inst *in = &insts[i];
+        if (!in->meteor || !row_shown(in->row) || (row_turn[in->row] != 1 && row_turn[in->row] != 3)) continue;
+        if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "MeteorStrikeEnvironment")) continue;
+        V3 dir;
+        if (vlen(vsub(p, meteor_pos(in, &dir))) <= 90.0f + 30.0f) return 2;
+    }
     return 0;
 }
 
@@ -50740,7 +50747,7 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle, MeteorStrike */
         if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
