@@ -35205,7 +35205,14 @@ static void strspider_update(Kuribo *k)
             if (vdot(v, k->vel) < 0) v = vmul(v, -1.0f);
             if (vlen(v) > 1e-6f) k->vel = vadd(k->vel, vmul(vnorm(v), 0.3f * inv));
         }
-        /* SE_EM_LV_STRSPIDER_SPIN: not in the sound table (se_ids.h) */
+        { /* hSpinSe*: levelA 40..100 as the nerve runs out, played from 51; levelB 5..24 (modifySe_Takezawa: volume
+           * levelA / 100, port 13 levelB) */
+            float a = liner(inv, 0.0f, 1.0f, 40.0f, 100.0f), b = liner(rate, 0.0f, 1.0f, 5.0f, 24.0f);
+            if (a >= 51.0f) {
+                se_level_vp(&k->lv2[1], SE_EM_LV_STRSPIDER_SPIN, &k->pos.x, (int)a / 100.0f, 1.0f);
+                if (k->lv2[1]) se_port(k->lv2[1], 13, (u16)(int)b);
+            }
+        }
         k->qz = vnorm(rot_axis(k->qz, k->qy, -0.6f * inv)); /* _A0 x the turn about its Y */
         ss_posture(k, 0.25f, 0);
         if (st > 480) w_nrv(k, SR_SEARCH);
