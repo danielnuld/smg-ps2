@@ -391,15 +391,33 @@ static void sy_exe(Syati *s)
         break;
     }
 }
+static const float sy_sens_r[3] = {200.0f, 230.0f, 150.0f}; /* head, body, tail */
+static void sy_sens(const Syati *s, V3 c[3])
+{
+    sy_head(s, &c[0], 6, v3(0.0f, -60.0f, 0.0f)); /* Jaw */
+    c[1] = s->pos;
+    sy_head(s, &c[2], 13, v3(0, 0, 0));           /* Spin2 */
+}
+/* Syati::receiveMsgPlayerAttack: isMsgStarPieceReflect (and isMsgJetTurtleAttack) taken on any of its sensors: a
+ * thrown piece bounces off (update_shots) */
+static int sy_shot(V3 p)
+{
+    for (int i = 0; sy_scene == sc && i < nsys; i++) {
+        const Syati *s = &sys[i];
+        if (!s->sensors || !s->shown || s->dead) continue;
+        V3 c[3];
+        sy_sens(s, c);
+        for (int j = 0; j < 3; j++) if (vlen(vsub(p, c[j])) <= sy_sens_r[j] + 30.0f) return 1;
+    }
+    return 0;
+}
 static void sy_sensor(Syati *s) /* its head, body and tail sensors (EnemySimple) in the HitSensor list; attackSensor: Mario
                                   * FlipMaximum, any other sensor sendMsgPush (the walkers' receiveMsgPush: wp_receive) */
 {
     if (!s->sensors || !s->shown || s->dead) return;
     V3 c[3];
-    const float r[3] = {200.0f, 230.0f, 150.0f};
-    sy_head(s, &c[0], 6, v3(0.0f, -60.0f, 0.0f)); /* Jaw */
-    c[1] = s->pos;
-    sy_head(s, &c[2], 13, v3(0, 0, 0));           /* Spin2 */
+    const float *r = sy_sens_r;
+    sy_sens(s, c);
     for (int j = 0; j < 3; j++) hs_add(c[j], r[j], HS_ENEMY, s->row);
     for (int j = 0; j < 3; j++)
         if (mario_touch(c[j], r[j])) { if (mario_attack(ATK_FLIP_MAXIMUM, c[j])) se_start(SE_SM_SYATI_TRAMPLED, &s->pos.x); break; }
