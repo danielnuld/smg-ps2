@@ -28344,8 +28344,8 @@ static void m_punch(const void *id, V3 at, int how)
  * HangDown (back down at most 20, a spin climbs again at 10), at the top a jump along the tip's up at arg0 (30)
  * (endBindAndPlayerForceWeakGravityJump), at the foot he lets go; then it ignores him 60 frames or until he lands.
  * Leaves near him spring (0.02 x his speed). Taken while growing (no demo) he rides it up (HangWaitGrowUp /
- * HangUpGrowUp); its multi-actor cameras 掴まり and 出現デモ. ponytail: no rail clipping, no items taken by its
- * Ride sensor, no rush cancel; the stalk's three faces each one colour (the mean of their two vertex colours), drawn
+ * HangUpGrowUp); its multi-actor cameras 掴まり and 出現デモ. Its Ride sensor takes items (ride_item_touch), a RushCancel
+ * goes GrowthWaitInvalid (ride_rush_cancel). ponytail: no rail clipping (initAndSetRailClipping 100 / 500); the stalk's three faces each one colour (the mean of their two vertex colours), drawn
  * through render_strips one segment a strip */
 static float frand(float a, float b) { return a + (b - a) * mr_random(); }
 
@@ -44258,8 +44258,9 @@ static void rp_set_info(RopePt *p, V3 target, V3 vel, V3 anchor, float len) /* s
  * sliding 5 a frame to the bar), then he swings: the stick along / against its front pushes the hang point 0.5 a frame
  * (gravity 0.8, x 0.995), Swing(Front / Back)(Start / End) or their Slow forms below 80, SwingWait when still. A jumps
  * off along the swing (up 20-50, across at most 20, at least 15 his way with the stick: TrapezeFrontSpin / BackSpin),
- * FreeInvalid until he lands, 40 frames or 500 off. Its actor camera while held; wind and creak SEs. ponytail: the
- * rope a single strip a side (the three-sided prism not drawn), no shadow, no items taken by the body sensor */
+ * FreeInvalid until he lands, 40 frames or 500 off. Its actor camera while held; wind and creak SEs. Its body sensor
+ * takes items (ride_item_touch). ponytail: the rope a single strip a side (the three-sided prism not drawn), no shadow
+ * (initShadowFromCSV Shadow: its Trapeze.arc rows not read, dropped the rope's length + 1000) */
 #define MAX_TRAPEZES 16
 enum { TZ_STOP, TZ_FREE, TZ_FREEINVALID, TZ_WAIT, TZ_SLIDESTART, TZ_SLIDE, TZ_FSTART, TZ_FEND, TZ_BSTART, TZ_BEND,
        TZ_SFSTART, TZ_SFEND, TZ_SBSTART, TZ_SBEND };
