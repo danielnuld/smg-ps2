@@ -894,6 +894,32 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = vnorm(vcross(f, axis));
         break;
     }
+    case CAM_RACE_FOLLOW: { /* CameraRaceFollow.cpp (CamTranslatorRaceFollow: wpoint.x / wpoint.y the least / most
+                             * distance, angleA degrees the least pitch (num1: always pulled to it), wpoint.z the round
+                             * speed behind the target); its own pose, from the camera man's at reset */
+        if (fresh) ow_watch = type_watch;
+        V3 pos = type_eye, u = type_up, prev = vsub(pos, ow_watch), vd = vsub(pos, w);
+        float vl = vlen(vd), lim = PI / 2 - p->angle_a * PI / 180.0f;
+        if (vl < p->wpoint[0]) /* arrangeDistanceByPushAndPull; none: the view's front */
+            vd = set_len(near_zero(vd) ? w2l(vsub(f_watch, f_eye), 0) : vd, p->wpoint[0]);
+        else if (vl > p->wpoint[1])
+            vd = set_len(vd, p->wpoint[1]);
+        pos = vadd(w, vd);
+        V3 od = vnorm(vd);
+        float a = vangle(t->up, od);
+        if ((p->num1 || a > lim) && a > 0.0f) pos = vadd(vmul(rotate_part(od, t->up, od, (a - lim) / a), vlen(vd)), w);
+        V3 f = vsub(pos, w);
+        if (!near_zero(prev) && !near_zero(f)) u = rotate_between(vnorm(prev), vnorm(f), u);
+        f = vnorm(f);
+        u = vcross(f, vcross(u, f));
+        u = rotate_part(u, vtangent(t->up, f), u, 0.05f);
+        V3 off = vsub(pos, w), s = vcross(off, u); /* goRound: the side turned towards the target's */
+        if (!near_zero(off) && !near_zero(s))
+            pos = vadd(w, rotate_part(vnorm(s), vcross(t->up, t->front), off, p->wpoint[2]));
+        ow_watch = w;
+        *eye = pos; *up = u;
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
