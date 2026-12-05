@@ -6995,7 +6995,8 @@ static void game_rebind_(void)
         const Model *md = gw_row_model((int)i, scene_model(s, name), &acls);
         if (!md) { /* slice.py BRK_ARG: its colour BRK stopped at an arg (NoInit: 0): TicoReading / Tico ColorChange arg0,
                     * Penguin ColorChange arg7 */
-            static const struct { const char *cls; int arg; } ba[] = {{"TicoReading", 0}, {"Tico", 0}, {"Penguin", 7}, {"PenguinRacer", 7}, {"PenguinRacerLeader", 7}, {"PenguinSkater", 7}};
+            static const struct { const char *cls; int arg; } ba[] = {{"TicoReading", 0}, {"Tico", 0}, {"Penguin", 7}, {"PenguinRacer", 7}, {"PenguinRacerLeader", 7}, {"PenguinSkater", 7},
+                                                                      {"JetTurtle", 0}}; /* JetTurtle::init2: startBrk Koura at mShellType (arg0: 1 red, else 0 green) */
             for (unsigned k = 0; k < sizeof ba / sizeof ba[0]; k++)
                 if (!strcmp(name, ba[k].cls)) {
                     char bn[40];
@@ -17364,8 +17365,8 @@ static void update_jets(void)
         int type = in->jet == 3 || in->jet == 4 ? 1 : in->jet == 2 ? (r->arg[0] == 1 ? 2 : 1) : r->arg[1] + 1 >= 0 && r->arg[1] + 1 <= 2 ? r->arg[1] + 1 : 0; /* NokonokoLand::initJetTurtle: becomeFastType for arg0 1 */
         if (in->jet == 1 && jet_gold(in)) { /* GoldenTurtle (mShellType 2): Glow while it waits (endWait deletes it), HandyGlow
                                              * while held (exeThrowWait; deleted at the throw: GoldenTurtle::exeThrowing),
-                                             * SE_OJ_LV_JET_TURTLE_G_LIGHT held in water. ponytail: its KouraShine BTK, the
-                                             * special weapon sensor type of its throw (ATYPE_SPECIAL_WEAPON) */
+                                             * SE_OJ_LV_JET_TURTLE_G_LIGHT held in water. Its KouraShine BTK: the model's
+                                             * own-name BTK (slice.py, anim_btk); its throw's special weapon type: tbox_hit */
             if (jet.inst != i) fx_named("JetTurtle", "Glow", in->m, in->anim && in->anim->skin ? (const float (*)[16])in->anim->world : NULL, in);
             else if (jet.phase == 1) {
                 fx_named("JetTurtle", "HandyGlow", in->m, in->anim && in->anim->skin ? (const float (*)[16])in->anim->world : NULL, in);
@@ -54578,7 +54579,7 @@ static void npc_rail_move(Inst *in) /* startMoveAction */
  * _168 on its own rail, posed on it (followRailPose(_114, 1)), then off it along its up turned about its front by its
  * step in degrees, x 200 x the leader's speed / 7. branchFunc: the leader in Lead. GapSt: n its nerve, st its step,
  * f _168, i the leader's row + 1, p / v its place and front (kept across rebinds). Talk: talkcls 12.
- * ponytail: no KouraShine BTK (the shell drawn in its bind colours) */
+ * (KouraShine's own BTK plays as the model's: slice.py anim_tex, anim_btk) */
 enum { PS_SWIM = 1, PS_LEAD, PS_SLOW };
 static Inst *ps_jet(int row) { FOR_KIND(k, jet) if (insts[k].jet == 4 && insts[k].row == row) return &insts[k]; return NULL; }
 static int pc_row(void) /* the scene's PenguinCoach of arg0 1-3 (the star's), -1 none */
@@ -61874,7 +61875,7 @@ static int km_shot(V3 p) /* a star piece: KameckFireBall isMsgStarPieceAttack (k
 static void km_draw(void)
 {
     float m[16];
-    const Model *km = m_koura ? m_koura : scene_model(sc, "JetTurtle");
+    const Model *km = m_koura ? m_koura : scene_model(sc, "JetTurtle") ? scene_model(sc, "JetTurtle") : scene_model(sc, "JetTurtle~0"); /* (BRK_ARG: the green one) */
     for (int i = 0; i < KM_TURTLES && km; i++) {
         if (!kmt[i].on) continue;
         V3 p = kmt[i].nrv == 0 ? kmt[i].pos : kmt[i].jpos, g = km_g(p), f = vtangent(kmt[i].nrv == 0 ? kmt[i].a4 : mario->face, g);
