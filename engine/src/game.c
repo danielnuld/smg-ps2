@@ -7037,7 +7037,8 @@ static void game_rebind_(void)
         in->ddm = in->breaks ? ddm_model(name, r) : NULL;
         in->collapse = strcmp(name, "CollapsePlane") == 0 ? (r->arg[0] > 0 ? r->arg[0] : 140) : 0;
         class_apply(in, class_of(r->type, name)); /* the class-name tests, once a class a rebind */
-        in->invisible = strncmp(name, "InvisibleWall", 13) == 0 || strcmp(name, "IronCannonLauncherPoint") == 0 || strcmp(name, "ElectricBall") == 0 || strcmp(name, "FireBubble") == 0 ||
+        in->invisible = strncmp(name, "InvisibleWall", 13) == 0 || strcmp(name, "GhostShipCavePipeCollision") == 0 || strncmp(name, "PolygonCodeRecovery", 19) == 0 || /* (InvisiblePolygonObj) */
+                        strcmp(name, "IronCannonLauncherPoint") == 0 || strcmp(name, "ElectricBall") == 0 || strcmp(name, "FireBubble") == 0 ||
                         strcmp(name, "StarReturnDemoStarter") == 0 || strcmp(name, "GrandStarReturnDemoStarter") == 0 || /* their stars: srd_draw / gsr_draw */
                         strcmp(name, "AstroDomeDemoStarter") == 0 || /* its SuperSpinDriver: adds_draw */
                         st_flag_class(name) || /* Flag: its cloth (statics.inc st_draw) */
