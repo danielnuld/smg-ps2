@@ -191,6 +191,7 @@ static void mk_update(Kuribo *k), mk_demo_update(void), mk_draw(Kuribo *k, const
 static int mk_noclip(const Kuribo *k);
 int mk_shot(V3 p); /* IceMerameraKing (ice_meraking.inc) */
 static void ds_update(Kuribo *k), ds_draw(Kuribo *k, const Model *md, Anim *a); /* DharmaSambo (dharma.inc) */
+static int ds_shot(Kuribo *k, V3 at);
 static void st_mirror_pass(V3 ce, V3 cw, V3 cu);
 static int st_mapboard; /* AstroMapBoard shown: 1 its picture to capture (game_draw), 2 done */
 static void st_sstep_blast(V3 at, float rad); static int st_flag_class(const char *n), st_cast_hook(int row, int type, int part), st_rail_obj(const char *n), st_star_out(int row); static void st_update(void), st_draw(void), st_init(const Scene *s); static int st_shot(V3 p), st_jet_hit(V3 p); static void st_column_strike(V3 c, float r); /* statics.inc */
@@ -520,6 +521,7 @@ static void dd_init(const Scene *s, const unsigned char *blob), update_dd(void),
 static int dd_shot(V3 at);
 static void sf_init(const Scene *s, const unsigned char *blob), update_sf(void), sf_draw(void); /* skeletal_fish.inc */
 static int sf_jet_hit(V3 p);
+static int sf_shot(V3 p);
 static void sf_rebind_insts(const Scene *s);
 static void kj_init(const Scene *s, const unsigned char *blob), update_kj(void), kj_draw(void); /* KoopaJrShip (koopajr_ship.inc) */
 static int kj_jet_hit(V3 p);
@@ -951,7 +953,8 @@ static void bgb_init(void);
 static int bgb_hold(Player *m);
 static int bgb_enemy_attack(V3 a, V3 b, float r, int atk);
 static int sls_try(Player *m), sls_hold(Player *m);
-typedef struct { V3 pos, vel; int t, col; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col */
+typedef struct { V3 pos, vel; int t, col, tgt; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col;
+                                                     * tgt: the walker locked on (kuribo index + 1, walker_lock_on) */
 #define MAX_SHOTS 8
 static Shot shots[MAX_SHOTS];
 static int test_l1; /* test builds: L1 pressed this frame */
@@ -1050,6 +1053,7 @@ static struct {
     struct { V3 pos, vel, up; int alive; } fire[OTA_FIRES];                     /* FireBall (Throw) */
     struct { V3 pos, vel, front; int state, t, act, chase; } bub[OTA_BUBBLES];  /* FireBubble: 0 dead, 1 Appear, 2
                                       * Wait, 3 Chase, 4 Down */
+    int ascn[5], asct[5]; float ascy[5], ascv[5]; /* mScaleController of it [0] and of mLongFeet [1..4] (defaults) */
 } ota = {.row = -1};
 enum { OTA_WAITONSWITCH, OTA_APPEARDEMO, OTA_WAIT, OTA_THROWCOCOWAIT, OTA_THROWCOCO, OTA_THROWFIREWAIT, OTA_THROWFIRE,
        OTA_DAMAGE, OTA_POWERUP, OTA_DOWN, OTA_DOWNDEMO, OTA_APPEARSTAR, OTA_DEAD, OTA_HITBACKSTART, OTA_HITBACK,
@@ -1105,6 +1109,8 @@ static void bk_init(const Scene *s, const unsigned char *blob);
 static void kp_init(const Scene *s, const unsigned char *blob), kp_rebind(const Scene *s), update_kp(void), kp_draw(void); /* koopa.inc */
 static int kp_blow(V3 c, float r, V3 *at); /* koopa.inc: a blow (sendMsgToEnemyAttackBlow) on Koopa's sensors */
 static int kp_demo(void);
+static int kp_shot(V3 p); /* koopa.inc: a star piece on its push sensors (tryKoopaReflectStarPiece) */
+static int bk_shot(V3 p), tsp_shot(V3 p), sfk_shot(V3 p), ota_shot(V3 p), ota_balls_shot(V3 p);
 static int bk_demo(void);
 enum { TN_WAITPLAYER, TN_GATEOPEN, TN_COCOON, TN_COCOONBREAK, TN_1STSTART, TN_1STJUMP, TN_ACTION1ST, TN_1STEND, TN_2NDSTART,
        TN_ACTION2ND, TN_DEATH, TN_WAITDEMO, TN_END };
@@ -1161,6 +1167,7 @@ static void tsp_scene(const Scene *s);
 static int tsp_test(int f);
 int bsb_shot(V3 at);
 int kj_jr_shot(V3 at);
+static int kj_shells_shot(V3 p); /* koopajr_ship.inc */
 static void spider_thread_scene(const Scene *s);
 static void st_flag_alloc(void), sy_alloc(void); /* statics.inc, syati.inc: their tables, from game_init */
 #define MAX_OROCKS 4
@@ -1876,7 +1883,8 @@ typedef struct { int c, alive, nrv, step, railpt, on_ground, on_wall, bind, air,
  * rebound) and misfires at 45 (a weak shake / rumble, MisFire, SE_EM_KILLER_MISS_FIRE). IronCannonShell: base scale 1.3 (binder
  * 75, attack 60 x it). ponytail: no launcher Shot clip (drawn static) */
 #define SHELLS_PER 3
-typedef struct { V3 pos, vel, dir; int row, t, state, smoke; u32 lv; } Shell; /* state 0 none, 1 flying, 2 stomped; smoke: LocusSmoke on */
+typedef struct { V3 pos, vel, dir; int row, t, state, smoke, coin; u32 lv; } Shell; /* state 0 none, 1 flying, 2 stomped; smoke: LocusSmoke on;
+                                                                               * coin: its declareCoin(1) given */
 static Shell *shells;
 static int nshells;
 static const Model *m_shell;
@@ -3197,6 +3205,9 @@ void game_init(const Scene *s, const unsigned char *blob)
     int ntspots = count_type("TreasureSpot", 0) + count_type("CoinFlower", 0); /* a coin each when shot */
     for (u32 i = 0, tb = scene_type(s, "ItemBubble"); i < s->nobjs; i++) /* ItemBubble's coins (arg0 0, arg1 of them) */
         if (s->objs[i].type == (int)tb && s->objs[i].arg[0] <= 0) ntspots += s->objs[i].arg[1] > 1 ? s->objs[i].arg[1] : 1;
+    int nshell_coins = SHELLS_PER * (count_type("IronCannonLauncherPoint", 0) + count_type("IronCannonLauncher", 0)) + 18 * count_type("KoopaJrShip", 0); /* KoopaJrShipCannonShell: declareCoin 1 (KJ_SHELLS a ship) */
+    box_coins += nshell_coins;
+    ncoins += nshell_coins;
     box_coins += nkuribo + ntspots + count_type("CoinBox", 0) + 20 * count_type("Polta", 0); /* (Polta: declareCoin 20) */ /* each drops a coin (appearCoinPop; CoinBox: declareCoin 1) */
     ncoins += count_type("CoinBox", 0);
     ncoins += nkuribo + ntspots + 20 * count_type("Polta", 0);
@@ -4803,6 +4814,19 @@ static void update_killers(void)
         }
     }
 }
+/* HomingKiller::receiveMsgPlayerAttack: a star piece (30) on its body (cBodyHitSensorRadius 70, cBodyHitSensorOffset
+ * 10 behind, x its scale) is reflected unless isInactive (Appear, Break): 1 reflected */
+static int killer_shot(V3 p)
+{
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        if (!in->killer || !row_shown(in->row) || row_turn[in->row] == 0 || row_turn[in->row] == 3) continue;
+        const Killer *k = killer_of(in->row);
+        float s = in->killer == 3 ? in->s : 1.0f;
+        if (k && vlen(vsub(p, vsub(k->pos, vmul(k->front, 10.0f * s)))) <= 70.0f * s + 30.0f) return 1;
+    }
+    return 0;
+}
 
 /* The pickups' groups, a frame (their rows have no instance).
  * StarPieceGroup.cpp (StarPieceGroup / StarPieceFlow): arg5 (_A4; a group only) counts down from the frame the group
@@ -5358,6 +5382,18 @@ static void biri_group(const Inst *from, int start)
         if (!start && row_turn[q->row] == 1) { row_turn[q->row] = 4; row_step[q->row] = 0; }
         else if (start && row_turn[q->row] != 1) { row_turn[q->row] = 1; row_step[q->row] = 0; }
     }
+}
+/* Birikyu::receiveMsgPlayerAttack: a star piece (30) on its body (120 x scale, Birikyu 50) is always reflected
+ * (isMsgStarPieceReflect): 1 reflected */
+static int biri_shot(V3 at)
+{
+    FOR_KIND(i, biri) {
+        const Inst *in = &insts[i];
+        if (!in->biri || !row_shown(in->row) || !row_turn[in->row]) continue;
+        float rad = (in->biri == 1 ? 120.0f : 50.0f) * sc->objs[in->row].scale[0];
+        if (vlen(vsub(at, v3(in->m[12], in->m[13], in->m[14]))) <= rad + 30.0f) return 1;
+    }
+    return 0;
 }
 
 static void update_birikyu(void)
@@ -13165,6 +13201,62 @@ static void update_orocks(void)
 }
 
 static void ota_pose(void);
+/* OtaKingLongFoot's sensors Foot14 / 12 / 10 / 08 / 06 / 05 (cFoot14SensorRadius.. and offsets) at their joints */
+static const int ota_lsj[6] = {12, 10, 8, 6, 4, 3};
+static const float ota_lsr[6] = {50, 90, 110, 150, 150, 150}, ota_lso[6][3] = {{50, 0, 20}, {75, 0, 20}, {125, 0, 0}, {125, 0, -40}, {100, 0, -30}, {80, 0, -40}};
+static V3 ota_lfoot_sp(int k, int q)
+{
+    float fm[16], jm[16];
+    ota_lfoot_mtx(k, fm);
+    mat_mul(jm, fm, ota.lfoot[k]->world[ota_lsj[q]]);
+    return v3(jm[12] + jm[0] * ota_lso[q][0] + jm[4] * ota_lso[q][1] + jm[8] * ota_lso[q][2],
+              jm[13] + jm[1] * ota_lso[q][0] + jm[5] * ota_lso[q][1] + jm[9] * ota_lso[q][2],
+              jm[14] + jm[2] * ota_lso[q][0] + jm[6] * ota_lso[q][1] + jm[10] * ota_lso[q][2]);
+}
+/* a star piece (30): OtaKing::receiveMsgPlayerAttack on its body / face (400; isSensorBodyOrFace) and
+ * OtaKingLongFoot::receiveMsgPlayerAttack on a shown foot's sensors reflect it and start that one's scale controller's
+ * hit reaction (isMsgStarPieceReflect: startHitReaction): 1 reflected */
+static int ota_shot(V3 p)
+{
+    if (ota.row < 0 || ota.nrv == OTA_WAITONSWITCH || ota.nrv == OTA_APPEARSTAR || ota.nrv == OTA_DEAD) return 0;
+    if (vlen(vsub(p, vadd(ota.pos, vmul(ota.up, 150.0f)))) <= 400.0f + 30.0f || vlen(vsub(p, ota_joint(4, v3(0, 0, 0)))) <= 400.0f + 30.0f) {
+        ota.ascn[0] = ASC_HIT; ota.asct[0] = -1;
+        return 1;
+    }
+    for (int k = 0; k < 4; k++) {
+        if (!ota.lnrv[k] || !m_otalfoot || !m_otalfoot->skin || !ota.lfoot[k] || ota.lfoot[k]->skin != m_otalfoot->skin) continue;
+        for (int q = 0; q < 6; q++)
+            if (vlen(vsub(p, ota_lfoot_sp(k, q))) <= ota_lsr[q] + 30.0f) { ota.ascn[1 + k] = ASC_HIT; ota.asct[1 + k] = -1; return 1; }
+    }
+    return 0;
+}
+/* the FireBalls and CocoNutBalls of OtaKing and the OtaRocks: a star piece on a FireBall (cSensorRadius 40) kills it
+ * (FireBall::receiveMsgPlayerAttack: isMsgStarPieceAttack, kill: SE_OJ_FIRE_BALL_BREAK): 1; on a CocoNutBall's body (40)
+ * it is reflected (CocoNutBall::receiveMsgPlayerAttack: isSensorBody, isMsgStarPieceReflect): 2; else 0 */
+static int ota_balls_shot(V3 p)
+{
+    for (int k = -1; k < norocks; k++) {
+        if (k < 0 && ota.row < 0) continue;
+        int nf = k < 0 ? OTA_FIRES : 3, nb = k < 0 ? OTA_BALLS : 4;
+        for (int f = 0; f < nf; f++) {
+            V3 *fp = k < 0 ? &ota.fire[f].pos : &orocks[k].fire[f].pos;
+            int *alive = k < 0 ? &ota.fire[f].alive : &orocks[k].fire[f].alive;
+            if (*alive && vlen(vsub(p, *fp)) <= 40.0f + 30.0f) { se_start(SE_OJ_FIRE_BALL_BREAK, &fp->x); *alive = 0; return 1; }
+        }
+        for (int i = 0; i < nb; i++) {
+            int st = k < 0 ? ota.ball[i].state : orocks[k].ball[i].state;
+            V3 bp = k < 0 ? ota.ball[i].pos : orocks[k].ball[i].pos;
+            if (st && vlen(vsub(p, bp)) <= 40.0f + 30.0f) return 2;
+        }
+    }
+    return 0;
+}
+static void ota_asc_scale(float m[16], int i) /* calcAndSetBaseMtx: setBaseScale(mScaleController->_C x mScale) */
+{
+    if (ota.ascn[i] == ASC_STOP || ota.ascy[i] <= 0.0f) return;
+    float sy = ota.ascy[i], sx = sqrtf(1.0f / sy);
+    for (int j = 0; j < 3; j++) { m[j] *= sx; m[4 + j] *= sy; m[8 + j] *= sx; }
+}
 static void update_ota(void)
 {
     if (ota.row < 0 || ota.nrv == OTA_DEAD) return;
@@ -13186,6 +13278,7 @@ static void update_ota(void)
             ota.turn = d > 0 ? fminf(ota.turn + 0.003f, 1.0f) : fmaxf(ota.turn - 0.003f, -1.0f);
         } else { ota.yaw = a; ota.turn = 0; }
     }
+    asc_core(&ota.ascn[0], &ota.asct[0], &ota.ascy[0], &ota.ascv[0], asc_def); /* control: mScaleController->updateNerve */
     ota.f = vnorm(ota_rot(ota.f0, ota.up, ota.yaw));
     V3 body = vadd(ota.pos, vmul(ota.up, 150.0f)), face = ota_joint(4, v3(0, 0, 0)); /* "body" cSensorOffset, "face" at Face */
     float throw_ang = ota.yaw - ota_player_angle();
@@ -13340,25 +13433,19 @@ static void update_ota(void)
     /* OtaKingLongFoot (mLongFeet, not Lv2): hidden until the appear demo (Appear held at 0 until its step 3 / 8 / 14 / 18,
      * then played), Wait (from a random frame), Damage when its foot sensors (Foot14 / 12 / 10 / 08 / 06 / 05, 50 to 150)
      * burn Mario (sendMsgEnemyAttackFire), Down at its step in the down demo, gone with the star */
-    static const int lstep[4] = {3, 8, 14, 18}, sj[6] = {12, 10, 8, 6, 4, 3};
-    static const float sr[6] = {50, 90, 110, 150, 150, 150}, so[6][3] = {{50, 0, 20}, {75, 0, 20}, {125, 0, 0}, {125, 0, -40}, {100, 0, -30}, {80, 0, -40}};
+    static const int lstep[4] = {3, 8, 14, 18};
     if (ota.nrv == OTA_WAITONSWITCH) for (int k = 0; k < 4; k++) if (ota.lnrv[k] != 0) ota_lfoot(k, 0, "appear");
     for (int k = 0; k < 4; k++) {
         ota.lt[k]++;
         if (ota.lnrv[k] == 2 && ota.lt[k] > 1 && ota.lfoot[k]->done) ota_lfoot(k, 1, "wait"); /* setNerveAtBckStopped */
         if (ota.lnrv[k] == 4 && ota.lt[k] == lstep[k] + 1) ota_lfoot(k, 4, "down");
         if (ota.lnrv[k] == 1 && m_otalfoot && m_otalfoot->skin && ota.lfoot[k]->skin == m_otalfoot->skin && !mario->hurt_timer) {
-            float fm[16];
-            ota_lfoot_mtx(k, fm);
             for (int q = 0; q < 6; q++) {
-                float jm[16];
-                mat_mul(jm, fm, ota.lfoot[k]->world[sj[q]]);
-                V3 sp = v3(jm[12] + jm[0] * so[q][0] + jm[4] * so[q][1] + jm[8] * so[q][2],
-                           jm[13] + jm[1] * so[q][0] + jm[5] * so[q][1] + jm[9] * so[q][2],
-                           jm[14] + jm[2] * so[q][0] + jm[6] * so[q][1] + jm[10] * so[q][2]);
-                if (vlen(vsub(c, sp)) < sr[q] + HIT_BODY_R) { mario_attack(ATK_FIRERUN, sp); ota_lfoot(k, 2, "damage"); break; }
+                V3 sp = ota_lfoot_sp(k, q);
+                if (vlen(vsub(c, sp)) < ota_lsr[q] + HIT_BODY_R) { mario_attack(ATK_FIRERUN, sp); ota_lfoot(k, 2, "damage"); break; }
             }
         }
+        asc_core(&ota.ascn[1 + k], &ota.asct[1 + k], &ota.ascy[1 + k], &ota.ascv[1 + k], asc_def); /* OtaKingLongFoot::control */
     }
     /* attackSensor: body / face touching Mario: NearAttack in the attacking nerves, else a push */
     float db = vlen(vsub(c, body)), df = vlen(vsub(c, face));
@@ -13477,6 +13564,24 @@ static V3 sambo_joint(int k, const Inst *in, int j, V3 off)
 static V3 sambo_head_pos(int k, const Inst *in)
 {
     return sambos[k].hnrv == CH_CONNECTED ? sambo_joint(k, in, 3, v3(60.0f * sambos[k].s, 0, 0)) : vadd(sambos[k].hpos, vmul(sambos[k].up, 60.0f * sambos[k].s));
+}
+/* CocoSambo / CocoSamboHead::receiveMsgPlayerAttack: a star piece (30) on its spines (80 x scale) or its head (100 x
+ * scale; its sensors off from HideWait / RecoverWait to the next Appear) is reflected unless it is dying (PressY, Blow:
+ * tryStarPieceReflect, isMsgStarPieceReflect): 1 reflected. ponytail: its AnimScaleController's hit reaction left out
+ * (no scale controller here) */
+static int sambo_shot(V3 p)
+{
+    for (int k = 0; k < nsambos; k++) {
+        const Inst *in = row_inst(sambos[k].row);
+        if (!in || !row_shown(sambos[k].row) || sambos[k].nrv == CS_DEAD || sambo_dying(k)) continue;
+        int head = sambos[k].nrv != CS_HIDEWAIT && sambos[k].nrv != CS_RECOVERWAIT && sambos[k].nrv != CS_RECOVER;
+        for (int j = 0; j < 4; j++) {
+            if (j == 3 && !head) continue;
+            V3 sp = j < 3 ? sambo_joint(k, in, j, v3(40.0f * sambos[k].s, 0, 0)) : sambo_head_pos(k, in);
+            if (vlen(vsub(p, sp)) <= (j < 3 ? 80.0f : 100.0f) * sambos[k].s + 30.0f) return 1;
+        }
+    }
+    return 0;
 }
 static void sambo_head_mtx(int k, const Inst *in, float m[16]) /* CocoSamboHead's base matrix */
 {
@@ -32203,6 +32308,12 @@ static V3 sbm_turn(V3 v, V3 to, float deg);
 static void w_move_turn(Kuribo *k, V3 dir, float accel, float grav, float fric, float turn);
 static void bbd_up_from_ground(Kuribo *k, float v);
 static void bbd_bomb_kill(int i) { bbd_b[i].on = 0; } /* kill: deleteEffect LocusSmoke */
+static int bbd_bomb_shot(V3 p) /* BombBirdBomb::receiveMsgPlayerAttack: a star piece on its body (60; off in Explosion) is reflected */
+{
+    for (int i = 0; i < BBD_BOMBS; i++)
+        if (bbd_b[i].on && bbd_b[i].nrv != BDB_EXPLOSION && vlen(vsub(p, bbd_b[i].pos)) <= 60.0f + 30.0f) return 1;
+    return 0;
+}
 static void bbd_kill_bombs(const Kuribo *k) /* killAllBomb */
 {
     for (int i = 0; i < BBD_BOMBS; i++) if (bbd_b[i].on && bbd_b[i].owner == (int)(k - kuribo)) bbd_bomb_kill(i);
@@ -33335,6 +33446,24 @@ static void mhill_piece(int h, V3 pos, V3 up, V3 f) /* appearPiece */
     o->alive[o->next] = 1; o->age[o->next] = 0;
     se_start(SE_EM_MOGHILL_APPEAR, &pos.x);
     o->next = (o->next + 1) % o->n;
+}
+/* MogucchiHillPiece::receiveMsgPlayerAttack: a star piece (30) on a mound (120 at 60 up) not done crumbling breaks it
+ * (isMsgStarPieceAttack: SE_EM_MOGHILL_BREAK, destroy: Break): 1 taken */
+static int mhill_shot(V3 at)
+{
+    for (int h = 0; h < nmhills; h++) {
+        typeof(&mhills[0]) o = &mhills[h];
+        for (int i = 0; i < o->n; i++) {
+            if (!o->alive[i] || vlen(vsub(at, vadd(o->pos[i], vmul(o->up[i], 60.0f)))) > 120.0f + 30.0f) continue;
+            se_start(SE_EM_MOGHILL_BREAK, &o->pos[i].x);
+            float m[16];
+            basis_matrix(m, o->pos[i], o->up[i], o->f[i], 0);
+            fx_named("MogucchiHill", "Break", m, NULL, NULL);
+            o->alive[i] = 0;
+            return 1;
+        }
+    }
+    return 0;
 }
 static void mhill_update(int h) /* the mounds: crumbling, Mario on them */
 {
@@ -48764,6 +48893,19 @@ static void shell_explode(Shell *o) /* explosion() */
     se_start(SE_EM_KILLER_EXPLOSION, &o->pos.x);
     o->state = 0;
 }
+/* KoopaJrShipCannonShell::receiveMsgPlayerAttack: a star piece on its body (75) flying or down: appearCoinPop (its one
+ * declared coin), explosion (isMsgStarPieceAttack): 1 taken */
+static int shell_shot(V3 p)
+{
+    for (int i = 0; i < nshells; i++) {
+        Shell *o = &shells[i];
+        if (!o->state || vlen(vsub(p, o->pos)) > 75.0f + 30.0f) continue;
+        if (!o->coin) { pop_coins(o->pos, up_at(o->pos, mario->up), 1); o->coin = 1; }
+        shell_explode(o);
+        return 1;
+    }
+    return 0;
+}
 static void shell_misfire(Shell *o) /* misfire() */
 {
     camera_shake(SHAKE_WEAK); pad_rumble(RUMBLE_WEAK);
@@ -50574,7 +50716,7 @@ static void update_cursor(void)
  * walking enemies stagger (Kuribo.cpp requestStagger: KURIBO_STUN 180 frames), Takobo stuns 240 (StunStart), a
  * MechanicKoopaMini turns to SpinHit then fires, a free Karikari is blown out (dies), a Kiraira explodes; HomingKiller
  * and meteors only reflect it (isMsgStarPieceReflect). ponytail: no shooter effect / sound, no piece cost if none
- * are left, PackunPetit and JumpSpider ignore it */
+ * are left */
 static void butler_lock_on(V3 o, V3 d, V3 *aim);
 static void gw_lock_on(V3 o, V3 d, V3 *aim, float *best);
 /* StarPieceShooter::attackSensor: of the MapObj / Enemy sensors under the pointer that answer isMsgLockOnStarPieceShoot,
@@ -50600,6 +50742,8 @@ static void obj_lock_on(V3 o, V3 d, V3 *aim)
         if (insts[k].punch && row_turn[insts[k].row] != 4 && row_shown(insts[k].row)) lock_on(o, d, insts[k].head, 70.0f, aim, &best);
     gw_lock_on(o, d, aim, &best); /* RunawayRabbit */
 }
+static int walker_lock_on(V3 o, V3 d, V3 *aim);
+static int lock_target(int tgt, V3 *c);
 static void shoot_piece(void)
 {
     if (got_pieces <= 0) { se_start(SE_SY_CS_NO_PIECE, NULL); return; } /* CS_NO_SPIECE's fallback */
@@ -50609,14 +50753,17 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
-    obj_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: TreasureSpot, PunchingKinoko, RunawayRabbit */
-    butler_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: the Butler takes the shot */
+    int tgt = walker_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: an enemy takes the shot */
+    if (!tgt) obj_lock_on(o, d, &aim); /* TreasureSpot, PunchingKinoko, RunawayRabbit (ponytail: an enemy
+                                       * under the pointer wins over a nearer object, not the nearest of all) */
+    if (!tgt) butler_lock_on(o, d, &aim); /* the Butler too */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
             shots[i].pos = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
             shots[i].vel = vmul(vnorm(vsub(aim, shots[i].pos)), 40.0f);
             shots[i].t = 1;
             shots[i].col = piece_colour_next(); /* MarioAccess: MR::getDeadStarPiece */
+            shots[i].tgt = tgt;
             got_pieces--;
             se_start(SE_SY_CS_STAR_PIECE_SHOOT, NULL); /* CS_STARDUST_SHOOT's fallback */
             pad_rumble(RUMBLE_MIDDLE); /* StarPieceShooter::tryShoot */
@@ -50706,7 +50853,10 @@ static void update_shots(void)
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &shots[i];
         if (!s->t) continue;
-        if (++s->t > 60) { s->t = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
+        if (++s->t > 60) { s->t = s->tgt = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
+        V3 tc;
+        if (s->tgt && !lock_target(s->tgt, &tc)) s->tgt = 0; /* (gone) */
+        if (s->tgt) s->vel = vmul(vnorm(vsub(tc, s->pos)), 40.0f); /* throwToTarget: drawn to the locked-on sensor (exeThrow's mTargetSensor) */
         s->pos = vadd(s->pos, s->vel);
         int hit = 0;
         for (int k = 0; k < nkuribo && !hit; k++) {
@@ -50717,6 +50867,13 @@ static void update_shots(void)
             if (e->kind == WALK_TERESA) { if (!e->lvt[0] && vlen(vsub(s->pos, e->pos)) <= 85.0f * sc->objs[e->row].scale[0] && ts_star(e)) hit = 1; continue; } /* isMsgLockOnStarPieceShoot: isEnableStarPieceStop, Stop */
             if (e->kind == WALK_MERAMERA) { if (vlen(vsub(s->pos, e->pos)) <= 55.0f * w_scale(e) && mm_star(e)) hit = 1; continue; } /* its body 55: isMsgStarPieceAttack */
             if (e->kind == WALK_MERAKING) { hit = mk_shot(s->pos); continue; } /* its ices, its body (isMsgStarPieceReflect) */
+            if (e->kind == WALK_DHARMA) { if (ds_shot(e, s->pos)) hit = 2; continue; } /* its parts: isMsgStarPieceReflect */
+            if (e->kind == WALK_MOGU && e->bshow == 2 && vlen(vsub(s->pos, e->bpos)) <= 80.0f + 30.0f) { /* MoguStone in Throw:
+                * isMsgStarPieceAttack: Break, SE_BM_ICEMERAKING_STONE_BREAK, kill */
+                mg_stone_break(e, SE_BM_ICEMERAKING_STONE_BREAK);
+                hit = 1;
+                continue;
+            }
             if (e->kind == WALK_BEGOLAUNCH || vlen(vsub(s->pos, vadd(e->pos, vmul(e->up, 50.0f)))) > 90.0f) continue; /* (BegomanLauncher: no sensor) */
             hit = 1;
             if (e->kind == WALK_TAKOBO) { /* isMsgStarPieceAttack: StunStart (not while pressed / blown) */
@@ -50802,6 +50959,7 @@ static void update_shots(void)
         if (!hit && bk_shot(s->pos)) hit = 1; /* Banekiti: isMsgStarPieceAttack (banekiti.inc) */
         if (!hit && sy_shot(s->pos)) hit = 2; /* Syati: isMsgStarPieceReflect (syati.inc) */
         if (!hit && kj_jr_shot(s->pos)) hit = 2; /* KoopaJr (NPCActor): isMsgStarPieceReflect */
+        if (!hit) hit = kj_shells_shot(s->pos); /* KoopaJrShip's shells, main shells, HomingKillers */
         if (!hit && km_shot(s->pos)) hit = 1; /* KameckFireBall */
         if (!hit) hit = pol_shot(s->pos); /* PoltaRock: isMsgStarPieceAttack; Polta: isMsgStarPieceReflect */
         if (!hit && bgb_shot(s->pos)) hit = 2; /* BigBubble: isMsgStarPieceReflect */
@@ -50812,8 +50970,21 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
+        if (!hit && killer_shot(s->pos)) hit = 2; /* HomingKiller: isMsgStarPieceReflect */
+        if (!hit && biri_shot(s->pos)) hit = 2; /* Birikyu: isMsgStarPieceReflect */
+        if (!hit && shell_shot(s->pos)) hit = 1; /* KoopaJrShipCannonShell: isMsgStarPieceAttack */
+        if (!hit && kp_shot(s->pos)) hit = 2; /* Koopa: tryKoopaReflectStarPiece */
+        if (!hit && bk_shot(s->pos)) hit = 2; /* BossKameck: isMsgStarPieceReflect */
+        if (!hit && tsp_shot(s->pos)) hit = 2; /* TombSpider: isMsgStarPieceReflect */
+        if (!hit && sfk_shot(s->pos)) hit = 2; /* SkeletalFishBoss (its head), SkeletalFishGuard: isMsgStarPieceReflect */
+        if (!hit && ota_shot(s->pos)) hit = 2; /* OtaKing, OtaKingLongFoot: isMsgStarPieceReflect */
+        if (!hit) hit = ota_balls_shot(s->pos); /* FireBall: isMsgStarPieceAttack; CocoNutBall: isMsgStarPieceReflect */
+        if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
+        if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
+        if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
+        if (!hit && sf_shot(s->pos)) hit = 2; /* SkeletalFishBaby: isMsgStarPieceReflect */
         if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle, MeteorStrike, KeySwitch, PressureBase, ElectricBall */
-        if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
+        if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
             if (!in->ibubble || !row_shown(in->row) || vlen(vsub(s->pos, bubble_pos(in))) > 120.0f * 1.2f * sc->objs[in->row].scale[0]) continue;
@@ -50867,7 +51038,7 @@ static void update_shots(void)
             float d;
             if (hit == 2) se_start(in_water(s->pos, up_at(s->pos, mario->up), &d) ? SE_OJ_STAR_PIECE_REFLECT_W : SE_OJ_STAR_PIECE_REFLECT, &s->pos.x);
             else { if (hit) se_start(SE_OJ_STAR_PIECE_HIT_ENEMY, &s->pos.x); piece_break(s->pos); }
-            s->t = 0;
+            s->t = s->tgt = 0;
         }
     }
     npc_nsens = 0; /* the NPCs' sensors of this frame (npc_react lists them again) */
@@ -61168,6 +61339,13 @@ static void bk_barrier(int on) /* BossKameckBarrier appear / kill */
 static void bk_start_move(void) { bk_bset(bk.vs2 ? BKB_HIDESTART : BKB_MOVE); }
 static int bk_enable(void) { int n = bk.bn; return n == BKB_WAIT || n == BKB_MOVE || n == BKB_HIDESTART || n == BKB_HIDEEND || n == BKB_SUMMONWAIT || n == BKB_SUMMON || n == BKB_ATTACKWAIT || n == BKB_ATTACK; } /* isEnableDamage / isEnableGuard */
 static void bk_drop_beam(void) { if (bk.beam >= 0) kmb_kill(bk.beam); bk.beam = -1; }
+/* BossKameckStateBattle::receiveMsgPlayerAttack (the sequencer's battle levels): a star piece on its body (300) is
+ * reflected (isMsgStarPieceReflect); not while it is hidden (Move: its sensors off) */
+static int bk_shot(V3 p)
+{
+    int battle = bk.seq >= BKQ_LV1 && bk.seq <= BKQ_LV4 && bk.seq != BKQ_POWERUP;
+    return bk.row >= 0 && !bk.dead && battle && !bk.hidden && vlen(vsub(p, bk.pos)) <= 300.0f + 30.0f;
+}
 static int bk_jet_hit(V3 p) /* receiveMsgPlayerAttack isMsgJetTurtleAttack: requestDamage (body 300) */
 {
     if (bk.row < 0 || bk.dead || bk.bn == BKB_DEAD || !bk_enable() || vlen(vsub(p, bk.pos)) > 300.0f + 60.0f) return 0;
@@ -61491,6 +61669,78 @@ int game_test_bk(int frame)
 #include "clip_area.inc" /* ClipArea*, ClipFieldSwitch, FallOutFieldDraw, SimpleClipPartsObj, ClipAreaDropLaser: ca_* */
 #include "dharma.inc" /* DharmaSambo: ds_*, game_test_ds */
 #include "statics.inc" /* placed classes once drawn still (Flag ...): st_* */
+
+/* StarPieceShooter::attackSensor: the walkers whose receiveMsgPlayerAttack takes isMsgLockOnStarPieceShoot, each with
+ * the nerves it refuses it in (KuriboMini isDown, KoteBug Blow / StampDeath / OverturnFall / Overturn, Meramera
+ * isAffectedSpin, PackunPetit TrampleDown / PunchDown, SamboHead HitBlow / StampDeath / StampFall / WaitUnderGround /
+ * Hide, StinkBugSmall HipDropDown, StringSpider Spinned / TrampleFall / Blow, Takobo HitPunch / Press, Teresa
+ * isEnableStarPieceStop, JumpSpider HitBlow / StampDeath / StampFall, Gesso PunchDown); the others (Petari, Unizo,
+ * Poihana, Kanina, BombHei, Snakehead, the Begoman boss, Nokonoko...) never lock on; Mogu's MoguStone in Throw does */
+static int walker_takes_lock_on(const Kuribo *e)
+{
+    switch (e->kind) {
+    case WALK_KURIBO: case WALK_METBO: case WALK_TAKOHEI: case WALK_TERESAW: case WALK_KARIKARI: case WALK_KABOKURI:
+    case WALK_KAMECK: case WALK_BASABASA: case WALK_BOMBBIRD: case WALK_BEGOBABY: case WALK_BEGOSPIKE:
+    case WALK_BEGOSPRING: case WALK_JELLYFISH: case WALK_JELEC: return 1;
+    case WALK_KMINI: return !kn_in(e, KNB(KN_FLATDOWN) | KNB(KN_HIPDROPDOWN) | KNB(KN_PRESSDOWN) | KNB(KN_BLOWDOWN));
+    case WALK_KOTEBUG: return e->nrv != KT_BLOW && e->nrv != KT_STAMPDEATH && e->nrv != KT_OVERTURNFALL && e->nrv != KT_OVERTURN;
+    case WALK_MERAMERA: return mm_affected_spin(e);
+    case WALK_PACKUN: return e->nrv != PN_TRAMPLEDOWN && e->nrv != PN_PUNCHDOWN;
+    case WALK_SAMBOHEAD: return e->nrv != SH_HITBLOW && e->nrv != SH_STAMPDEATH && e->nrv != SH_STAMPFALL && e->nrv != SH_WAITUNDER && e->nrv != SH_HIDE;
+    case WALK_STINKBUG: return e->nrv != SBS_HIPDROPDOWN;
+    case WALK_STRSPIDER: return e->nrv != SR_SPINNED && !ss_down(e);
+    case WALK_TAKOBO: return e->nrv != TN_HITPUNCH && e->nrv != TN_PRESS;
+    case WALK_TERESA: return !e->lvt[0] && ts_can_stop(e);
+    case WALK_SPIDER: return e->nrv != JS_HITBLOW && e->nrv != JS_STAMPDEATH && e->nrv != JS_STAMPFALL;
+    case WALK_GESSO: return e->nrv != GE_PUNCHDOWN;
+    case WALK_MOGU: return e->bshow == 2; /* its MoguStone, in Throw */
+    default: return 0;
+    }
+}
+/* the sensor a shot meets on a walker (update_shots': Teresa's body 85, Meramera's 55, else 90 at 50 up) */
+static V3 walker_lock_sensor(const Kuribo *e, float *r)
+{
+    if (e->kind == WALK_TERESA) { *r = 85.0f * sc->objs[e->row].scale[0]; return e->pos; }
+    if (e->kind == WALK_MERAMERA) { *r = 55.0f * w_scale(e); return e->pos; }
+    if (e->kind == WALK_MOGU) { *r = 80.0f; return e->bpos; } /* the MoguStone's body (80 x its scale) */
+    *r = 90.0f;
+    return vadd(e->pos, vmul(e->up, 50.0f));
+}
+/* the locked-on sensor's place now (tgt: a walker's index + 1, a cannon shell's -(index + 1)): 0 gone */
+static int lock_target(int tgt, V3 *c)
+{
+    float r;
+    if (tgt < 0) { const Shell *o = &shells[-tgt - 1]; *c = o->pos; return o->state != 0; }
+    const Kuribo *e = &kuribo[tgt - 1];
+    if (e->state == KURIBO_DEAD || !row_shown(e->row) || (e->kind == WALK_MOGU && e->bshow != 2)) return 0; /* (its stone gone) */
+    *c = walker_lock_sensor(e, &r);
+    return 1;
+}
+/* the pointer's search sensor (5) on a walker's sensor or a KoopaJrShipCannonShell's body (75: it takes the lock-on in
+ * any nerve): the nearest along the pointer's ray takes the shot, aimed at its sensor (shoot: throwToTarget). Returns
+ * its target (lock_target), 0 none. ponytail: the ray against the sensor
+ * sphere stands for the pointer's depth point (calcShootGoalUsingPointingDepth), nearest along it for the nearest */
+static int walker_lock_on(V3 o, V3 d, V3 *aim)
+{
+    int best = 0;
+    float bt = 1e9f, lim = vlen(vsub(*aim, o)); /* (not past the map the ray meets) */
+    for (int k = 0; k < nkuribo; k++) {
+        const Kuribo *e = &kuribo[k];
+        if (e->state == KURIBO_DEAD || !row_shown(e->row) || !walker_takes_lock_on(e)) continue;
+        float r;
+        V3 c = walker_lock_sensor(e, &r), to = vsub(c, o);
+        float t = vdot(to, d);
+        if (t > 0 && t < bt && t - r <= lim && vlen(vsub(to, vmul(d, t))) <= r + 5.0f) { bt = t; best = k + 1; *aim = c; }
+    }
+    for (int i = 0; i < nshells; i++) {
+        const Shell *sh = &shells[i];
+        if (!sh->state) continue;
+        V3 to = vsub(sh->pos, o);
+        float t = vdot(to, d);
+        if (t > 0 && t < bt && t - 75.0f <= lim && vlen(vsub(to, vmul(d, t))) <= 75.0f + 5.0f) { bt = t; best = -(i + 1); *aim = sh->pos; }
+    }
+    return best;
+}
 
 /* MapObjActor::appear (MapObjActor.cpp:69): a MapObjActor shown by its SW_APPEAR (syncStageSwitchAppear: also when it
  * is on at the start) or by its demo's appear action emits its Appear effect, plays its StageEffect start SE (not
@@ -61917,6 +62167,15 @@ static void tsp_sensors(void)
     float a = (tsp.rotz - 90.0f) * 0.0174533f;
     tsp_attack_pos(&tsp.spos[TSS_ATK], tsp.pos, v3(cosf(a), sinf(a), 0));
     for (int k = 0; k < 3; k++) { tsp_vital_mtx(k, m); tsp.spos[TSS_VITAL + k] = v3(m[12], m[13], z); }
+}
+/* TombSpider::receiveMsgPlayerAttack: a star piece (30) on any of its valid sensors is reflected (isMsgStarPieceReflect).
+ * The Mouth one left out (tsp_sensors: never placed here) */
+static int tsp_shot(V3 p)
+{
+    if (tsp.row < 0 || tsp.hidden) return 0;
+    for (int k = 0; k < TSS_N; k++)
+        if (k != TSS_MOUTH && tsp.sens[k] && vlen(vsub(p, tsp.spos[k])) <= tss_rad[k] + 30.0f) return 1;
+    return 0;
 }
 /* the sling attack's messages to its sensor k (TombSpider::receiveOtherMsg, by nerve) */
 static int tsp_chance_damage(void);
@@ -65195,6 +65454,7 @@ mario_model:
     tsp_draw();
     if (ota.row >= 0 && ota.nrv != OTA_WAITONSWITCH && ota.nrv != OTA_APPEARSTAR && ota.nrv != OTA_DEAD) { /* OtaKing, its feet */
         basis_matrix(m, ota.pos, ota.up, ota.f, 0);
+        ota_asc_scale(m, 0);
         if (m_ota && m_ota->skin && ota.anim->skin == m_ota->skin) draw_skin(m_ota, m, ota.anim);
         else if (m_ota) render_model(m_ota, m, 0x80, 0x80, 0x80);
         for (int k = 0; k < 2 && m_otafoot; k++)
@@ -65218,6 +65478,7 @@ mario_model:
         for (int k = 0; k < 4 && m_otalfoot && m_otalfoot->skin && ota.nrv != OTA_APPEARSTAR; k++) {
             if (!ota.lnrv[k] || !ota.lfoot[k] || ota.lfoot[k]->skin != m_otalfoot->skin) continue; /* hideModel */
             ota_lfoot_mtx(k, m);
+            ota_asc_scale(m, 1 + k);
             draw_skin(m_otalfoot, m, ota.lfoot[k]);
         }
     }

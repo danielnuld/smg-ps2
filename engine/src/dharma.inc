@@ -311,6 +311,19 @@ static void ds_update(Kuribo *k)
         }
     }
 }
+/* DharmaSamboParts::receiveMsgPlayerAttack: a star piece (30) on a part's body (80 x scale at 80 x scale up it) is
+ * reflected unless its host is Killed / TrampleDeath (isMsgStarPieceReflect): 1 reflected */
+static int ds_shot(Kuribo *k, V3 at)
+{
+    int d = ds_of(k);
+    if (d < 0 || k->nrv == DH_KILLED || k->nrv == DH_TRAMPLEDEATH) return 0;
+    float s = w_scale(k);
+    for (int i = 0; i < 4; i++) {
+        const DsPart *p = &ds[d].p[i];
+        if (p->alive && vlen(vsub(at, vadd(p->pos, vmul(p->ax[1], 80.0f * s)))) <= 80.0f * s + 30.0f) return 1;
+    }
+    return 0;
+}
 /* drawn: the host (its Spine joints hidden: hideJoint) and its parts at its joints' FixedPositions */
 static void ds_draw(Kuribo *k, const Model *md, Anim *a)
 {

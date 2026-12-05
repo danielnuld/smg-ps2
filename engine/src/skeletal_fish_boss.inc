@@ -516,6 +516,25 @@ static int sfk_jet_hit(V3 p) /* SkeletalFishBossHead::receiveMsgPlayerAttack (is
     }
     return 0;
 }
+/* a star piece (30): SkeletalFishGuard::receiveMsgPlayerAttack (its head / body 120, not in Kill) and
+ * SkeletalFishBossHead::receiveMsgPlayerAttack (its body and wounds, as sfk_jet_hit's) reflect it (isMsgStarPieceReflect) */
+static int sfk_shot(V3 p)
+{
+    if (sfk.row < 0 || !sfk.alive || sfk.dead) return 0;
+    for (int i = 0; i < 4; i++) {
+        const SfGuard *g = &sfk.g[i];
+        if (!g->alive || g->hidden || g->nrv == SG_KILL || g->nrv == SG_WAIT) continue;
+        if (vlen(vsub(p, g->pos)) <= 120.0f + 30.0f || vlen(vsub(p, vsub(g->pos, vmul(g->d0, 98.0f)))) <= 120.0f + 30.0f) return 1;
+    }
+    if (sfk.hidden || sfk.head_dead || !sfk.hd->skin) return 0;
+    if (vlen(vsub(p, tb_mulp(sfk.head, v3(0, -120.0f, 320.0f)))) <= 400.0f + 30.0f) return 1;
+    for (int k = 0; k < 16; k++) {
+        float jw[16];
+        sfk_joint_w(sfk.hd, sfk.head, sfk_wound[k].jow ? 3 : 0, jw);
+        if (vlen(vsub(p, tb_mulp(jw, vmul(v3(sfk_wound[k].x, sfk_wound[k].y, sfk_wound[k].z), 0.9f)))) <= 270.0f + 30.0f) return 1;
+    }
+    return 0;
+}
 static void update_sfk(void)
 {
     if (sfk.row < 0 || sfk.dead) return;

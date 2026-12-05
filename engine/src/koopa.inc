@@ -2178,6 +2178,17 @@ static int kp_pose(Anim *a, const Model *md, const char *clip, float frame) /* a
     anim_update(a);
     return 1;
 }
+/* KoopaFunction::tryKoopaReflectStarPiece from the battle states' receiveMsgPlayerAttack (KoopaBattleMain,
+ * KoopaBattleStairsBase, KoopaBattleVs3Lv1): a star piece (30) on one of its valid ATYPE_KOOPA_PUSH sensors is
+ * reflected (isMsgStarPieceReflect): 1 reflected */
+static int kp_shot(V3 p)
+{
+    if (kp.row < 0 || !kp.alive) return 0;
+    if (!kp_main_on() && !nv_is(&kp.seq, kp.vs == 3 ? K3_BATTLESTAIRS : KQ_BATTLESTAIRS) && !(kp.vs == 3 && nv_is(&kp.seq, K3_LV1))) return 0;
+    for (int s = 0; s < KS_N; s++)
+        if (kp.sv[s] && kp_sdef[s].type == KPT_PUSH && vlen(vsub(p, kp_sc(s))) <= kp.sens[s][3] + 30.0f) return 1;
+    return 0;
+}
 static void kp_draw(void)
 {
     if (kp.row < 0) return;

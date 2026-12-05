@@ -6,8 +6,7 @@
  * bust 120 / waist 120 / tail 100 hurting Mario strongly (shakeCameraStrong) or pushing him, a thrown shell
  * (isMsgJetTurtleAttack) breaks it: shakeCameraNormal, an air bubble where the shell was, Break (Death BCK, SEs), Dead
  * (10 star pieces at Center, kill: SE, SW_DEAD).
- * ponytail: no Bind (isStarPointerPointing2POnPressButton: no 2P pointer), no AnimScaleController reaction to a star
- * piece (asc_ is the walkers' only), its Shadow.bcsv volume lines (obi1-3) not drawn (one disc a cylinder: enchu00-03
+ * ponytail: no Bind (isStarPointerPointing2POnPressButton: no 2P pointer), its Shadow.bcsv volume lines (obi1-3) not drawn (one disc a cylinder: enchu00-03
  * at Joint00..03, 130 / 100 / 70 / 20, dropped 3000) (its effects: SnakeFish's Swim / Death clip rows, slice.py
  * SKINNED_OBJ; StarPointerHold is the 2P bind's), the base scale left at 1 (no row scales them), no clipping (sphere 500) */
 #define SF_BABIES 12
@@ -30,6 +29,7 @@ typedef struct {
     float wj[4][16];         /* its joints' world matrices (sensors) */
     Anim *anim;
     u32 lv;
+    int ascn, asct; float ascy, ascv; /* mScaleController (defaults): nerve, step, _C.y, _18 */
 } SfBaby;
 static SfBaby sfb[SF_BABIES];
 static int nsfb;
@@ -170,6 +170,7 @@ static void sfb_update(SfBaby *b)
         return;
     }
     }
+    asc_core(&b->ascn, &b->asct, &b->ascy, &b->ascv, asc_def); /* control: mScaleController->updateNerve */
     b->rc.speed = b->speed; /* control */
     sf_rail_update(&b->rc);
     if (b->nrv == SFB_SWIM) b->lv = se_level(SE_EM_LV_SNAKEFISH_SWIM, &b->base[12], b->lv);
@@ -183,6 +184,18 @@ static void sfb_update(SfBaby *b)
         else mario_push_out(sp, sfb_sensor[k].r); /* sendMsgPush */
         break;
     }
+}
+/* SkeletalFishBaby::receiveMsgPlayerAttack: a star piece (30) on one of its sensors is reflected and starts its
+ * scale controller's hit reaction (isMsgStarPieceReflect: startHitReaction): 1 reflected */
+static int sf_shot(V3 p)
+{
+    for (int i = 0; i < nsfb; i++) {
+        SfBaby *b = &sfb[i];
+        if (b->dead || !row_shown(b->row) || !b->rc.p) continue;
+        for (int k = 0; k < 4; k++)
+            if (vlen(vsub(p, sfb_sensor_pos(b, k))) <= sfb_sensor[k].r + 30.0f) { b->ascn = ASC_HIT; b->asct = -1; return 1; }
+    }
+    return 0;
 }
 static int sf_jet_hit(V3 p) /* a thrown JetTurtle at p (isMsgJetTurtleAttack): 1 taken */
 {
@@ -231,7 +244,13 @@ static void sf_draw(void)
             V3 p = v3(b->wj[k][12], b->wj[k][13], b->wj[k][14]);
             draw_shadow(p, up_at(p, v3(0, 1, 0)), v3(b->wj[k][8], b->wj[k][9], b->wj[k][10]), sr[k], sr[k], 0.0f, 50.0f, 3000.0f);
         }
-        draw_skin(md, b->base, b->anim);
+        float bm[16]; /* calcAndSetBaseMtx: setBaseScale(mScaleController->_C) */
+        memcpy(bm, b->base, sizeof bm);
+        if (b->ascn != ASC_STOP && b->ascy > 0.0f) {
+            float sy = b->ascy, sx = sqrtf(1.0f / sy);
+            for (int j = 0; j < 3; j++) { bm[j] *= sx; bm[4 + j] *= sy; bm[8 + j] *= sx; }
+        }
+        draw_skin(md, bm, b->anim);
     }
     sfk_draw();
 }
