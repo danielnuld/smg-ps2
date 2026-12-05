@@ -23,7 +23,8 @@ typedef struct {
     u8 lit;              /* 1 lit material: per-vertex normals, lit on VU1 (render_light); 2 environment-mapped: per-vertex
                           * normals, UVs from them on VU1 (VU1Env, env); 3 camera-lit alpha: per-vertex normals, the alpha
                           * channel lit by GX_LIGHT2 at the camera on VU1 (VU1Air, air) */
-    u8 strip;            /* triangle strips (tools/slice.py strip_batches): 1 VU1Strip (static unlit): per batch s16
+    u8 strip;            /* triangle strips (tools/slice.py strip_batches; 4 VU1RimStrip: as 2 without matrices, static, the
+                          * camera rim in the vertex alpha, rim): 1 VU1Strip (static unlit): per batch s16
                           * pos[n][4] (w = -32768 starts a strip), s16 uv[n][2] if textured, u8 rgba[n][4]; 2 VU1SkinLit
                           * (skinned lit): w = 7 x slot with bit 15 for a start, s8 normal[n][4] before the colours */
     u8 share;            /* a layer pass (tools/slice.py layers) on the strips of the group this many back (a VU1Strip
@@ -44,6 +45,7 @@ typedef struct {
     const float *proj;   /* lit 3 with header byte 14 (VU1AirProj, ProjectionMapAir): the texgen's columns x, y, z (in
                           * position steps) and its constant, 3 floats each: s, t, q of the projected texture */
     float *projm;        /* with proj: those through the BTK's UV matrix (render_proj), VU mem 8..10 and 15 */
+    const float *rim;    /* strip 4 (VU1RimStrip, a camera rim: tools/slice.py rim_fit): (ambient alpha, cap, ., s), VU mem 15 */
     u16 swap[8];         /* its swappable textures (SWAP chunk; [0] its own), scene indices */
     u8 nswap, swap_kind; /* how many; 0 Mario's eyelids (the blink), 1 his ColorChange body / cap (calcAnim) */
     u8 hide;             /* skinned: left out of the draw (its shape hidden by a BVA at its frame: game.c bva_apply) */
@@ -59,7 +61,8 @@ typedef struct {
     u8 nmip, dummy;                  /* PSMT4 mip levels after the base in pix (w >> k by h >> k, each padded to 16); dummy 1: a
                                       * MapDummy texture (slice.py DUMMY_TEX) render_target_capture retargets */
     s16 lod_k;                       /* GS TEX1 K (1/16): LOD = log2(depth) + K */
-    u8 pad[6];
+    u8 tfx;                          /* TEX0 TFX: 0 MODULATE, 3 HIGHLIGHT2 (a camera rim's group, VU1RimStrip) */
+    u8 pad[5];
 } TexEntry; /* 32 bytes, matches slice.py TEXT */
 
 /* SKIN chunk (tools/slice.py skin_entry): bind pose, draw matrices, matrix table per VUMD group. */

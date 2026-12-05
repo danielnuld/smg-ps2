@@ -96,8 +96,10 @@ int blob_add(Scene *s, const u8 *blob)
                 vg->share = q[13];
                 vg->cull = q[15];
                 vg->nswap = 0; vg->swap_kind = 0;
-                md->lit |= vg->lit == 1 ? 1 : vg->lit == 3 ? 2 : 0;
+                md->lit |= vg->lit == 1 ? 1 : vg->lit == 3 || vg->strip == 4 ? 2 : 0; /* rim: the camera (air_matrix) */
                 if (vg->lit == 1) loff &= q[14];
+                vg->rim = vg->strip == 4 ? (const float *)(q + 16) : NULL;
+                if (vg->rim) q += 16; /* its 4 floats after the header (tools/slice.py assets) */
                 vg->env = vg->lit == 2 ? (const float *)(q + 16) : NULL;
                 if (vg->env) { /* its 12-float matrix after the header (tools/slice.py assets) */
                     q += 48;
