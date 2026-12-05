@@ -38398,6 +38398,7 @@ static int w_noclip_b(const Kuribo *k) /* the walkers' invalidateClipping nerves
     if (k->kind == WALK_STRSPIDER) return k->nrv != SR_WAIT; /* endWait: invalidateClipping (validated again in Wait) */
     if (k->kind == WALK_JELLYFISH) return k->nrv == JF_DEATH; /* exeDeath */
     if (k->kind == WALK_MOGUCCHI) return k->nrv == MC_SCATTER || k->nrv == MC_DIE; /* exeScatter: invalidateClipping */
+    if (k->kind == WALK_SAMBOHEAD) return k->nrv == SH_STAMPFALL || k->nrv == SH_STAMPDEATH || k->nrv == SH_HITBLOW; /* exeStampFall / exeStampDeath, SpinHitController::execute */
     return 0;
 }
 static int kr_jet(Kuribo *k) /* isMsgJetTurtleAttack: startBlowHitSound, Broken */
