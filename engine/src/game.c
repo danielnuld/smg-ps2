@@ -50593,10 +50593,11 @@ static int obj_reflect(V3 p)
         const Inst *in = &insts[i];
         int it = in->item;
         int ben = it == ITEM_ONEUP || it == ITEM_LIFEUP || it == ITEM_INVINCIBLE;
-        if (!(ben || (it == ITEM_QCOIN && in->row != qth.row)) || row_dead[in->row] || !row_shown(in->row)) continue;
+        if (!(ben || it == ITEM_STAR || (it == ITEM_QCOIN && in->row != qth.row)) || row_dead[in->row] || !row_shown(in->row)) continue;
         if (ben && (row_turn[in->row] == 4 || (in->invisible && row_turn[in->row] == 1))) continue; /* (update_items: not takeable) */
+        if (it == ITEM_STAR) { int state = 3; if (star_wait[in->row]) star_pos(in, &state); if (state != 3) continue; } /* PowerStar: exeWait's validateHitSensors */
         float r;
-        V3 c = item_sensor(in, &r); /* BenefitItemObj: body 50 at 50 up; QuestionCoin: binder 150 x scale at 210 x scale up */
+        V3 c = item_sensor(in, &r); /* BenefitItemObj: body 50 at 50 up; QuestionCoin: binder 150 x scale at 210 x scale up; PowerStar: body 75 */
         if (vlen(vsub(p, c)) <= r + 30.0f) return 2;
     }
     for (int i = 0; i < nmis; i++) { /* MorphItemObjNeo: its body (80 at 60 up; in the box 130 at 190), not in Appear */
@@ -50728,7 +50729,7 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar */
         if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
