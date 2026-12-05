@@ -11440,7 +11440,8 @@ static void jet_place(Inst *in)
 }
 
 static int jet_gold(const Inst *in) { return !strcmp(sc->types + 32 * sc->objs[in->row].type, "GoldenTurtle"); }
-static struct { int row, t, d; } jpull = {.row = -1}; /* the shell Mario's spin pulls (_424): t its TakenReserve step, d TakenReserveD */
+static struct { int row, t, d, res; } jpull = {.row = -1}; /* the shell Mario's spin pulls (_424): t its TakenReserve step, d TakenReserveD;
+                                                            * res: an owner's appearAndTryTaken (no _424: IS_PULL_ENABLE is Wait's only) */
 static u32 jet_launch; /* its SE_OJ_TURTLE_JET_LAUNCH_W / L (reset: stopSound) */
 static void jet_reset(Inst *in, int reason) /* JetTurtle::reset */
 {
@@ -17154,8 +17155,8 @@ static void update_jets(void)
     FOR_KIND(i, jet) {
         Inst *in = &insts[i];
         if (!in->jet) continue;
-        if (in->jet == 2 && jet.inst != i) { in->m[12] = 1e9f; continue; } /* a NokonokoLand's (陸ノコ用ジェット亀): dead until it gives it */
-        if ((in->jet == 3 || in->jet == 4) && jet.inst != i) continue; /* a SwimTurtle Penguin's (ジェット亀さん) / the school leader's GoldenTurtle: on its back (penguin_wait, student_after) */
+        if (in->jet == 2 && jet.inst != i && jpull.row != in->row) { in->m[12] = 1e9f; continue; } /* a NokonokoLand's (陸ノコ用ジェット亀): dead until it gives it */
+        if ((in->jet == 3 || in->jet == 4) && jet.inst != i && jpull.row != in->row) continue; /* a SwimTurtle Penguin's (ジェット亀さん) / the school leader's GoldenTurtle: on its back (penguin_wait, student_after) */
         const Row *r = &sc->objs[in->row];
         if (row_step[in->row] == 0xFFFF) continue; /* killed */
         if (row_step[in->row]) { /* exeRestart */
@@ -17352,7 +17353,7 @@ static void update_jets(void)
          * frames (_3E5, _945 < 15) with the shell within mSensorRadiusSpinPull 450 asks IS_PULL_ENABLE (Wait); within
          * 120 of him tryGetItem: TakenReserveD, else tryCoinPullOne: ITEM_PULL, YRotation, TakenReserve and _424 kept */
         if (jet.inst < 0 && jpull.row < 0 && !mario->hurt_timer && mario->spin_timer > SPIN_TIME - 15 && vlen(vsub(in->head, c)) < 450.0f) {
-            jpull.row = in->row; jpull.t = 0; jpull.d = vlen(vsub(in->head, mario->pos)) < 120.0f;
+            jpull.row = in->row; jpull.t = 0; jpull.res = 0; jpull.d = vlen(vsub(in->head, mario->pos)) < 120.0f;
             if (!jpull.d) { in->hvel = jet_pull_trans(in->head); obj_play(in, "yrotation", 0, 0); }
         }
         if (jpull.row == in->row) {
@@ -17370,7 +17371,9 @@ static void update_jets(void)
                 }
                 if (st == 300) { jpull.row = -1; jet_reset(in, 0); continue; }
                 in->head = vadd(in->head, in->hvel);
-                if (!mario->hurt_timer && jet.inst < 0) { /* _424: tryTornadoPull each frame (isDamaging drops it) */
+                if (jpull.res) { /* appearAndTryTaken: isMsgItemGet (his body on it) in TakenReserve: TakenReserveD */
+                    if (jet.inst < 0 && vlen(vsub(c, vadd(in->head, vmul(mario->up, 50.0f)))) < 80.0f + HIT_BODY_R) { jpull.d = 1; jpull.t = 0; }
+                } else if (!mario->hurt_timer && jet.inst < 0) { /* _424: tryTornadoPull each frame (isDamaging drops it) */
                     if (vlen(vsub(in->head, mario->pos)) < 120.0f) { jpull.d = 1; jpull.t = 0; }
                     else in->hvel = jet_pull_trans(in->head);
                 }
@@ -37993,8 +37996,7 @@ static void kotebug_update(Kuribo *k)
  * An explosion (noko_explosion) blows its shell or its walking body away (FlyAway); Mario's spin within 600 of its
  * body rattles a walking one (receiveStorm).
  * ponytail: no star pointer bind (WalkerStateBindStarPointer: no 2P pointer on the PS2), its shell taken only by a
- * spin on it (receiveStorm's 600 range on the shell left: JetTurtle::appearAndTryTaken's tryPlayerPullActor is not
- * ported), sensors at the rest pose's Center / Turtle (w_joint) */
+ * spin on it (receiveStorm's 600 range on the shell left), sensors at the rest pose's Center / Turtle (w_joint) */
 enum { NK_APPEARREADY, NK_APPEARSTART, NK_APPEAR, NK_DEAD, NK_FLYAWAY, NK_WALK, NK_LOOKAROUND, NK_TURNSTART, NK_TURN, NK_TURNEND,
        NK_ATTACK, NK_ATTACKTURN, NK_RATTLE, NK_RATTLETURN, NK_SHELLSTART, NK_SHELLWAIT, NK_SHELLEND, NK_SHELLSTARTPUNCH, NK_BECOMEJET };
 static int nk_walk(const Kuribo *k) { return k->nrv == NK_WALK || k->nrv == NK_LOOKAROUND || k->nrv == NK_TURNSTART || k->nrv == NK_TURN || k->nrv == NK_TURNEND || k->nrv == NK_APPEAR; } /* isStateWalk */
@@ -38025,9 +38027,9 @@ static int nk_take(Kuribo *k, V3 at) /* exeBecomeJetTurtle step 0: its JetTurtle
     for (int i = 0; i < ninsts; i++)
         if (insts[i].jet == 2 && insts[i].row == k->row) {
             insts[i].head = at; insts[i].hvel = v3(0, 0, 0);
-            jet.inst = i; jet.phase = 1; jet.t = 0; jet.row = k->row; jet.head = at; jet.vel = v3(0, 0, 0); jet.drop = 0;
+            jpull.row = k->row; jpull.t = 0; jpull.d = 0; jpull.res = 1; /* TakenReserve, tryPlayerPullActor (refused: not Wait) */
             jet_place(&insts[i]);
-            printf("noko row %d: its jet turtle taken%c", k->row, 10);
+            printf("noko row %d: its jet turtle out (TakenReserve)%c", k->row, 10);
             return 1;
         }
     return 0;
@@ -38181,7 +38183,7 @@ static void noko_update(Kuribo *k)
         break;
     case NK_BECOMEJET:
         if (st == 0) { k->phase = 1; if (!nk_take(k, w_joint(k, brk_model(k->row, "NokonokoLand", 0), 2, v3(0, 0, 0)))) { nk_set(k, NK_SHELLWAIT); k->phase = 0; } }
-        else if (!(jet.inst >= 0 && insts[jet.inst].row == k->row && insts[jet.inst].jet == 2)) nk_set(k, NK_APPEARREADY); /* isRestart */
+        else if (!(jet.inst >= 0 && insts[jet.inst].row == k->row && insts[jet.inst].jet == 2) && jpull.row != k->row) nk_set(k, NK_APPEARREADY); /* isRestart */
         break;
     }
     k->act_t += k->act_rate;
@@ -54158,7 +54160,7 @@ static int penguin_turtle(Inst *in)
     Inst *jt = NULL;
     FOR_KIND(k, jet) if (insts[k].jet == 3 && insts[k].row == in->row) jt = &insts[k];
     if (!jt) return 1;
-    if (jet.inst >= 0 && &insts[jet.inst] == jt) return 0; /* Flow: its JetTurtle alive */
+    if ((jet.inst >= 0 && &insts[jet.inst] == jt) || jpull.row == jt->row) return 0; /* Flow: its JetTurtle alive */
     float o[3] = {-5.85f, -68.0f, 30.0f}, w[3]; /* initFixedPosition */
     for (int j = 0; j < 3; j++) w[j] = in->m[j] * o[0] + in->m[4 + j] * o[1] + in->m[8 + j] * o[2] + in->m[12 + j];
     memcpy(jt->m, in->m, 64);
@@ -54169,10 +54171,9 @@ static int penguin_turtle(Inst *in)
     float dm = vlen(vsub(msens.c, cj));
     int touch = dm < 80.0f + HIT_BODY_R, storm = mario->spin_timer > 0 && dm < 80.0f + 120.0f; /* his body sensor on its push sensor; his spin (mSensorRadiusAttack 120): isMsgSpinStormRange (as update_jets: swimming his cylinder is not kept) */
     if ((touch || storm) && jet.inst < 0 && vlen(vsub(mario->pos, sp)) < 450.0f) { /* tryReleaseTurtle */
-        if (swimming && !sw_start_jet(mario, 1)) return 1; /* receiveMsgTaken: startJet (ATYPE_JET_TURTLE_SLOW) */
-        jt->head = sp; jt->hvel = v3(0, 0, 0);
-        jet.inst = (int)(jt - insts); jet.phase = 1; jet.t = 0; jet.row = in->row; jet.head = sp; jet.vel = v3(0, 0, 0); jet.drop = 0;
-        printf("penguin row %d: its shell taken%c", in->row, 10);
+        jt->head = sp; jt->hvel = v3(0, 0, 0); /* RemovableTurtle::tryRemove: appearAndTryTaken (TakenReserve; taken at his touch, update_jets) */
+        jpull.row = jt->row; jpull.t = 0; jpull.d = 0; jpull.res = 1;
+        printf("penguin row %d: its shell out (TakenReserve)%c", in->row, 10);
         return 0;
     }
     return 1;
@@ -54238,7 +54239,7 @@ static int rabbit_lecture(Inst *in, int talking)
 typedef struct { float speed, accel, blend; int ground; const char *move; } NpcRail;
 static int penguin_flow(const Inst *in) /* Penguin's Flow nerve: its JetTurtle out (penguin_turtle) */
 {
-    FOR_KIND(k, jet) if (insts[k].jet == 3 && insts[k].row == in->row) return jet.inst == k;
+    FOR_KIND(k, jet) if (insts[k].jet == 3 && insts[k].row == in->row) return jet.inst == k || jpull.row == in->row;
     return 0;
 }
 static const float *npc_rail_of(const Inst *in, NpcRail *p, u32 *n, int *cl)
@@ -54434,7 +54435,7 @@ static int student_update(Inst *in)
         return 1;
     }
     Inst *jt = ps_jet(row);
-    int pc = pc_row(), held = jt && jet.inst >= 0 && &insts[jet.inst] == jt;
+    int pc = pc_row(), held = jt && ((jet.inst >= 0 && &insts[jet.inst] == jt) || jpull.row == jt->row);
     if (g->n == PS_SLOW) { /* exeSlow: !isStageStatePowerStarAppeared && SW_A: tryAttach */
         if (!(pc >= 0 && coach_took(pc)) && r->sw[SW_A] >= 0 && sw_on(r, SW_A) && jt && !held) ps_set(row, PS_LEAD);
     } else { /* exeLead */
@@ -54443,10 +54444,10 @@ static int student_update(Inst *in)
         float dm = vlen(vsub(msens.c, cj));
         int touch = dm < 50.0f + HIT_BODY_R, storm = mario->spin_timer > 0 && dm < 50.0f + 120.0f; /* attackSensor / isMsgSpinStormRange */
         V3 sp = jt ? v3(jt->m[12], jt->m[13], jt->m[14]) : v3(0, 0, 0);
-        if (jt && (touch || storm) && jet.inst < 0 && vlen(vsub(mario->pos, sp)) < 450.0f && (!swimming || sw_start_jet(mario, 1))) { /* tryReleaseTurtle */
-            jt->head = sp; jt->hvel = v3(0, 0, 0);
-            jet.inst = (int)(jt - insts); jet.phase = 1; jet.t = 0; jet.row = row; jet.head = sp; jet.vel = v3(0, 0, 0); jet.drop = 0;
-            printf("penguin student row %d: its golden shell taken%c", row, 10);
+        if (jt && (touch || storm) && jet.inst < 0 && jpull.row < 0 && vlen(vsub(mario->pos, sp)) < 450.0f) { /* tryReleaseTurtle */
+            jt->head = sp; jt->hvel = v3(0, 0, 0); /* tryRemove: appearAndTryTaken (TakenReserve; taken at his touch, update_jets) */
+            jpull.row = jt->row; jpull.t = 0; jpull.d = 0; jpull.res = 1;
+            printf("penguin student row %d: its golden shell out (TakenReserve)%c", row, 10);
             ps_set(row, PS_SLOW);
         }
     }
