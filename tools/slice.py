@@ -289,33 +289,57 @@ def sky_passes(b, bl, mat, texs, over, name, vcs):
     # per RAS h and g by least squares over the textures at 0 / 1 (and all at 0.5), from the channels the TEV's clamps
     # leave alone (RockPlanetOrbitSky's GreenPlanetMat_v: C0 - 0.5 + lerp(K0, TEX, RAS), unclamped, then halved with
     # lerp(K1, RAS, TEX2) and clamped: h < 0 where RAS is white); the sum, clamped, must give every level's TEV
-    lvs = [dict(zip(var, bits)) for bits in itertools.product((0.0, 1.0), repeat=len(var))] + [{c: 0.5 for c in var}]
-    xm = np.array([[1.0] + [lv[c] for c in var] for lv in lvs])
-    h, g = {}, {c: {} for c in var}
-    for r in q:
-        ys = np.array([ev(lv, r)[:3] for lv in lvs], np.float64)
-        co = np.zeros((len(var) + 1, 3))
-        for k in range(3):
-            y = ys[:, k]
-            free = y < 254.5 / 255
-            for _ in range(6):  # the samples the clamps cut left out: 0 where the sum is below, 1 where it is above
-                if np.linalg.matrix_rank(xm[free]) <= len(var):
-                    break
-                co[:, k] = np.linalg.lstsq(xm[free], y[free], rcond=None)[0]
-                pr = xm @ co[:, k]
-                f2 = ~((y < 0.5 / 255) & (pr < -0.5 / 255) | (y > 254.5 / 255) & (pr > 254.5 / 255))
-                if (f2 == free).all():
-                    break
-                free = f2
-            if np.linalg.matrix_rank(xm[free]) <= len(var):  # mostly clamped: its slope at a low level
-                co[0, k] = ys[0, k]
-                for i, c in enumerate(var):
-                    co[i + 1, k] = (ev({**lvs[0], c: 0.125}, r)[k] - ys[0, k]) * 8
-        if np.abs(ys - np.clip(xm @ co, 0, 1)).max() > SKY_LIN:
-            return None
-        h[r] = co[0]
-        for i, c in enumerate(var):
-            g[c][r] = co[i + 1]
+    def fit(var):
+        lvs = [dict(zip(var, bits)) for bits in itertools.product((0.0, 1.0), repeat=len(var))] + [{c: 0.5 for c in var}]
+        xm = np.array([[1.0] + [lv[c] for c in var] for lv in lvs])
+        h, g = {}, {c: {} for c in var}
+        for r in q:
+            ys = np.array([ev(lv, r)[:3] for lv in lvs], np.float64)
+            co = np.zeros((len(var) + 1, 3))
+            for k in range(3):
+                y = ys[:, k]
+                free = y < 254.5 / 255
+                for _ in range(6):  # the samples the clamps cut left out: 0 where the sum is below, 1 where it is above
+                    if np.linalg.matrix_rank(xm[free]) <= len(var):
+                        break
+                    co[:, k] = np.linalg.lstsq(xm[free], y[free], rcond=None)[0]
+                    pr = xm @ co[:, k]
+                    f2 = ~((y < 0.5 / 255) & (pr < -0.5 / 255) | (y > 254.5 / 255) & (pr > 254.5 / 255))
+                    if (f2 == free).all():
+                        break
+                    free = f2
+                if np.linalg.matrix_rank(xm[free]) <= len(var):  # mostly clamped: its slope at a low level
+                    co[0, k] = ys[0, k]
+                    for i, c in enumerate(var):
+                        co[i + 1, k] = (ev({**lvs[0], c: 0.125}, r)[k] - ys[0, k]) * 8
+            if np.abs(ys - np.clip(xm @ co, 0, 1)).max() > SKY_LIN:
+                return None
+            h[r] = co[0]
+            for i, c in enumerate(var):
+                g[c][r] = co[i + 1]
+        return h, g
+
+    # a TEV not linear in its textures (products of textures on coordinates of their own, which the GS cannot multiply:
+    # GreenPlanetOrbitSky's GreenPlanetMat_v lerp(lerp(T0, T2, T1), K, T3), VRSandwichSun's SunFaceMat_v lerp(C0,
+    # 2 K T0, T1)): the fewest textures held at their mean colour, the smoothest on the screen first (texel spread x
+    # the scale of their coordinates), the rest passes. ponytail: the held ones' pattern is lost (the masks' large
+    # blotches, a sun face's slow layer); exact would need a second frame to multiply in
+    def smooth(c):
+        gn = tex.coord_gen(b, m3, mat, c)
+        a = (np.array(tex.projmap(b, m3, mat, gn["slot"], True)) if gn and gn["proj"] is not None else
+             np.array(gn["mtx"]) if gn and gn["mtx"] else np.eye(2, 3))
+        return float(tex.texa(texs[coords[c]])[..., :3].std() / 255 * math.sqrt(abs(np.linalg.det(a[:, :2]))))
+    const0, all_var = dict(const), var
+    for held in [()] + sorted((s for n in range(1, len(all_var)) for s in itertools.combinations(all_var, n)),
+                              key=lambda s: (len(s), sum(map(smooth, s)))):
+        const = {**const0, **{c: tex.texa(texs[coords[c]]).reshape(-1, 4).mean(0) / 255 for c in held}}
+        var = [c for c in all_var if c not in held]
+        hg = fit(var)
+        if hg:
+            break
+    else:
+        return None
+    h, g = hg
     clip = lambda x: tuple(int(min(2.0, max(0.0, v)) * 255 + 0.5) for v in x)
     used = lambda f: f if max(map(max, f)) > 2 else None
     passes = []
