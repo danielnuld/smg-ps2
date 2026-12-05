@@ -13078,7 +13078,7 @@ static void update_orocks(void)
             if (vlen(fr) > 0.5f) o->f = fr;
             basis_matrix(in->m, o->pos, o->up, o->f, 0);
             for (int j = 0; j < 12; j++) if (j % 4 != 3) in->m[j] *= r->scale[0];
-            if (vlen(vsub(c, body)) < 300.0f + 100.0f && !mario_attack(ATK_STRONG, body)) mario_push_out(body, 300.0f); /* attackSensor: sendMsgEnemyAttackStrong, else sendMsgPush */
+            if (vlen(vsub(c, body)) < 300.0f + HIT_BODY_R && !mario_attack(ATK_STRONG, body)) mario_push_out(body, 300.0f); /* attackSensor: sendMsgEnemyAttackStrong, else sendMsgPush (its 300 on Mario's body sensor) */
         }
         switch (o->nrv) {
         case OR_WAIT:
