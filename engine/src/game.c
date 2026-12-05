@@ -1203,7 +1203,8 @@ static struct { int row, nrv, t; Anim anim; } *bridges; /* (game_init: row_table
 static int nfollows;
 #define MAX_FOLLOWS 8
 #define FOLLOW_N 16
-static struct { int row, nrv, step, n, slot[FOLLOW_N], alive; float angle; V3 x, y, z, off[FOLLOW_N], vel[FOLLOW_N]; } follows[MAX_FOLLOWS];
+static struct { int row, nrv, step, n, slot[FOLLOW_N], alive; float angle; V3 x, y, z, off[FOLLOW_N], vel[FOLLOW_N];
+                signed char col[FOLLOW_N]; /* its StarPieces' colours (drawn at its init) */ } follows[MAX_FOLLOWS];
 #define MAX_SEESAWS 16 /* (IceMountainZone has twelve) */
 static struct { int row, nrv, step, hip; float vel, angle; Quat q; /* the two axis one's mRotateMtx; vel its mRotateSpeed */
                 float accel, prev, coord; int off, nut, cc, dir; u32 nlv[3]; /* mAngularAccel; SeesawMoveNut (seesaw_nut) */ } seesaws[MAX_SEESAWS];
@@ -1227,6 +1228,7 @@ static int nvines, nvines_max, vine_ride = -1, vine_test_sq;
 static VPoint *vine_vp; static VLeaf *vine_lf; /* their points and leaves, sized in game_init (vine_need), taken in order */
 static int vine_vp_n, vine_lf_n;
 static void vine_need(void);
+static int vine_of(int row);
 static int dino_cam; /* its damage camera is on (startDamageCamera .. endDamageCamera) */
 #define FOOT_MAX 32
 static struct { V3 pos, front, n; int t, valid, right; } foot[FOOT_MAX];
@@ -2869,10 +2871,20 @@ static const Model *m_tornado;
 static void area_types_reset(void);
 static u32 scene_seq; /* game_init counts the scenes (row_list) */
 static int swing_perm; /* (MarioActor::_EEB: its section) */
+static void msnow_init(void);
+/* FurDrawer::createFurMap's draws on its 32 x 32 map: per layer type, while i < height x width x mDensity (0.8, 0.6,
+ * 0.3, 0.09: 820 + 615 + 308 + 93 hairs), getRandom(0, 1) for y, then for x */
+static void fur_map_draws(void)
+{
+    static const float dens[4] = {0.8f, 0.6f, 0.3f, 0.09f};
+    for (int t = 0; t < 4; t++)
+        for (u32 i = 0; (float)i < 32.0f * 32.0f * dens[t]; i++) { mr_random_f(0.0f, 1.0f); mr_random_f(0.0f, 1.0f); }
+}
 void game_init(const Scene *s, const unsigned char *blob)
 {
     sc = s;
     mr_random_seed_stage(game_stage_name); /* GameSystemSceneController::initializeScene, before the scene is made */
+    msnow_init(); /* StageDataHolder::initPlacement: the player first (initPlacementMario), its MarineSnow's 48 draws */
     area_types_reset();
     scene_seq++;
     cube_bgm_invalid = 0; /* AudSceneMgr::startScene */
@@ -3233,9 +3245,25 @@ void game_init(const Scene *s, const unsigned char *blob)
     insts =mem_alloc(MEM_OBJECTS, insts_cap * sizeof(Inst));
     zone_spheres();
     game_rebind();
+    /* FurPlanetMap::init (PlanetMapCreator's DinoPackunBattlePlanet; HoneyQueenPlanet's model has no Fur material):
+     * initMultiFur, per Fur material (its one, FurGreen_v: no Density.bti, its fur.txt the default densities) a
+     * FurDrawer whose constructor makes the fur map and FurCtrl::createFurMap makes it again; a second placement of the
+     * model is FurBank's clone (setupFurClone: neither). The map itself is not drawn by the engine: only its draws */
+    int t_furplanet = scene_type(s, "DinoPackunBattlePlanet"), fur_done = 0, t_follow = scene_type(s, "StarPieceFollowGroup");
+    int t_tico0 = scene_type(s, "Tico"), t_tico0b = scene_type(s, "TicoBaby");
     for (u32 i = 0; i < s->nobjs; i++) {
         const Row *r = &s->objs[i];
         int c0 = ic, p0 = ip, s0 = is;
+        if (r->type == t_furplanet && !fur_done++) { fur_map_draws(); fur_map_draws(); }
+        if (r->type == t_tico0 || r->type == t_tico0b) mr_random(); /* Tico::initBase: startAction Wait, setBckFrameAtRandom
+                                                                     * (the engine starts its Wait at 0) */
+        if (r->type == t_follow && nfollows < MAX_FOLLOWS) { /* StarPieceFollowGroup::init: mNumPiecesTotal (arg0, else 6)
+                                                            * new StarPieces, initWithoutIter: a random colour each */
+            int f = nfollows++, n = r->arg[0] != -1 ? r->arg[0] : 6;
+            memset(&follows[f], 0, sizeof follows[0]);
+            follows[f].row = (int)i;
+            for (int j = 0; j < n; j++) { int c = mr_random_i(0, PIECE_COLOURS); if (j < FOLLOW_N) follows[f].col[j] = (signed char)c; }
+        }
         if (r->type == t_coin || r->type == t_replica) { coins[ic].pos = row_pos(r); coins[ic++].alive = 1; }
         else if (r->type == t_shellcoin) { coins[ic].pos = row_pos(r); coins[ic++].alive = PICK_GONE; } /* update_shellfish shows it */
         else if (r->type == t_pc) { purple[ip].pos = row_pos(r); purple[ip++].alive = 1; }
@@ -3256,6 +3284,8 @@ void game_init(const Scene *s, const unsigned char *blob)
             kuribo[ik].row = i;
             kuribo[ik].up = up_at(kuribo[ik].pos, v3(0, 1, 0));
             kuribo[ik].jc = 1; /* Unizo::appear: mJumpCount sJumpNow */
+            if (kuribo[ik].kind == WALK_BUTTERFLY) kuribo[ik].from = mr_random(); /* Butterfly::init's setBckFrameAtRandom: its
+                                                                                * getRandom now, the frame at its first update */
             kuribo[ik++].state = strcmp(s->types + 32 * r->type, "ChildIceMeramera") ? KURIBO_WALK : KURIBO_DEAD; /* IceMerameraKing::init: its children makeActorDead */
             for (int f = 0, boss = ik - 1; kuribo[boss].kind == WALK_BBEGO && f < BB_FOLLOWERS; f++) { /* BossBegoman::init: its followers, makeActorDead */
                 memset(&kuribo[ik], 0, sizeof(Kuribo));
@@ -3315,9 +3345,11 @@ void game_init(const Scene *s, const unsigned char *blob)
             for (int k = c0; k < ic; k++) coins[k].alive = PICK_WAIT;
             for (int k = p0; k < ip; k++) purple[k].alive = PICK_WAIT;
         }
-        for (int k = s0; k < is; k++) { /* placed: arg3 or random; a group's (new StarPiece, no arg3): random */
+        for (int k = s0; k < is; k++) { /* StarPiece::init: arg3 if 0..5, else random; a StarPieceGroup's / StarPieceFlow's
+                                         * pieces (initAndSetFloatingFromGroup / initAndSetRailMoveFromGroup) run it on
+                                         * the group's placement: its arg3 */
             pieces[k].row = i;
-            piece_col[k] = r->type == t_piece && r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : mr_random_i(0, PIECE_COLOURS);
+            piece_col[k] = r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : mr_random_i(0, PIECE_COLOURS);
         }
     }
     npurple = ip;
@@ -3497,18 +3529,39 @@ void game_init(const Scene *s, const unsigned char *blob)
             if (t == t_fg || t == t_fb || t == t_cb || stone_row(&s->objs[i])) { plant_first[i] = total; total += plant_count(&s->objs[i]); }
         }
         plants = mem_alloc(MEM_OBJECTS, (total + 1) * sizeof(Plant));
-        for (u32 i = 0; i < s->nobjs; i++) { /* initMember: the first arg1 hold an item, then shuffled */
+        for (u32 i = 0; i < s->nobjs; i++) { /* initMember: the first arg1 hold an item, then shuffled (PlantGroup only:
+                                              * SmallStone::initMember is place_stones') */
             if (plant_first[i] < 0) continue;
             Plant *g = &plants[plant_first[i]];
-            int n = plant_count(&s->objs[i]), items = stone_row(&s->objs[i]) ? 0 : s->objs[i].arg[1] > 0 ? s->objs[i].arg[1] : 0;
+            int n = plant_count(&s->objs[i]), stone = stone_row(&s->objs[i]), items = stone ? 0 : s->objs[i].arg[1] > 0 ? s->objs[i].arg[1] : 0;
             for (int k = 0; k < n; k++) g[k].item = k < items;
-            for (int k = 0; k < n; k++) {
+            for (int k = 0; k < n && !stone; k++) {
                 int j = mr_random_i(0, (k + 1)), t = g[k].item;
                 g[k].item = g[j].item; g[j].item = t;
             }
             for (int k = 0; k < n; k++) { g[k].nrv = PL_WAIT; g[k].step = 0; g[k].touch = 3; }
-            pgroups[i].hint_t = mr_random_i(3, 10) * 10; /* MR::getRandom(3, 10) * 10 */
+            pgroups[i].hint_t = stone ? 0 : mr_random_i(3, 10) * 10; /* MR::getRandom(3, 10) * 10 */
             pgroups[i].hint_i = 0;
+        }
+    }
+    { /* Plant::init (the beanstalk): its PlantStalk's grow speed and time, a draw per leaf (vine_of) */
+        int ty = scene_type(s, "Plant");
+        for (u32 i = 0; ty >= 0 && i < s->nobjs; i++) if ((int)s->objs[i].type == ty) vine_of((int)i);
+    }
+    /* MR::createStarPiece (GameScene::init after the placement): StarPieceDirector's 70 pieces, initWithoutIter: a
+     * colour drawn each (getDeadStarPiece sets mColorIndex's over it: the engine keeps none) */
+    for (int k = 0; k < 70; k++) mr_random_i(0, PIECE_COLOURS);
+    { /* initAfterPlacement, in placement order: PlantGroup's placeOnCollisionFormCircle, PlantMember::initPosture's
+       * getRandom(-PI, PI) for every member (placed or not; place_plants uses it when its ground loads);
+       * NPCActor::initAfterPlacement's setBckFrameAtRandom where mParam._14 is set: Tico / TicoBaby ("Wait"),
+       * LuigiNPC (LuigiNPC / LuigiEvent: "Wait" or "AfraidWait"). ponytail: the other NPCActors with a _14 (Kinopio,
+       * Butler, Rabbit, Rosetta, TicoFat, TrickRabbit, PenguinMaster) not counted yet; the engine starts their Wait at 0 */
+        int t_tico = scene_type(s, "Tico"), t_ticob = scene_type(s, "TicoBaby"), t_lnpc = scene_type(s, "LuigiNPC"), t_lev = scene_type(s, "LuigiEvent");
+        for (u32 i = 0; i < s->nobjs; i++) {
+            int t = s->objs[i].type;
+            if (plant_first[i] >= 0 && !stone_row(&s->objs[i]))
+                for (int k = 0, n = plant_count(&s->objs[i]); k < n; k++) plants[plant_first[i] + k].rot = mr_random_f(-3.1415927f, 3.1415927f);
+            if (t == t_tico || t == t_ticob || t == t_lnpc || t == t_lev) mr_random();
         }
     }
     shells = mem_alloc(MEM_OBJECTS, ((count_type("IronCannonLauncherPoint", 0) + count_type("IronCannonLauncher", 0)) *
@@ -6031,7 +6084,7 @@ static void place_plants(const Inst *in)
         V3 at = vadd(c, vadd(vmul(x, cosf(angle) * radius), vmul(y, sinf(angle) * radius)));
         p->up = up_at(at, up);
         hits += p->ok = drop_to_ground(vadd(at, vmul(p->up, 100.0f)), p->up, 1000.0f, &p->pos);
-        p->rot = mr_random_f(-3.1415927f, 3.1415927f); /* MR::getRandom(-PI, PI) */
+        /* p->rot: initPosture's getRandom(-PI, PI), drawn once at game_init's initAfterPlacement (not at each try) */
         angle += step;
         if (angle >= 6.2831f) { ring++; angle = 0; step = 6.2831853f / (ring * 6); radius = 160.0f * ring; }
     }
@@ -31079,7 +31132,7 @@ static void butterfly_update(Kuribo *k)
         k->dir = r->arg[1] != -1;                                  /* mStarPieceAppeared */
         k->act_rate = 1.0f;
         w_act(k, "Butterfly");
-        k->bshow = 1; k->from = (float)(int)((k->act_frames > 0 ? k->act_frames : 1) * mr_random()); /* setBckFrameAtRandom (at its first draw) */
+        k->bshow = 1; k->from = (float)(int)((k->act_frames > 0 ? k->act_frames : 1) * k->from); /* setBckFrameAtRandom (drawn at game_init) */
         w_nrv(k, BN_WAIT); k->step = 0;
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
@@ -38381,7 +38434,7 @@ static void update_follow_groups(void)
                 float a = 6.2831853f * j / n;
                 pieces[slot].pos = vadd(row_pos(r), vadd(vmul(z, cosf(a) * rad), vmul(x, sinf(a) * rad)));
                 pieces[slot].row = -1; pieces[slot].alive = PICK_ON; piece_t[slot] = 0;
-                piece_col[slot] = mr_random_i(0, PIECE_COLOURS); /* its own StarPiece, random */
+                piece_col[slot] = o->col[j]; /* its own StarPiece's (init) */
                 o->slot[o->n++] = slot;
             }
             o->alive = 1; o->nrv = 0; o->step = -1; o->angle = 0;
@@ -48132,6 +48185,10 @@ static void update_shooting(void)
         const Row *r = &sc->objs[row];
         unsigned short *t = &row_step[row];
         signed char *ph = &row_turn[row];
+        /* exeWaitForNextShoot's validateClipping (no SW_APPEAR; PreShooting invalidates it again): LiveActor's
+         * ClippingActorInfo, a sphere of 300 about mPosition (where it burst), far level 6 (10000); clipped, its nerve
+         * does not run (EggStar 1: its second burst at g 452 the original lacks, its pieces' draws) */
+        if (*ph == 2 && r->sw[SW_APPEAR] < 0 && render_clip_judge(&in->head.x, 300.0f, vg_of(row) & VG_IN ? 1e9f : 10000.0f)) continue;
         ++*t;
         { /* its effects: ShootingStarAppear at exePreShooting's first step, ShootingStarBlur through exeShooting */
             float fk, fm[16];
@@ -48155,7 +48212,7 @@ static void update_shooting(void)
             launch_pieces(p, up, n, 15.0f, 40.0f);
             se_start(n > 0 ? SE_OJ_STAR_PIECE_BURST : SE_OJ_STAR_PIECE_NOT_BURST, &p.x);
             row_hold[row] -= n;
-            *ph = 2; *t = 0;
+            *ph = 2; *t = 0; in->head = p; /* (mPosition, its clipping's centre while it waits) */
             { float bm[16]; memcpy(bm, in->m, 64); bm[12] = p.x; bm[13] = p.y; bm[14] = p.z; fx_named("ShootingStar", "ShootingStarBreak", bm, NULL, NULL); } /* exeWaitForNextShoot's first step */
             if (!row_hold[row]) row_dead[row] = 1;
             printf("shooting star %d burst %d, %d left\n", row, n, row_hold[row]);
@@ -57152,13 +57209,18 @@ static void foo_frame(Player *m)
  * under the surface, camera-facing squares of half size 10 (TEXC, alpha A0 x TEXA: 242 x (1 - |cell| / 12)^3 x its fade,
  * every 2nd / 4th / 8th point past 3 / 5 / 8 cells); the fade up over 60 frames while the camera is in water, down
  * out of it. (Its half set by phase is for opacity > 3, which it never is: all of them.) */
-static struct { V3 p[16]; int fade, init; } msnow;
+static struct { V3 p[16]; int fade; } msnow;
+static void msnow_init(void) /* MarineSnow::MarineSnow (MarioSwim's, made with the scene's MarioActor): x, y, z of each
+                              * point getRandom() x mCellSize in that order, mFadeStep 0 */
+{
+    for (int i = 0; i < 16; i++) {
+        float x = mr_random() * 1000.0f, y = mr_random() * 1000.0f;
+        msnow.p[i] = v3(x, y, mr_random() * 1000.0f);
+    }
+    msnow.fade = 0;
+}
 static void swim_draw3d(void)
 {
-    if (!msnow.init) {
-        for (int i = 0; i < 16; i++) msnow.p[i] = v3(frand(0.0f, 1000.0f), frand(0.0f, 1000.0f), frand(0.0f, 1000.0f));
-        msnow.init = 1;
-    }
     V3 e, w, u;
     float fov;
     camera_pose(&e, &w, &u, &fov);
