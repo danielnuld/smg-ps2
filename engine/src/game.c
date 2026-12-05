@@ -50583,6 +50583,24 @@ static void shoot_piece(void)
         }
 }
 
+/* The map objects whose receiveMsgPlayerAttack only answers isMsgStarPieceReflect: a thrown piece (its attack 30)
+ * on one of their sensors bounces off (2; StarPiece::attackSensor: setReflect) */
+static int obj_reflect(V3 p)
+{
+    for (int i = 0; i < MAX_BITEMS; i++) /* BenefitItemObj made at run time: body 50 at 50 up (hs_flip's) */
+        if (bitm[i].on && vlen(vsub(p, vadd(bitm[i].pos, vmul(bitm[i].up, 50.0f)))) <= 50.0f + 30.0f) return 2;
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        int it = in->item;
+        if (!(it == ITEM_ONEUP || it == ITEM_LIFEUP || it == ITEM_INVINCIBLE) || row_dead[in->row] || !row_shown(in->row)) continue;
+        if (row_turn[in->row] == 4 || (in->invisible && row_turn[in->row] == 1)) continue; /* (update_items: not takeable) */
+        float r;
+        V3 c = item_sensor(in, &r); /* BenefitItemObj: body 50 at 50 up */
+        if (vlen(vsub(p, c)) <= r + 30.0f) return 2;
+    }
+    return 0;
+}
+
 static int butler_shot(V3 p);
 static int gw_shot(V3 p);
 static int trk_shot(V3 p);
@@ -50704,7 +50722,8 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj */
+        if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
             if (!in->ibubble || !row_shown(in->row) || vlen(vsub(s->pos, bubble_pos(in))) > 120.0f * 1.2f * sc->objs[in->row].scale[0]) continue;
