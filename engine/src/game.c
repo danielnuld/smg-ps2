@@ -153,8 +153,8 @@ static void wa_update(Kuribo *k, const float p[7])
 static const float asc_def[7] = {0.2f, 0.91f, 0.2f, 1.8f, 0.06f, 0.12f, 0.91f}, /* sStaticAnimParam */
                    asc_tight[7] = {0.5f, 0.85f, 0.2f, 1.8f, 0.06f, 0.12f, 0.91f}; /* its tightParam (setParamTight) */
 /* KuriboChief's / ExterminationChecker's KeySwitch (okeys), the ExterminationKuriboKeySwitch checkers (exts) */
-#define MAX_OKEYS 4
-static struct { int on, owner, nrv, step, demo; V3 pos, vel, up; float rate, t; } okeys[MAX_OKEYS];
+#define MAX_OKEYS 8 /* (PhantomGalaxy places 6) */
+static struct { int on, owner, nrv, step, demo; V3 pos, vel, up, fz; float rate, t; } okeys[MAX_OKEYS]; /* fz: its front (calcFrontVec) */
 /* the BenefitItemOneUp / LifeUp made at run time (MR::createKinokoOneUp / createKinokoSuper): bitem_pop, bitem_rise */
 static void bitem_pop(const float *m, int life, int fast);
 static void bitem_rise(const float *box, int life);
@@ -30470,7 +30470,7 @@ static void okey_appear(int owner, V3 at)
         if (!okeys[i].on) {
             memset(&okeys[i], 0, sizeof okeys[i]);
             okeys[i].on = 1; okeys[i].owner = owner; okeys[i].pos = at; okeys[i].nrv = OK_DEMOSTART; okeys[i].step = -1; okeys[i].demo = -1;
-            okeys[i].up = up_at(at, v3(0, 1, 0)); okeys[i].rate = 1.0f;
+            okeys[i].up = up_at(at, v3(0, 1, 0)); okeys[i].rate = 1.0f; okeys[i].fz = v3(0, 0, 1);
             printf("key switch of row %d appears\n", owner);
             return;
         }
@@ -30486,8 +30486,14 @@ static void okey_placed(void)
     if (t < 0 || !scene_model(sc, "KeySwitchOwned")) return;
     for (u32 i = 0; i < sc->nobjs; i++) {
         const Row *r = &sc->objs[i];
-        if ((int)r->type != t || r->sw[SW_APPEAR] < 0 || row_dead[i] || !row_shown((int)i)) continue;
+        if ((int)r->type != t || row_dead[i] || !row_shown((int)i)) continue;
         okey_appear((int)i, row_pos(r));
+        for (int k = 0; k < MAX_OKEYS; k++)
+            if (okeys[k].on && okeys[k].owner == (int)i) {
+                V3 x;
+                row_axes(r, &x, &okeys[k].fz); /* its rotation's front */
+                if (r->sw[SW_APPEAR] < 0) okeys[k].nrv = OK_WAIT; /* init: no appear switch, Wait (Rotation at 1, still) */
+            }
         row_dead[i] = 1; game_rebind();
     }
 }
@@ -30562,7 +30568,7 @@ static void draw_okeys(void)
     for (int i = 0; i < MAX_OKEYS; i++) {
         if (!okeys[i].on) continue;
         float m[16];
-        V3 f = vtangent(v3(0, 0, 1), okeys[i].up); /* calcMtxFromGravityAndZAxis: its front (0, 0, 1: no rotation) */
+        V3 f = vtangent(okeys[i].fz, okeys[i].up); /* calcMtxFromGravityAndZAxis: its front */
         if (vlen(f) < 1e-3f) f = vtangent(v3(1, 0, 0), okeys[i].up);
         basis_matrix(m, okeys[i].pos, okeys[i].up, vnorm(f), 0);
         Anim *a = md->skin ? obj_anim((int)sc->nobjs * 3 + i, md, "KeySwitchOwned") : NULL;
