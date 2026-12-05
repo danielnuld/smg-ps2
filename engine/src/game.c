@@ -56541,7 +56541,7 @@ static struct {
     /* MiniatureGalaxy, AstroDomeOrbit */
     int ng;
     struct { int row, type, state, idx, zoom_out, level; float scale, rot_y, radius, angle; V3 orbit_rot, pos; Dn n;
-             char name[32]; const Model *md, *unknown, *koopa; } g[DOME_MAX];
+             char name[32]; const Model *md, *unknown, *unknown_new, *koopa; } g[DOME_MAX];
     const Model *m_select;
     /* AstroDomeCameraController */
     Dn cc; V3 start; V3 zs, ze, zc, ts, te, tc, us, ue, uc; float ease;
@@ -56907,8 +56907,8 @@ static void dm_galaxy_update(int i)
     in->m[8] = b.z.x * s; in->m[9] = b.z.y * s; in->m[10] = b.z.z * s; in->m[11] = 0;
     in->m[12] = g->pos.x; in->m[13] = g->pos.y; in->m[14] = g->pos.z; in->m[15] = 1;
     in->s = s;
-    in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? g->unknown :
-             dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown : g->koopa ? g->koopa : g->md;
+    in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? (g->state == 2 ? g->unknown_new : g->unknown) :
+             dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown_new : g->koopa ? g->koopa : g->md; /* New: its New BRK */
     in->invisible = dn_is(&g->n, MG_NOTSELECTED);
 }
 
@@ -57323,7 +57323,15 @@ static void dome_init(void)
             snprintf(g->name, sizeof g->name, "%s", n + 4);
             g->type = sc->objs[insts[i].row].arg[0];
             g->md = insts[i].md;
-            g->unknown = scene_model(sc, g->type == 1 ? "MiniHatenaGalaxy" : g->type == 2 ? "MiniatureGalaxyUnknownKoopa" : "MiniatureGalaxyUnknown");
+            { /* initPartsModel's unknown model, appearUnknownModel's BRK baked: "~0" Unknown, "~1" New (slice.py
+               * mini_extra; older packs: the model as is for both) */
+                const char *u = g->type == 1 ? "MiniHatenaGalaxy" : g->type == 2 ? "MiniatureGalaxyUnknownKoopa" : "MiniatureGalaxyUnknown";
+                char un[40];
+                snprintf(un, sizeof un, "%s~0", u);
+                g->unknown = scene_model(sc, un) ? scene_model(sc, un) : scene_model(sc, u);
+                snprintf(un, sizeof un, "%s~1", u);
+                g->unknown_new = scene_model(sc, un) ? scene_model(sc, un) : g->unknown;
+            }
             g->koopa = g->type == 2 && (strstr(n, "KoopaBattleVs") || !gd_visited_any(g->name)) ? scene_model(sc, "MiniKoopaGalaxy") : NULL;
             dn_init(&g->n, MG_DEAD);
         }
