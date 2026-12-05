@@ -41,7 +41,7 @@ void menu_dome_back(int op);         /* GalaxySelectBackButton: 0 appear, 1 disa
 int menu_dome_back_state(int q);     /* 0 isPointing, 1 isAppearing, 2 isDisappearing (or gone), 3 gone */
 void menu_dome_confirm_appear(void); /* GalaxyConfirmLayout */
 int menu_dome_confirm(void);         /* 0 choosing, 1 yes, 2 no */
-void menu_dome_plate(int i, const char *galaxy, int type, int immediate, float x, float y); /* GalaxyNamePlate */
+void menu_dome_plate(int i, const char *galaxy, int type, int immediate, float x, float y, float z); /* GalaxyNamePlate (z: its view depth) */
 /* the miss / game over sequences' layouts (game.c miss_*) */
 void menu_miss_start(void);          /* MissLayout ("TooBad") */
 int menu_miss_anim_end(void);        /* its Appear over (or not started) */

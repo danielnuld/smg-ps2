@@ -57405,14 +57405,16 @@ static void dome_update(void)
         }
     }
     { Inst *in = dm_inst(dm.bs_row); if (in) in->invisible = !dn_is(&dm.bs, BS_WAIT) && !dn_is(&dm.bs, BS_TRACTION); } /* BindHold: hideModel */
-    if (!dn_is(&dm.sel, SS2_NONE)) { /* the name plates over the galaxies (showNamePlate) */
+    if (!dn_is(&dm.sel, SS2_NONE) && !demo_on) { /* the name plates over the galaxies (showNamePlate: none in a demo) */
         int any = dm_galaxy_pointed() >= 0;
         for (int i = 0; i < dm.ng; i++) {
             float x, y;
-            if (!dn_is(&dm.g[i].n, MG_WAIT) || !screen_pos(vadd(dm.g[i].pos, v3(0, 1500.0f, 0)), &x, &y)) continue;
+            V3 p = vadd(dm.g[i].pos, v3(0, 1500.0f, 0)); /* cNamePlateOffset */
+            if (!dn_is(&dm.g[i].n, MG_WAIT) || !screen_pos(p, &x, &y)) continue;
             int pointed = dm.pointing == T_GALAXY + i;
             if (!pointed && (any || !dn_is(&dm.sel, SS2_SELECTWAIT) || dm.invalid)) continue;
-            menu_dome_plate(i, dm.g[i].name, dm.g[i].state < 2 ? 0 : dm.g[i].state == 2 ? 1 : 2, pointed, x, y);
+            menu_dome_plate(i, dm.g[i].name, dm.g[i].state < 2 ? 0 : dm.g[i].state == 2 ? 1 : 2, pointed, x, y,
+                            vdot(vsub(p, dm_cam_pos()), vmul(dm_cam_z(), -1.0f))); /* setPos3D: its depth (the drawer's sort) */
         }
     }
 }
