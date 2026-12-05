@@ -1343,7 +1343,11 @@ const char *camera_type_name(void)
 {
     static const char *n[] = {"XZ PARA", "TOWER", "FOLLOW", "WONDER PLANET", "EYEPOS FIX", "POINT FIX",
                               "EYEPOS FIX THERE", "CHARMED FIX", "TOWER POS", "FRONT AND BACK", "TRUNDLE", "CUBE PLANET", "OBJ PARALLEL",
-                              "RAIL FOLLOW", "INWARD SPHERE"};
+                              "RAIL FOLLOW", "INWARD SPHERE", "TRIPOD BOSS JOINT", "TRIPOD PLANET", "CHARMED TRIPOD BOSS",
+                              "WATER FOLLOW", "WATER PLANET", "WATER PLANET BOSS", "INWARD TOWER", "GROUND", "INNER CYLINDER",
+                              "RAIL WATCH", "MEDIAN PLANET", "CHARMED VECREG", "CHARMED VECREG TOWER", "2D SLIDE",
+                              "RACE FOLLOW", "MTXREG PARALLEL", "MEDIAN TOWER", "TWISTED PASSAGE", "FOO FIGHTER",
+                              "FOO FIGHTER PLANET"};
     const CamParam *p = param();
-    return p->type == 255 ? "OTHER" : n[p->type];
+    return p->type < sizeof n / sizeof *n ? n[p->type] : "OTHER";
 }
