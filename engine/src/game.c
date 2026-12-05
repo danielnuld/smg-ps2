@@ -1731,6 +1731,7 @@ static int keep_rebind(Anim *a, u32 *seq, const Model *md)
 }
 #define LEAK_ICE_ANIMS 4 /* WaterLeakPipe's IceStepNoSlip clips (update_leakpipes: LEAK_ICE) */
 static Anim *shop_ga[2]; /* TicoShop's goods (shop_goods_draw) */
+static Anim *comet_ga[2]; /* TicoComet's goods (comet_goods_draw) */
 static int ninsts;
 /* FOR_KIND(i, field): the instances whose `field` is set, in index order, listed once a rebind (inst_seq: game_rebind
  * counts the tables) instead of a walk over every instance a frame for a handful. Only for fields set nowhere but in
@@ -3139,9 +3140,10 @@ void game_init(const Scene *s, const unsigned char *blob)
     }
     keep_n = 0;
     keep_max = count_type("TicoFat", 0) + 2 * count_type("TicoGalaxy", 0) + (count_type("Creeper", 0) > 0) + (count_type("HoneyQueen", 0) > 0) +
-               2 * (count_type("TicoShop", 0) > 0) + LEAK_ICE_ANIMS * (count_type("WaterLeakPipe", 0) > 0);
+               2 * (count_type("TicoShop", 0) > 0) + 2 * (count_type("TicoComet", 0) > 0) + LEAK_ICE_ANIMS * (count_type("WaterLeakPipe", 0) > 0);
     keep_pool = keep_max ? mem_alloc(MEM_PLAYER, keep_max * sizeof(Anim)) : NULL;
     shop_ga[0] = shop_ga[1] = NULL;
+    comet_ga[0] = comet_ga[1] = NULL;
     for (int i = 0; i < MAX_OBJ_ANIM; i++) {
         oanim[i].row = -1;
         if (!oanim[i].a) oanim[i].a = mem_alloc(MEM_PLAYER, sizeof(Anim));
@@ -15003,14 +15005,16 @@ static u32 kast_lv;
  * branchFunc hasEnoughStarPiece; eventFunc 0..2 TicoEat's, 3 mChoseLifeUp, 4 mChoseOneUp; its kill node (_180, Tico::
  * killFunc) the Demo nerve: Demo, SE_SM_TICOFAT_META_ITEM / META, at its end SE_SM_METAMORPHOSE_SMOKE and kill: the
  * chosen KinokoOneUp / KinokoSuper. Its goods (NPCData TicoShopItem): TicoShopGoodsOneUp at StarPieceR, ..LifeUp at
- * StarPieceL, Shake. ponytail: no turn to the camera in EatPre (turnQuatZDirRad), no Eat0..2 / Big0..2 growth, no
+ * StarPieceL, Shake. TicoEat: EatPre turns to the camera's front (turnQuatZDirRad 2 degrees), Eat0..2 / Big0..2 as the
+ * gifts reach its mouth, Joy2's SE_SM_LV_TICOFAT_GLAD; TicoComet's goods: comet_goods_draw. ponytail: no
  * AnimScaleController, no Reaction nerve clips, no star piece hit voice (_DB: Tico's _E5); the shop's mushrooms
  * pop out at its kill (bitem_pop) */
 static void wipe_start(int close, int frames);
 static int wipe_active(void);
 static void hud_tico_eat(int center);
+static V3 rlk_rot(V3 v, V3 axis, float rad);
 enum { TCM_NONE, TCM_EATPRE, TCM_EATNOW, TCM_EATPST, TCM_EATEND, TCM_DEMOANIM, TCM_DEMOFADE, TCM_DEMOEND };
-static struct { int row, nrv, step, left, need, counter, life, oneup; u32 lv[2]; struct { V3 pos; int on, col; } gift[8]; NpcReact re; } tcm = {.row = -1, .left = 20, .need = 20};
+static struct { int row, nrv, step, left, need, counter, life, oneup, big; u32 lv[2], glad; struct { V3 pos; int on, col; } gift[8]; NpcReact re; } tcm = {.row = -1, .left = 20, .need = 20};
 static int tcm_branch(int t, u32 v) { (void)t; (void)v; return got_pieces >= tcm.need; } /* branchFunc: getStarPieceNum >= _194 */
 static int tcm_event(int t, u32 v) /* TicoComet::eventFunc; TicoShop::eventFunc (3 / 4 its choice, no demo) */
 {
@@ -15030,12 +15034,41 @@ static void tcm_update(Inst *in, const float *m)
     for (int g = 0; g < 8; g++) { /* the gifted pieces, flying to its Mouth: receiveMsgPlayerAttack(StarPieceGift) */
         if (!tcm.gift[g].on) continue;
         V3 to = vsub(mouth, tcm.gift[g].pos);
-        if (vlen(to) < 40.0f) { tcm.gift[g].on = 0; if (tcm.left > 0) tcm.left--; continue; }
+        if (vlen(to) < 40.0f) { /* TicoEat::receiveMsgPlayerAttack(StarPieceGift): _198 at _194 / 0.66 / 0.33 x _194 */
+            tcm.gift[g].on = 0;
+            if (tcm.left == tcm.need) { obj_play(in, "eat0", 1, 0); tcm.big = 1; }
+            if (tcm.left == (int)(0.66f * tcm.need)) { obj_play(in, "eat1", 1, 0); tcm.big = 2; } /* ponytail: the clip from 0 */
+            if (tcm.left == (int)(0.33f * tcm.need)) { obj_play(in, "eat2", 1, 0); tcm.big = 3; } /* (setBckFrame kept), no startHitReaction */
+            if (tcm.left > 0) tcm.left--;
+            continue;
+        }
         tcm.gift[g].pos = vadd(tcm.gift[g].pos, vmul(vnorm(to), fminf(40.0f, vlen(to))));
     }
+    if (in->anim && in->anim->clip_id >= 0 && strstr(sc->clips[in->anim->clip_id].name, "joy2")) /* TicoEat::control */
+        tcm.glad = se_level(SE_SM_LV_TICOFAT_GLAD, &m[12], tcm.glad);
     int s = tcm.step++;
     switch (tcm.nrv) {
-    case TCM_EATPRE: if (s == 0) obj_play(in, "excite", 1, 0); tcm.nrv = TCM_EATNOW; tcm.step = 0; break;
+    case TCM_EATPRE: { /* exeEatPre: Excite, Big0; turnQuatZDirRad(-getCamZdir, 2 degrees) until it faces it, then EatNow */
+        if (s == 0) { obj_play(in, "excite", 1, 0); tcm.big = 1; }
+        V3 ce, cw, cu;
+        float cf;
+        camera_pose(&ce, &cw, &cu, &cf);
+        V3 t = vnorm(vsub(cw, ce)), ax[3];
+        float sc_ = vlen(v3(in->m[0], in->m[1], in->m[2]));
+        for (int k = 0; k < 3; k++) ax[k] = vnorm(v3(in->m[4 * k], in->m[4 * k + 1], in->m[4 * k + 2]));
+        float d = vdot(ax[2], t), ang = acosf(d < -1.0f ? -1.0f : d > 1.0f ? 1.0f : d);
+        V3 c = vcross(ax[2], t);
+        int done = ang <= 0.034906585f || vlen(c) < 1e-6f;
+        if (!done) {
+            c = vnorm(c);
+            for (int k = 0; k < 3; k++) {
+                ax[k] = rlk_rot(ax[k], c, 0.034906585f);
+                in->m[4 * k] = ax[k].x * sc_; in->m[4 * k + 1] = ax[k].y * sc_; in->m[4 * k + 2] = ax[k].z * sc_;
+            }
+        }
+        if (done) { tcm.nrv = TCM_EATNOW; tcm.step = 0; }
+        break;
+    }
     case TCM_EATNOW: {
         int inflight = 0;
         for (int g = 0; g < 8; g++) inflight += tcm.gift[g].on;
@@ -15059,6 +15092,7 @@ static void tcm_update(Inst *in, const float *m)
     case TCM_DEMOFADE:
         if (s == 0) { wipe_start(1, 30); se_start(SE_DM_TICOFAT_MORPH_WIPE_OUT, NULL); break; }
         if (!wipe_active()) {
+            tcm.big = 0; /* startBva Small0 */
             wipe_start(0, 1); /* forceOpenWipeWhiteFade (gone at the next draw) */
             gd_comet_next(); /* forceToNextStateGalaxyCometScheduler */
             menu_galaxy_map(GMAP_TICO_COMET);
@@ -65139,6 +65173,33 @@ static void kino_goods_draw(const Inst *in, const float m[16])
         }
     }
 }
+/* TicoComet's goods (equipment(TicoCometItem, indirect)): TicoCometGoodsStar at StarPieceL (5) playing LeftRotate, at
+ * StarPieceR (8) RightRotate */
+static void comet_goods_draw(const Inst *in, const float m[16])
+{
+    static const char *const clip[2] = {"ticocometgoodsstar/leftrotate", "ticocometgoodsstar/rightrotate"};
+    const Model *gm = scene_model(sc, "TicoCometGoodsStar");
+    if (!gm || !gm->skin || in->anim->skin->njoints < 9) return;
+    for (int g = 0; g < 2; g++) {
+        if (!comet_ga[g] && !(comet_ga[g] = keep_anim())) continue;
+        if (comet_ga[g]->skin != gm->skin) { anim_bind(comet_ga[g], gm->skin); anim_play(comet_ga[g], clip[g], 1.0f, 1, 0); }
+        anim_update(comet_ga[g]);
+        float w[16];
+        mat_mul(w, m, in->anim->world[g ? 8 : 5]);
+        draw_skin(gm, w, comet_ga[g]);
+    }
+}
+static const char *tcm_bva(const Inst *in) /* TicoEat's startBva: Small0, Big0..2 (tcm.big) */
+{
+    static char k[40];
+    static const char *const b[4] = {"small0", "big0", "big1", "big2"};
+    char c[24];
+    int n = 0;
+    for (const char *p = sc->types + 32 * sc->objs[in->row].type; *p && n < 23; p++) c[n++] = (char)tolower((unsigned char)*p);
+    c[n] = 0;
+    snprintf(k, sizeof k, "%s/%s", c, b[in->row == tcm.row ? tcm.big : 0]);
+    return k;
+}
 /* TicoShop's goods (equipment TicoShopItem): TicoShopGoodsOneUp at StarPieceR (8), ..LifeUp at StarPieceL (5), Shake */
 static void shop_goods_draw(const Inst *in, const float m[16])
 {
@@ -65175,8 +65236,9 @@ static void inst_draw(const Inst *in, const Model *md, const float m[16])
         bva_key = "stinkbugparent/childdeath"; bva_frame = 1e9f; /* startBva ChildDeath: its last frame kept */
     }
     sy_bva(in, &bva_key, &bva_frame); /* Syati's eyes (startBva Open / Blink) */
+    if (in->talkcls == 8 || in->talkcls == 11) { bva_key = tcm_bva(in); bva_frame = 1e9f; } /* TicoComet / TicoShop: Small0, Big0..2 */
     tsuki_bva(in, &bva_key, &bva_frame); /* Tsukidashikun's faces */
-    if (md->skin) { if (in->anim && md == in->md) { if (in->dnpc == 3) ros_look_apply(in, m); draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); if (in->talkcls == 3) kino_goods_draw(in, m); } }
+    if (md->skin) { if (in->anim && md == in->md) { if (in->dnpc == 3) ros_look_apply(in, m); draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); if (in->talkcls == 8) comet_goods_draw(in, m); if (in->talkcls == 3) kino_goods_draw(in, m); } }
     else render_model(md, m, 0x70, 0xB0, 0x60);
 }
 
