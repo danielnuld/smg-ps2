@@ -218,6 +218,32 @@ def sky_sea(b, mat3, m):
     return None, bt, slot, c1, k(1)
 
 
+def sky_const(b, bl, mat, texs, base, over, name, coords=()):
+    """A sky material coloured per vertex whose TEV is K + RAS x f(textures) (VROrbit's Space_Mat_v: K0 + CLR0 x (Galaxy
+    + stars + GalaxyRiverK)) -> (K, RGB 0..255; f baked on texture `base`, RGBA uint8), else None. The GS cannot add a
+    constant to T x V in one pass: K is drawn flat, f added over it times CLR0 (baked at the mean CLR0 with the
+    vertices at CLR0 / mean, K went black where CLR0 fades: the dome's lower ring). `coords`: its layers' coordinates
+    (tex.layers' passes, also drawn times CLR0), read at their levels in `over` and at 0.25: each must be RAS x X too, f
+    never negative (AuroraSky's lerp(K1, TEX, RAS) is not)."""
+    ov = over or {}
+    m_ = ov.get(name, {})
+    lv = m_.get("coord_val", {})
+    out = []
+    for cv in (lv, {**lv, **{c: 0.25 for c in coords}}):  # (at 0.25: an added white saturates)
+        r0, rh, r1 = (tex.tev(b, bl[b"MAT3"], mat, bl.get(b"TEX1"), texs, base,
+                              {**ov, name: dict(m_, coord_val=cv, mat=[r, r, r, 1.0])})[..., :3] for r in (0.0, 0.5, 1.0))
+        if (np.ptp(r0.reshape(-1, 3), 0).max() > 1 / 255 or np.abs(rh - (r0 + r1) / 2).max() > 2 / 255 or
+                (r1 - r0).min() < -1 / 255):
+            return None
+        out.append((r0, r1))
+    (r0, r1), (q0, _) = out
+    if np.abs(q0 - r0).max() > 1 / 255:  # a layer adding where RAS is 0: not RAS x X
+        return None
+    f = np.ones(r1.shape[:-1] + (4,), np.float32)
+    f[..., :3] = r1 - r0
+    return tuple(int(c * 255 + 0.5) for c in r0.reshape(-1, 3)[0]), (np.clip(f, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
 # VU1Air's table for a projected sky layer (VU1AirProj taken for its per-pixel s, t, q divide only): colour and alpha
 # x 1 at every R (air_table's layout: 14 rows, the CLAMP floor, cull off)
 AIR_FLAT = [1.0, 1.0, 1.0, 128.0] * 14 + [0.0, 13.0, 12.999, 255.0, 0.0, 1.0, 0.0, 0.0]
@@ -1129,7 +1155,11 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                             airt[key] = air_table(b, bl, mat, texs, o2, mn_, cam, lfiles)
                         else:
                             baked = tex.bake(b, bl[b"MAT3"], mat, bl.get(b"TEX1"), texs, mt["tex"], o2, binfo)
-                        if ras_mean and not separable(b, bl, mat, texs, o2, mn):
+                        kf = (sky and ras_mean and all(L["kind"] == "add" for L, _ in mlay) and
+                              sky_const(b, bl, mat, texs, mt["tex"], o2, mn, [L["coord"] for L, _ in mlay]))
+                        if kf:  # K + RAS x f: K a flat group underneath, this one f (ras_split holds K)
+                            ras_split[key], baked = kf
+                        elif ras_mean and not separable(b, bl, mat, texs, o2, mn):
                             ras_split[key] = False  # not TEX x f(RAS): baked at the mean, vertices CLR0 / mean
                         elif ras_mean:
                             ras_split[key] = True
@@ -1144,6 +1174,10 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     air_rows = airt.get(key)
                     gain = gains[key]
                     split = ras_split.get(key, True)
+                    if isinstance(split, tuple):  # sky_const's K: flat, underneath this group (drawn first)
+                        groups.append((verts, [remap[v] for v in tri], None, None, None, split,
+                                       tex.material_blend(b, bl[b"MAT3"], mat), False, 1))
+                        stats.setdefault("_shape", []).append(info["shape"])
                     mname = tex.material_name(b, bl[b"MAT3"], mat)
                     tnames = tex.names(b, bl[b"TEX1"] + tex.u32(b, bl[b"TEX1"] + 0x10))
                     if (arc.stem in SKINNED_ARCS or arc.stem in MORPH_SKIN) and mname == "EyeLid_v":
@@ -1403,7 +1437,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     nrm = [(0.0, 1.0, 0.0)] * len(vfac)
                 if vfac and nrm:  # VU1AirProj: the vertex's alpha factor in its normal's w
                     nrm = [tuple(n_[:3]) + (f_,) for n_, f_ in zip(nrm, vfac)]
-                if ras_mean and isinstance(cols, list) and split:  # per vertex the TEV's factor at its CLR0 (ras_colour)
+                if ras_mean and isinstance(cols, list) and isinstance(split, tuple):
+                    blend = (2, 0, 255)  # sky_const: RAS x f added over K, CLR0 as it is (its layers too)
+                elif ras_mean and isinstance(cols, list) and split:  # per vertex the TEV's factor at its CLR0 (ras_colour)
                     mn = tex.material_name(b, bl[b"MAT3"], mat)
                     cols = [ras_colour(b, bl, mat, texs, over, mn, cv) + tuple(c[3:]) for cv, c in zip(vc, cols)]
                 elif ras_mean and isinstance(cols, list):  # baked at the mean: CLR0 / mean left (at most 1)
@@ -1476,7 +1512,8 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                             q_ = q_ if abs(q_) > 1e-6 else 1e-6
                             luv.append((s_ / q_ * lt["u_scale"], t_ / q_ * lt["v_scale"]))
                     stats.setdefault("_shape", []).append(info["shape"])
-                    groups.append((verts, [remap[v] for v in tri], luv, lt, slots, None,
+                    groups.append((verts, [remap[v] for v in tri], luv, lt, slots,
+                                   cols if isinstance(split, tuple) and ras_mean else None,  # sky_const: x CLR0
                                    (LAYER_BLEND[L["kind"]], 0, 255), ln, 1))
                     if skinned:
                         gtab.append(tables[(info["shape"], info["group"])])
@@ -3168,9 +3205,10 @@ def selftest():
         nm = tex.names(b, m3 + tex.u32(b, m3 + 0x14))
         assert sky_sea(b, m3, nm.index("EarthNightMat_v")) == ((0, 25, 52), None)
         assert sky_sea(b, m3, nm.index("EarthFar_v")) == (None, 7, 1, (0, 25, 52), (0, 151, 230))
-        st = {}  # the sea's two Projmap layers each (EarthKsMM, Cloud01k) through VU1AirProj
+        st = {}  # the sea's two Projmap layers each (EarthKsMM, Cloud01k) through VU1AirProj; Space_Mat_v's K0 flat
         g = model_groups(vr, 1.0, st)[0]
         assert sum(1 for i, x in enumerate(g) if x[3] and x[3].get("proj") and st["_air"].get(i) is AIR_FLAT) == 4
+        assert any(x[3] is None and x[5] == (20, 28, 67) for x in g)
     pg = fp.with_name("PeachCastleGardenPlanet.arc")
     if pg.exists():  # its pond's ripples: white K, alpha TEXA x RAS x TEXA of an I8 (tex.texa, tex.bake)
         b = next(v for k, v in B.rarc_files(pg.read_bytes()) if k.lower().endswith((".bdl", ".bmd")))
