@@ -1415,7 +1415,10 @@ static inline u64 *fq_ref(u64 *q, const void *data, u32 bytes, u32 dest, u32 n, 
     q[1] = (u64)FQ_STCYCL | (u64)FQ_UNPACK(mode, dest, usn, n) << 32;
     return q + 2;
 }
-static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *gm, u32 m, const u8 **pd, u32 base)
+static const u8 *const *skin_cols; /* render_skin_colours */
+void render_skin_colours(const u8 *const *cols) { skin_cols = cols; }
+/* ac: the colour stream from there (render_skin_colours' group buffer, moved on a batch), NULL its own */
+static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *gm, u32 m, const u8 **pd, u32 base, const u8 **ac)
 {
     u64 *q = (u64 *)vif[cur]->next;
     const qword_t *h = vg->strip == 2 ? HSTRIP(mode, ne) : HDR(mode, m, ne);
@@ -1438,8 +1441,9 @@ static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *
         }
         q = fq_ref(q, d, 4 * ne, 192, ne, P2_UNPACK_V4_8, 0);
         d += (4 * ne + 15) & ~15u;
-        q = fq_ref(q, d, 4 * ne, 252, ne, P2_UNPACK_V4_8, 1);
+        q = fq_ref(q, *ac ? *ac : d, 4 * ne, 252, ne, P2_UNPACK_V4_8, 1);
         d += (4 * ne + 15) & ~15u;
+        if (*ac) *ac += (4 * ne + 15) & ~15u;
     } else {
         q = fq_ref(q, d, 8 * nu, base, nu, P2_UNPACK_V4_16, 0);
         d += (8 * nu + 15) & ~15u;
@@ -1451,8 +1455,9 @@ static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *
             q = fq_ref(q, d, 4 * nu, base + 2 * nu, nu, P2_UNPACK_V4_8, 0);
             d += (4 * nu + 15) & ~15u;
         }
-        q = fq_ref(q, d, 4 * ne, base + (vg->lit ? 3 : 2) * nu, ne, P2_UNPACK_V4_8, 1);
+        q = fq_ref(q, *ac ? *ac : d, 4 * ne, base + (vg->lit ? 3 : 2) * nu, ne, P2_UNPACK_V4_8, 1);
         d += (4 * ne + 15) & ~15u;
+        if (*ac) *ac += (4 * ne + 15) & ~15u;
     }
     q[0] = FQ_TAG(0, P2_DMA_TAG_CNT, 0);
     q[1] = (u64)MAKE_VIF_CODE(0, 0, P2_VIF_FLUSH, 0) | (u64)MAKE_VIF_CODE(PROGRAM(vg), 0, P2_VIF_MSCAL, 0) << 32;
@@ -1604,7 +1609,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         }
         int mode = group_mode(vg);
         u32 base = 2 + 7 * m;
-        const u8 *d = vg->data;
+        const u8 *d = vg->data, *ac = drw && skin_cols ? skin_cols[g] : NULL;
         if (vg->env)
             add_envm(vif[cur], vg->uvm);
         else if (vg->uvm)
@@ -1618,7 +1623,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         for (u32 b = 0; b < vg->nbatch; b++) {
             u32 ne = vg->batch[2 * b], nu = vg->batch[2 * b + 1];
             /* strip 2 (VU1SkinLit): {n} + strip GIF tag, the matrices, the arrays at fixed places; else indexed */
-            emit_batch(vg, mode, ne, nu, gm, m, &d, base);
+            emit_batch(vg, mode, ne, nu, gm, m, &d, base, &ac);
             tris_drawn += ne / 3;
             render_vstat[3 + (vg->lit == 2 ? 2 : vg->lit ? 1 : 0)] += ne; /* skinned: 3 tex, 4 lit, 5 env */
         }

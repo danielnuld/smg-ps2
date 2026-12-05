@@ -281,6 +281,8 @@ int blob_add(Scene *s, const u8 *blob)
     if (bp && *(const u32 *)bp) { s->nbtps = *(const u32 *)bp; s->btps = bp + 4; }
     const u8 *bk = blob_chunk(blob, "BRKC", NULL);
     if (bk && *(const u32 *)bk) { s->nbrkc = *(const u32 *)bk; s->brkc = bk + 4; }
+    const u8 *bs = blob_chunk(blob, "BRKS", NULL);
+    if (bs && *(const u32 *)bs) { s->nbrks = *(const u32 *)bs; s->brks = bs + 4; }
     const u8 *pt = blob_chunk(blob, "PTCL", NULL);
     if (pt) {
         s->ptcl = pt;

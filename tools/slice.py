@@ -117,7 +117,7 @@ KOOPA_PARTS = ("KoopaThorn", "KoopaArmorBreak", "KoopaThornBreak", "KoopaFire", 
 SKINNED_OBJ += ("TripodBoss", "TripodBossGuardWall")  # TripodBoss: its StartDemo / EndDemo joints (Body, legs); the guard wall's 2ndDemo
 SKINNED_OBJ += ("HoneyQueenWing",)  # HoneyQueen::init: createModelObjNpc 羽 on its Center joint, startBck / startBtk HoneyQueenWing
 SKINNED_OBJ += ("TamakoroWithTutorial", "TamakoroTutorial", "ConcreteBlockBreak", "WaterfallCaveCoverBreak")  # Tamakoro.cpp: its Ring joint upright, its Tamakoro BVA; TamakoroTutorial: a SignBoard with its actions (game.c tamakoro.inc)
-SKINNED_OBJ += ("Kiraira",)  # Kiraira.cpp: Stop, Down / RailDown, RevivalStart / RailRevivalStart, Revival / RailRevival (game.c ki_bck)
+SKINNED_OBJ += ("Kiraira", "KirairaRail")  # Kiraira.cpp: Stop, Down / RailDown, RevivalStart / RailRevivalStart, Revival / RailRevival (game.c ki_bck); a KirairaRail's from Kiraira.arc (ANIM_ARC)
 SKINNED_OBJ += ("Dodoryu", "DodoryuLeadHill", "DodoryuRabbit", "DodoryuHillA", "DodoryuHillB", "DodoryuHillC")  # Dodoryu.cpp: the boss, its DodoryuLeadHill / DodoryuRabbit / DodoryuHill pieces (Lead, Fade) (game.c dd_*)
 SKINNED_OBJ += ("SnakeFish",)  # (SkeletalFishBaby)
 # SkeletalFishBoss (Kingfin): its body, its PartsModels SkeletalFishBossHeadA / ScarFlash, its guards (and the demo ones), its break model (game.c sf_*)
@@ -407,6 +407,7 @@ EXTRA = {"ConcreteBlock": ("ConcreteBlockBreak",),  # SimpleBreakableObj: its br
          "CrystalCageM": ("#CrystalCageM", "CrystalCageSBreak"), "CrystalCageL": ("#CrystalCageL:1", "#CrystalCageL", "CrystalCageLBreak"), "RingBeamer": ("JumpBeamerBeam",), "BallBeamer": ("JumpBeamerBeam",), "SubmarineVolcanoBigColumn": ("SubmarineVolcanoBigColumnBreak",), "Mogu": ("MoguStone", "MoguHole"), "Mogucchi": ("MogucchiHole", "MogucchiHillA", "MogucchiHillB", "MogucchiHillC"), "WaterPressure": ("WaterBullet",), "FirePressure": ("FireBullet",), "EyeBeamer": ("EyeBeamerBeam",), "BeamGoRoundPlanet": ("BeamGoRoundBeam",), "FishGroupA": ("FishA",), "FishGroupB": ("FishB",), "FishGroupC": ("FishC",), "FishGroupD": ("FishD",), "FishGroupE": ("FishE",), "FishGroupF": ("FishF",), "SeaGullGroup": ("SeaGull",), "SunakazeKun": ("SunakazeKunTrap",), "ChooChooTrain": ("ChooChooTrainBody",), "BigFan": ("BigFanWind",), "BigFanNoLeg": ("BigFanWind",), "BombHeiLauncher": ("BombHei",), "BombBird": ("BombBirdBomb",), "WaterBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "WaterBazookaBreak", "WaterBullet"), "ElectricBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "ElectricBazookaBreak", "ElectricBullet"), "BombLauncher": ("BombHei",), "JumpBeamer": ("JumpBeamerBeam", "JumpBeamerHead"), "JumpGuarder": ("JumpGuarderHead", "BegomanBaby")}
 # MorphItemObjNeo::makeArchiveList: Mario's (and Luigi's: the packs serve both) model of the power-up, then the container by arg3 (0 ItemBubble, -1 CrystalBox + CrystalBoxBreak; none for BenefitItemInvincible).; IceMarioHandL / R, InvincibleMarioHandL / R (initHand: game.c hands)
 EXTRA["RainCloud"] = ("RainCloudCylinder",)  # RainCloud::makeArchiveList: its rain's cylinder (game.c rc_draw); RainCloudLow / RainCloudVolume not used
+ANIM_ARC["KirairaRail"] = "Kiraira"  # Kiraira::init: initModelManagerWithAnm("Kiraira") for a KirairaRail too
 EXTRA["Kiraira"] = ("KirairaChain", "KirairaFixPointTop", "KirairaFixPointBottom")  # KirairaChain: its SimpleJ3DModelDrawer and fix point ModelObjs (game.c kc_draw)
 SKINNED_OBJ += ("RainCloud",)  # RainCloud.cpp: Wait / Appear / Disappear / OnBee, the Shadow joint, its Splash / Line10 / Line20 effects (game.c update_rainclouds)
 MORPH_ARCS = {"MorphItemNeoHopper": ("HopperMario", "HopperLuigi"), "MorphItemNeoBee": ("BeeMarioWing", "BeeMario", "BeeLuigi"),
@@ -802,9 +803,13 @@ ASTRO_REVIVAL = ("AstroBaseA", "AstroBaseB", "AstroBaseC", "AstroBaseKitchen", "
                  "AstroParking", "AstroLibrary") + tuple(f"Astro{k}{d}" for k in ("DomeEntrance", "StarPlate") for d in (
                      "Observatory", "Well", "Kitchen", "BedRoom", "Machine", "Tower"))
 BRKV_STEP = 15  # BRKV: frames between samples (game.c lerps between them)
+# skinned models whose BRKs colour each instance on its own (render.c render_skin_colours: a colour set a sample,
+# the nearest sample drawn): Kiraira's Wait / Down / RevivalStart / Revival
+BRKS_SKINNED = ("Kiraira",)
+BRKS_STEP = 10
 
 
-def brkv_table(b, bl, texs, gmat, brk):
+def brkv_table(b, bl, texs, gmat, brk, step=None, bind=False):
     """BRKV for a model baked at its bind registers (model_groups) and a BRK on it (AstroMapObj's Revival): per group
     per sample frame (S samples over the BRK's 0..L) its colour scale, the TEV at that frame over the TEV at its end,
     each at the textures' mean texel and summed over the group's CLR0 (vertex-coloured materials; else the material
@@ -813,7 +818,7 @@ def brkv_table(b, bl, texs, gmat, brk):
     scaling f, near otherwise (a clamp makes the darker vertices go first)"""
     t = brk.find(b"TRK1")
     L = tex.u16(brk, t + 0x0A)
-    S = -(-L // BRKV_STEP) + 1
+    S = -(-L // (step or BRKV_STEP)) + 1
     frames = [s * L / (S - 1) for s in range(S)]
     regs = [tex.brk(brk, f) for f in frames]
     mat3, tex1 = bl[b"MAT3"], bl.get(b"TEX1")
@@ -841,7 +846,7 @@ def brkv_table(b, bl, texs, gmat, brk):
                         o[name] = dict(o.get(name, {}), mat=[x / 255 for x in q] + [1.0])
                     tot += n * tex.tev(b, mat3, mat, tex1, tm, base, o).reshape(-1, 4)[0, :3]
                 return tot
-            den = ev(regs[-1])  # (its end: the bind registers baked are near it; over the bind, a TEV that adds
+            den = ev({} if bind else regs[-1])  # (bind: over the bind registers the model is baked at; its end: the bind registers baked are near it; over the bind, a TEV that adds
                                 # C0 - 0.5 to TEX x RAS made a scale of ~2 at the end out of 126 / 255 against 127)
             cache[key] = bytes(min(255, max(0, round(128 * num / d))) if d > 1e-3 else 0x80
                                for fr in regs for num, d in zip(ev(fr), den))
@@ -1891,6 +1896,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             gmat += [gcur] * (len(groups) - len(gmat))
             if arc.stem in ASTRO_REVIVAL and "revival.brk" in lfiles and not skinned:
                 stats["_brkv"] = brkv_table(b, bl, texs, gmat, lfiles["revival.brk"])
+            if arc.stem in BRKS_SKINNED and skinned:  # each of its BRKs (MR::startBrk), a sample every BRKS_STEP frames
+                stats["_brks"] = [(n[:-4], d[d.find(b"TRK1") + 8] in (2, 4), brkv_table(b, bl, texs, gmat, d, BRKS_STEP, bind=True))
+                                  for n, d in sorted(lfiles.items()) if n.endswith(".brk")]
             if skinned:
                 sk = skin_entry(b, bl, gtab, COLL_JOINT.get(arc.stem, "Move"))
         elif n.endswith(".kcl"):
@@ -2854,7 +2862,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
     KCL for planets when `collision`. Converted models are cached per process (one archive, many scenarios). fx: also
     the particle effects (PTCL, tools/jpa.py pack), their textures first in TEXT."""
     stats = stats if stats is not None else {}
-    models_, kcls, vumd, skins, btks, swaps, bvas, brkvs = [], [], [], [], [], [], [], []
+    models_, kcls, vumd, skins, btks, swaps, bvas, brkvs, brkss = [], [], [], [], [], [], [], [], []
     vu_seen = {}  # an entry's groups + BTK + BVAS -> its index: identical models stored once (alias)
     texts, tex_id, ptcl = [], {}, []
     if fx:
@@ -2895,6 +2903,9 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             L_, S_, kb = st["_brkv"]
             e_ = name32(t) + struct.pack("<HBB", L_, S_, len(groups)) + kb
             brkvs.append(e_ + bytes(-len(e_) % 4))
+        for bn_, lp_, (L_, S_, kb) in st.get("_brks", []):  # BRKS: as BRKV's, by "<model>/<brk>" (lower case), its
+            e_ = name32(f"{t.lower()}/{bn_}") + struct.pack("<HBB", L_ | lp_ << 15, S_, len(groups)) + kb  # frames' bit 15 its loop
+            brkss.append(e_ + bytes(-len(e_) % 4))
         bvas += bva_e
         if sk:
             skins.append(name32(t) + sk)
@@ -3034,7 +3045,8 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             chunk(b"BTK ", struct.pack("<I", len(btks)) + b"".join(btks)),
             chunk(b"SWAP", struct.pack("<I", len(swaps)) + b"".join(swaps)),
             chunk(b"BVAS", struct.pack("<I", len(bvas)) + b"".join(bvas)),
-            chunk(b"BRKV", struct.pack("<I", len(brkvs)) + b"".join(brkvs))] + ptcl
+            chunk(b"BRKV", struct.pack("<I", len(brkvs)) + b"".join(brkvs)),
+            chunk(b"BRKS", struct.pack("<I", len(brkss)) + b"".join(brkss))] + ptcl
 
 
 # the player's archive per player (GameSystemStationedArchiveLoader::createAndAddPlayerArchives: Mario.arc / Luigi.arc,

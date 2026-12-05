@@ -73,6 +73,10 @@ void anim_btk(const u8 *btk, float frame, float uvm[12]);
  * group's scale there (lerped between its samples, 0x80 = 1.0, at most 255); src: the colours as anim_brkv_save copied
  * them, NULL: those in place. frame < 0: src's unscaled. -> the colour bytes walked (the caller writes the cache back) */
 u32 anim_brkv(const Model *md, float frame, const u8 *src);
+/* a BRKS entry e (after its name: u16 frames | loop << 15, u8 samples, u8 groups, k[groups][samples][3], 0x80 = 1) at
+ * sample s on a skinned model's colours: each group's batches' colour streams back to back (16-byte aligned each)
+ * into dst, cols[g] its group's start (NULL: its own); the bytes (dst NULL: counted only). render_skin_colours */
+u32 anim_brks_set(const Model *md, const u8 *e, u32 s, u8 *dst, const u8 **cols);
 /* the model's vertex colours, group by group and batch by batch, into dst (NULL: their size only) -> their size */
 u32 anim_brkv_save(const Model *md, u8 *dst);
 

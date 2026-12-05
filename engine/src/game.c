@@ -4285,15 +4285,16 @@ static void update_tsuki(void)
  * pulled 0.3 down a frame, a random one pushed (-0.3 .. 0.3 a component) for 5 .. 10 frames at a time, 0.9 friction
  * (kc_update); the KirairaChain model on each point, KirairaFixPointBottom 300 below its place, KirairaFixPointTop at
  * its identity matrix (the world's origin: only a rail's sets it). Its mIsCut only matters on a rail (none has a
- * chain). ponytail: no BRKs (Wait / Down / RevivalStart / Revival move its TEV C0: four BRKs on one skinned model,
- * the packs bake one colour). KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
+ * chain). Its BRKs (Wait, Down, RevivalStart, Revival: TEV C0) as colour sets drawn by instance (ki_alloc, kbs).
+ * A KirairaRail is skinned too (its clips, BTPs and BRKs under "kirairarail/"). KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
  * turning back within 50 of an end (SE_OJ_LV_KIRAIRA_CHAIN), and stays where it is while down */
 #define KIRA_DOWN 480
 #define KC_PTS 5
 typedef struct {
     int row;
     u8 init, btp;   /* btp: 1 EyeOpen, 2 EyeClose since btp_f; 0 none */
-    u32 btp_f;
+    u8 brk;         /* its BRK since brk_f: 1 + ki_brk_name's; 0 none */
+    u32 btp_f, brk_f;
     V3 pos, vel;    /* mPosition, mVelocity */
     float a8;       /* _A8 */
     V3 cp[KC_PTS][5]; /* KirairaChain's points (RopePt: pos, vel, side, up, front), kc_update */
@@ -4302,10 +4303,52 @@ typedef struct {
 } KiSt;
 static KiSt *kis; /* (game_init: ki_alloc) */
 static int nkis, kis_max;
+/* MR::startBrk Wait / Down / RevivalStart / Revival on the skinned model (Kiraira's, KirairaRail's): a colour set a
+ * BRKS sample (anim_brks_set, from the arena at game_init), the nearest sample drawn (render_skin_colours).
+ * ponytail: a sample every 10 frames (slice.py BRKS_STEP), the same ones shared: ~7 sets of the model's colours a
+ * class (~6 KB each) */
+#define KB_S 8
+static const char *const ki_brk_name[4] = {"wait", "down", "revivalstart", "revival"};
+static struct { const Model *md; const u8 *e; const u8 **cols[KB_S]; } kbs[2][4];
 static void ki_alloc(void)
 {
     nkis = 0; kis_max = count_type("Kiraira", 0) + count_type("KirairaRail", 0);
     kis = kis_max ? mem_alloc(MEM_OBJECTS, (u32)kis_max * sizeof(KiSt)) : NULL;
+    memset(kbs, 0, sizeof kbs);
+    int built = 0;
+    for (int c = 0; c < 2 && kis_max; c++) {
+        const Model *md = scene_model(sc, c ? "KirairaRail" : "Kiraira");
+        if (!md || !md->skin || !count_type(c ? "KirairaRail" : "Kiraira", 0)) continue;
+        for (int b = 0; b < 4; b++) {
+            char key[32];
+            snprintf(key, sizeof key, "%s/%s", c ? "kirairarail" : "kiraira", ki_brk_name[b]);
+            const u8 *q = sc->brks, *e = NULL;
+            for (u32 i = 0; q && i < sc->nbrks && !e; i++) {
+                u32 len = 36 + 3u * q[34] * q[35];
+                if (!strcmp((const char *)q, key)) e = q;
+                else q += len + (-len & 3);
+            }
+            if (!e || e[35] != md->vu_ngroups) continue;
+            kbs[c][b].md = md; kbs[c][b].e = e;
+            u32 ns = e[34] < KB_S ? e[34] : KB_S, ng = e[35];
+            for (u32 s = 0; s < ns; s++) {
+                u32 j = 0;
+                for (; j < s; j++) { /* the same scales as an earlier sample: its set */
+                    u32 g = 0;
+                    for (; g < ng && !memcmp(e + 36 + 3 * (e[34] * g + j), e + 36 + 3 * (e[34] * g + s), 3); g++) ;
+                    if (g == ng) break;
+                }
+                if (j < s) { kbs[c][b].cols[s] = kbs[c][b].cols[j]; continue; }
+                u32 n = anim_brks_set(md, e + 32, s, NULL, NULL);
+                const u8 **cols = mem_alloc(MEM_OBJECTS, ng * sizeof *cols);
+                u8 *buf = mem_alloc(MEM_OBJECTS, n);
+                anim_brks_set(md, e + 32, s, buf, cols);
+                kbs[c][b].cols[s] = cols;
+                built = 1;
+            }
+        }
+    }
+    if (built) FlushCache(0); /* the colours reach RAM before the chains' DMA reads them */
 }
 static KiSt *ki_st(const Inst *in) /* its state, made at its first update */
 {
@@ -4457,6 +4500,11 @@ enum { KI_WAIT, KI_FACE, KI_STARE, KI_EXPLODE, KI_BEEXPLODED, KI_DEAD, KI_RECOVE
 static int ki_nerve(int row) { return row_turn[row] & 7; }
 static int ki_down(int row) { int n = ki_nerve(row); return n == KI_DEAD || n == KI_RECOVERSIGN || n == KI_RECOVER; } /* isDown */
 static void ki_set(int row, int n) { row_turn[row] = (signed char)((row_turn[row] & ~7) | n); row_step[row] = 0xFFFF; } /* setNerve */
+static void ki_brk(const Inst *in, int b) /* startBrk ki_brk_name[b] */
+{
+    KiSt *k = ki_st(in);
+    if (k) { k->brk = (u8)(b + 1); k->brk_f = game_frame; }
+}
 static void ki_btp(const Inst *in, int b) /* startBtp EyeOpen (1) / EyeClose (2) */
 {
     KiSt *k = ki_st(in);
@@ -4478,7 +4526,7 @@ static void ki_bck(const Inst *in, const char *clip)
 {
     char n[40];
     if (!in->anim) return;
-    snprintf(n, sizeof n, "kiraira/%s", clip);
+    snprintf(n, sizeof n, "%s/%s", in->kiraira == 2 ? "kirairarail" : "kiraira", clip); /* (slice.py: its class's clips) */
     in->anim->done = 0;
     anim_play(in->anim, n, 1.0f, 0, 0);
 }
@@ -4575,16 +4623,18 @@ static void update_kiraira(void)
         }
         switch (nrv) {
         case KI_WAIT:
-            if (st == 0) { if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0); ki_close(in); }
+            if (st == 0) { if (r->sw[SW_B] >= 0) sw_set(r, SW_B, 0); ki_close(in); ki_brk(in, 0); }
             if (dm < 1500.0f) ki_set(row, KI_FACE); /* sEyeSensorInRadius */
             else drift = 1;
             break;
         case KI_FACE:
+            if (st == 0) ki_brk(in, 0);
             if (dm >= 2000.0f) ki_set(row, KI_WAIT); /* sEyeSensorOutRadius */
             else if (ki_turn(in, up, to, 2.8f)) { ki_bck(in, "stop"); ki_set(row, KI_STARE); } /* sTurnRate; startBck Stop */
             else drift = 1;
             break;
         case KI_STARE:
+            if (st == 0) ki_brk(in, 0);
             if (st == 5) ki_open(in, p); /* sStepToStare */
             if (dm >= 2000.0f) ki_set(row, KI_WAIT);
             else { ki_turn(in, up, to, 2.8f); drift = 1; }
@@ -4598,7 +4648,7 @@ static void update_kiraira(void)
             break;
         case KI_DEAD:
             if (st == 0 && r->sw[SW_B] >= 0) sw_set(r, SW_B, 1);
-            if (st == 0) ki_bck(in, in->kiraira == 2 ? "raildown" : "down");
+            if (st == 0) { ki_bck(in, in->kiraira == 2 ? "raildown" : "down"); ki_brk(in, 1); }
             if (r->group >= 0) /* sendMsgToGroupMember(ACTMES_GROUP_ATTACK): the others turn to it and stare */
                 for (int j = 0; j < ninsts; j++) {
                     Inst *q = &insts[j];
@@ -4613,13 +4663,14 @@ static void update_kiraira(void)
             else drift = 1;
             break;
         case KI_RECOVERSIGN:
-            if (st == 0) ki_bck(in, in->kiraira == 2 ? "railrevivalstart" : "revivalstart");
+            if (st == 0) { ki_bck(in, in->kiraira == 2 ? "railrevivalstart" : "revivalstart"); ki_brk(in, 2); }
             if (st == 120) ki_set(row, KI_RECOVER); /* sStepToRecover */
             else drift = 1;
             break;
         case KI_RECOVER:
             if (st == 0) {
                 ki_bck(in, in->kiraira == 2 ? "revival" : "railrevival"); /* (Petari: mIsRail plays Revival, the others RailRevival) */
+                ki_brk(in, 3);
                 se_start(SE_OJ_KIRAIRA_RECOVER, &p.x);
                 if (dm < 2000.0f) ki_open(in, p);
                 row_turn[row] &= ~KI_FORCED;
@@ -65743,9 +65794,22 @@ void game_draw(void)
             for (int j = 0; j < 12; j++) if (j % 4 != 3) cm[j] *= in->s;
             const KiSt *k = NULL;
             for (int j = 0; j < nkis && !k; j++) if (kis[j].row == in->row) k = &kis[j];
-            if (k && k->btp && in->anim && (btp_over = btp_entry(k->btp == 1 ? "kiraira/eyeopen" : "kiraira/eyeclose"))) btp_over_f = (float)(game_frame - k->btp_f);
+            char bk[32];
+            snprintf(bk, sizeof bk, "%s/%s", in->kiraira == 2 ? "kirairarail" : "kiraira", k && k->btp == 1 ? "eyeopen" : "eyeclose");
+            if (k && k->btp && in->anim && (btp_over = btp_entry(bk))) btp_over_f = (float)(game_frame - k->btp_f);
+            if (k && k->brk && in->anim) { /* its BRK's nearest sample */
+                typeof(kbs[0][0]) *kb = &kbs[in->kiraira == 2][k->brk - 1];
+                if (kb->e && kb->md == in->md) {
+                    u32 L = *(const u16 *)(kb->e + 32) & 0x7FFF, ns = kb->e[34], f = game_frame - k->brk_f;
+                    if (*(const u16 *)(kb->e + 32) & 0x8000) f = L ? f % L : 0;
+                    else if (f > L) f = L;
+                    u32 s = L && ns > 1 ? (f * (ns - 1) + L / 2) / L : 0;
+                    if (s < KB_S && kb->cols[s]) render_skin_colours((const u8 *const *)kb->cols[s]);
+                }
+            }
             inst_draw(in, in->md, cm);
             btp_over = NULL;
+            render_skin_colours(NULL);
             if (k && in->kiraira == 1) kc_draw(k, in->row);
             continue;
         }

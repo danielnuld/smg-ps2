@@ -32,6 +32,9 @@ int render_model_visible(const Model *md, const float world[16]);
 /* render_skinned for a draw render_model_visible just passed (same model and world): its culling not done twice */
 void render_skinned_visible(const Model *md, const float world[16], const float (*drw)[16]);
 void render_group_tint(const Model *md, u8 r, u8 g, u8 b);
+/* the next skinned draws' colour streams from cols[g] a group (anim_brks_set's: an instance's BRK sample), NULL
+ * their own; the buffers stay until the frame is drawn */
+void render_skin_colours(const u8 *const *cols);
 /* the light lit materials are drawn with from here on (LightFunction::loadActorLightInfo): two lights at world
  * positions (each draw takes its direction from the instance), their colours and the ambient, 0..1; the ambient's
  * alpha and Alpha2 (GX_LIGHT2's at the camera: camera-lit alpha groups, VU1Air) */
