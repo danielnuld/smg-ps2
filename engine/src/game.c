@@ -46298,8 +46298,9 @@ static void draw_eballs(void)
 /* ArrowSwitch.cpp after Petari: an arrow turning about its Y in steps (targets 0 / 90 / 180 / -90; arg0 -1 / 2 half
  * plus, 3 half minus, 0 quarter plus, 1 quarter minus, each with its limits). Mario's spin on its sensor (100 at (0, 50,
  * 250)) turns it a step (6 a frame) the way his hit pushes it (its side . (it - Mario) > 0: plus), within its limits;
- * at the target its SW_A goes on (not up) / off (up) with GRAVITY_SWITCHED; arg1 locks it after one turn (no sensor,
- * no collision). Its SW_A turned on / off from elsewhere turns it too (unless locked). It pushes Mario.
+ * at the target its SW_A goes on (not up) / off (up) with GRAVITY_SWITCHED; arg1 locks it from its first turn's first
+ * step (no sensor, no collision: nokcl). Its SW_A turned on / off from elsewhere turns it too, in any nerve (unless
+ * locked: no listener). Its body pushes Mario (sendMsgPush) while its sensors are on.
  * ArrowSwitchMulti.cpp (arrow 2): always a quarter plus; at each target the ArrowSwitchTarget of its arg0 (same zone)
  * with arg1 the old index goes off (SW_A off, SW_B on), the new one's on (SW_A on, SW_B off). ponytail: no On / Off
  * BTKs, no PlaneModeCube variant */
@@ -46355,7 +46356,7 @@ static void update_arrows(void)
         int multi = in->arrow == 2, t = multi ? 0 : r->arg[0], lock = !multi && r->arg[1] > 0;
         int sa = r->sw[SW_A] >= 0 && sw_on(r, SW_A);
         if (!o->init) { o->init = 1; o->sa = multi ? 0 : sa; }
-        if (!multi && !lock && sa != o->sa && o->nrv != AS_ROTATE) { /* listenOnSwitch / listenOffSwitch */
+        if (!multi && !lock && sa != o->sa) { /* listenOnSwitch / listenOffSwitch (any nerve: Rotate restarts) */
             if (sa && o->idx == 0) {
                 if (t == -1 || t == 2) as_turn(k, 2, 1); else if (t == 3) as_turn(k, 2, 0);
                 else if (t == 0) as_turn(k, 1, 1); else if (t == 1) as_turn(k, 3, 0);
@@ -46365,8 +46366,9 @@ static void update_arrows(void)
         int st = ++o->step;
         float old[16];
         memcpy(old, in->m, 64);
+        V3 sp = v3(in->m[4] * 50.0f + in->m[8] * 250.0f + in->m[12], in->m[5] * 50.0f + in->m[9] * 250.0f + in->m[13], in->m[6] * 50.0f + in->m[10] * 250.0f + in->m[14]);
+        if (!multi && !in->nokcl) mario_push_out(sp, 100.0f); /* ArrowSwitch::attackSensor: its body's sendMsgPush (sensors off once locked) */
         if (o->nrv == AS_WAIT && mario->spin_timer > 0) { /* requestPunch */
-            V3 sp = v3(in->m[4] * 50.0f + in->m[8] * 250.0f + in->m[12], in->m[5] * 50.0f + in->m[9] * 250.0f + in->m[13], in->m[6] * 50.0f + in->m[10] * 250.0f + in->m[14]);
             if (mario_touch(sp, 100.0f)) {
                 V3 side = vnorm(v3(in->m[0], in->m[1], in->m[2])), dir = vsub(sp, mc);
                 int plus = multi ? 1 : as_plus_limit(t, o->idx) ? 0 : as_minus_limit(t, o->idx) ? 1 : vdot(side, dir) > 0.0f;
@@ -46377,6 +46379,7 @@ static void update_arrows(void)
         }
         if (o->nrv == AS_ROTATE) {
             if (st == 0) se_start(SE_OJ_ARROW_SWITCH_ON, &in->m[12]);
+            if (st == 0 && lock) in->nokcl = 1; /* mLockAfterRotate: invalidateHitSensors, invalidateCollisionParts */
             in->lv[0] = se_level(SE_OJ_LV_ARROW_SWITCH_MOVE, &in->m[12], in->lv[0]);
             o->ang = fmodf(o->ang + o->speed + 180.0f + 720.0f, 360.0f) - 180.0f; /* repeat(-180, 360) */
             float diff = fmodf(as_targets[o->idx] - o->ang + 180.0f + 720.0f, 360.0f) - 180.0f;
