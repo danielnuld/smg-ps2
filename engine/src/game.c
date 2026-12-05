@@ -34998,7 +34998,8 @@ int game_strspider_state(void) /* the first live StringSpider's nerve (SS_*), it
  * drop throws him up (forceJumpPlayer); a spin or star piece knocks it away (Blow: 40 along the hit, 10 up; 20 frames,
  * then Turn and Tired); blown into an electric rail it dies (ElectricDeath 20, BrokenPiece: BegomanBrokenPiece's
  * Broken01, a coin 80 up, dead); else a rail pushes it off (8; after 40 frames on one StepBack). Water: InWater (60,
- * DeathWater), a death area kills it. Its SW_B breaks it. ponytail: no star pointer bind, no hit-reaction scale,
+ * DeathWater), a death area or a press between a roof and the ground kills it. Its SW_B breaks it. ponytail: no star
+ * pointer bind, no hit-reaction scale,
  * no demo cast, no pushes between Begomans (sendMsgToEnemyAttackBlow blows the walkers it touches) */
 /* BegomanBaby.cpp after Petari (walker kind WALK_BEGOBABY, begospike_update with `baby`): BegomanBase's nerves with its
  * own values: sensors 40 at Locator1 (pushed_rail 80), binder 45, BABYBEGO sounds, KeepDistance 600 / 400; a trample:
@@ -35595,6 +35596,7 @@ static void begospike_update(Kuribo *k)
         return;
     }
     if (in_death(k->pos)) { if (baby) baby_kill(k); else bg_kill(k); return; }
+    if (k->pressed) { if (baby) baby_kill(k); else bg_kill(k); return; } /* control: isPressedRoofAndGround, kill */
     if (k->nrv == BG_BLOW && !k->on_ground) { /* preventSwingby(0.7; Baby 1.0) */
         float mag = vlen(vsub(k->grav, k->bvel)) * 0.5f;
         V3 v = vmul(k->grav, vdot(k->grav, k->vel)), h = vsub(k->vel, v);
