@@ -50634,6 +50634,15 @@ static int obj_reflect(V3 p)
         mat_mul(w, in->m, in->anim->world[1]);
         if (vlen(vsub(p, vadd(v3(w[12], w[13], w[14]), vmul(vnorm(v3(w[0], w[1], w[2])), 40.0f)))) <= 70.0f + 30.0f) return 2;
     }
+    for (int i = 0; i < ninsts; i++) { /* ElectricBall: its one sensor (75) at mClosestBallPos, the ball nearest Mario */
+        const Inst *in = &insts[i];
+        int k = in->eball && row_shown(in->row) ? ebl_of(in->row) : -1;
+        if (k < 0) continue;
+        int n = eb_balls(&sc->objs[in->row]), best = 0;
+        float bd = 1e30f;
+        for (int b = 0; b < n; b++) { float d = vlen(vsub(eb_ball(in, k, b), mario->pos)); if (d < bd) { bd = d; best = b; } }
+        if (vlen(vsub(p, eb_ball(in, k, best))) <= 75.0f + 30.0f) return 2;
+    }
     return 0;
 }
 
@@ -50758,7 +50767,7 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle, MeteorStrike, KeySwitch, PressureBase */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle, MeteorStrike, KeySwitch, PressureBase, ElectricBall */
         if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
