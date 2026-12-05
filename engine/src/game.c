@@ -1227,6 +1227,7 @@ static int nvines, nvines_max, vine_ride = -1, vine_test_sq;
 static VPoint *vine_vp; static VLeaf *vine_lf; /* their points and leaves, sized in game_init (vine_need), taken in order */
 static int vine_vp_n, vine_lf_n;
 static void vine_need(void);
+static int vine_of(int row);
 static int dino_cam; /* its damage camera is on (startDamageCamera .. endDamageCamera) */
 #define FOOT_MAX 32
 static struct { V3 pos, front, n; int t, valid, right; } foot[FOOT_MAX];
@@ -3248,10 +3249,13 @@ void game_init(const Scene *s, const unsigned char *blob)
      * FurDrawer whose constructor makes the fur map and FurCtrl::createFurMap makes it again; a second placement of the
      * model is FurBank's clone (setupFurClone: neither). The map itself is not drawn by the engine: only its draws */
     int t_furplanet = scene_type(s, "DinoPackunBattlePlanet"), fur_done = 0, t_follow = scene_type(s, "StarPieceFollowGroup");
+    int t_tico0 = scene_type(s, "Tico"), t_tico0b = scene_type(s, "TicoBaby");
     for (u32 i = 0; i < s->nobjs; i++) {
         const Row *r = &s->objs[i];
         int c0 = ic, p0 = ip, s0 = is;
         if (r->type == t_furplanet && !fur_done++) { fur_map_draws(); fur_map_draws(); }
+        if (r->type == t_tico0 || r->type == t_tico0b) mr_random(); /* Tico::initBase: startAction Wait, setBckFrameAtRandom
+                                                                     * (the engine starts its Wait at 0) */
         if (r->type == t_follow && nfollows < MAX_FOLLOWS) { /* StarPieceFollowGroup::init: mNumPiecesTotal (arg0, else 6)
                                                             * new StarPieces, initWithoutIter: a random colour each */
             int f = nfollows++, n = r->arg[0] != -1 ? r->arg[0] : 6;
@@ -3524,18 +3528,39 @@ void game_init(const Scene *s, const unsigned char *blob)
             if (t == t_fg || t == t_fb || t == t_cb || stone_row(&s->objs[i])) { plant_first[i] = total; total += plant_count(&s->objs[i]); }
         }
         plants = mem_alloc(MEM_OBJECTS, (total + 1) * sizeof(Plant));
-        for (u32 i = 0; i < s->nobjs; i++) { /* initMember: the first arg1 hold an item, then shuffled */
+        for (u32 i = 0; i < s->nobjs; i++) { /* initMember: the first arg1 hold an item, then shuffled (PlantGroup only:
+                                              * SmallStone::initMember is place_stones') */
             if (plant_first[i] < 0) continue;
             Plant *g = &plants[plant_first[i]];
-            int n = plant_count(&s->objs[i]), items = stone_row(&s->objs[i]) ? 0 : s->objs[i].arg[1] > 0 ? s->objs[i].arg[1] : 0;
+            int n = plant_count(&s->objs[i]), stone = stone_row(&s->objs[i]), items = stone ? 0 : s->objs[i].arg[1] > 0 ? s->objs[i].arg[1] : 0;
             for (int k = 0; k < n; k++) g[k].item = k < items;
-            for (int k = 0; k < n; k++) {
+            for (int k = 0; k < n && !stone; k++) {
                 int j = mr_random_i(0, (k + 1)), t = g[k].item;
                 g[k].item = g[j].item; g[j].item = t;
             }
             for (int k = 0; k < n; k++) { g[k].nrv = PL_WAIT; g[k].step = 0; g[k].touch = 3; }
-            pgroups[i].hint_t = mr_random_i(3, 10) * 10; /* MR::getRandom(3, 10) * 10 */
+            pgroups[i].hint_t = stone ? 0 : mr_random_i(3, 10) * 10; /* MR::getRandom(3, 10) * 10 */
             pgroups[i].hint_i = 0;
+        }
+    }
+    { /* Plant::init (the beanstalk): its PlantStalk's grow speed and time, a draw per leaf (vine_of) */
+        int ty = scene_type(s, "Plant");
+        for (u32 i = 0; ty >= 0 && i < s->nobjs; i++) if ((int)s->objs[i].type == ty) vine_of((int)i);
+    }
+    /* MR::createStarPiece (GameScene::init after the placement): StarPieceDirector's 70 pieces, initWithoutIter: a
+     * colour drawn each (getDeadStarPiece sets mColorIndex's over it: the engine keeps none) */
+    for (int k = 0; k < 70; k++) mr_random_i(0, PIECE_COLOURS);
+    { /* initAfterPlacement, in placement order: PlantGroup's placeOnCollisionFormCircle, PlantMember::initPosture's
+       * getRandom(-PI, PI) for every member (placed or not; place_plants uses it when its ground loads);
+       * NPCActor::initAfterPlacement's setBckFrameAtRandom where mParam._14 is set: Tico / TicoBaby ("Wait"),
+       * LuigiNPC (LuigiNPC / LuigiEvent: "Wait" or "AfraidWait"). ponytail: the other NPCActors with a _14 (Kinopio,
+       * Butler, Rabbit, Rosetta, TicoFat, TrickRabbit, PenguinMaster) not counted yet; the engine starts their Wait at 0 */
+        int t_tico = scene_type(s, "Tico"), t_ticob = scene_type(s, "TicoBaby"), t_lnpc = scene_type(s, "LuigiNPC"), t_lev = scene_type(s, "LuigiEvent");
+        for (u32 i = 0; i < s->nobjs; i++) {
+            int t = s->objs[i].type;
+            if (plant_first[i] >= 0 && !stone_row(&s->objs[i]))
+                for (int k = 0, n = plant_count(&s->objs[i]); k < n; k++) plants[plant_first[i] + k].rot = mr_random_f(-3.1415927f, 3.1415927f);
+            if (t == t_tico || t == t_ticob || t == t_lnpc || t == t_lev) mr_random();
         }
     }
     shells = mem_alloc(MEM_OBJECTS, ((count_type("IronCannonLauncherPoint", 0) + count_type("IronCannonLauncher", 0)) *
@@ -6058,7 +6083,7 @@ static void place_plants(const Inst *in)
         V3 at = vadd(c, vadd(vmul(x, cosf(angle) * radius), vmul(y, sinf(angle) * radius)));
         p->up = up_at(at, up);
         hits += p->ok = drop_to_ground(vadd(at, vmul(p->up, 100.0f)), p->up, 1000.0f, &p->pos);
-        p->rot = mr_random_f(-3.1415927f, 3.1415927f); /* MR::getRandom(-PI, PI) */
+        /* p->rot: initPosture's getRandom(-PI, PI), drawn once at game_init's initAfterPlacement (not at each try) */
         angle += step;
         if (angle >= 6.2831f) { ring++; angle = 0; step = 6.2831853f / (ring * 6); radius = 160.0f * ring; }
     }
