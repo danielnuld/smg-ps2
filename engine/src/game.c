@@ -29900,7 +29900,8 @@ static void w_kill(Kuribo *k)
  * beyond 3000 on the ground; its attack sensor (45 x scale) hurts Mario in Wander / FindPlayer / Chase unless he is
  * hip-dropping (AttackSuccess: Hit, turning to him, 60); a trample: FlatDown (20, a coin), a hip drop: HipDropDown (40,
  * a coin), a spin: Stagger, or a kick once 15 into it: BlowDown (36 / 30 away, 30, three star pieces); arg1 0 starts
- * it AppearFromBox (7 / 30 along its front, Land 15 after the ground). Dead in a death area or water, no item.
+ * it AppearFromBox (7 / 30 along its front, Land 15 after the ground). Dead in a death area or water, no item;
+ * pressed between a roof and the ground: PressDown (HipDropDown, CRASH_S, 180, three star pieces).
  * ponytail: no star pointer bind (BindStarPointer / AnimScaleController), no
  * velocity areas / rail-moving ground, no sounds */
 enum { KN_NONACTIVE, KN_APPEARFROMBOX, KN_BLOW, KN_BLOWLAND, KN_WANDER, KN_FINDPLAYER, KN_CHASE, KN_ATTACKSUCCESS,
@@ -30009,6 +30010,13 @@ static void kuribo_update(Kuribo *k)
     float depth;
     if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE) | KNB(KN_STAGGER) | KNB(KN_NONACTIVE) | KNB(KN_ATTACKSUCCESS)) &&
         (in_death(k->pos) || (k->on_ground && (k->gattr & 0x3F) == 10) || in_water(k->pos, vmul(k->grav, -1.0f), &depth))) { k->item = 0; w_kill(k); return; } /* tryDead: isInDeath, isBindedGroundDamageFire, isInWater */
+    if (kn_in(k, KNB(KN_WANDER) | KNB(KN_FINDPLAYER) | KNB(KN_CHASE) | KNB(KN_STAGGER) | KNB(KN_ATTACKSUCCESS)) && k->pressed) {
+        /* tryDead: isPressedRoofAndGround, requestPressDown (requestDead: not NonActive) */
+        int upside = k->nrv == KN_STAGGER && !(k->snrv == WS_STAGGEREND && k->sstep - 1 > 15); /* isUpsideDown */
+        w_se(k, SE_EM_STOMPED_S);
+        w_act(k, upside ? "HipDropDownReverse" : "HipDropDown"); w_nrv(k, KN_PRESSDOWN);
+        k->step = 0; k->vel = v3(0, 0, 0); k->bind_off = 1; k->item = 2; /* (set in control: step 0 next frame) zeroVelocity, offBind, setTypeStarPeace(3) */
+    }
     w_bind(k, 70.0f * s);
     k->up = k->qy;
     /* sensors: Mario's offence on its body (75 x scale at 75 up), its attack (45 x scale) on him */
