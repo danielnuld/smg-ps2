@@ -13,6 +13,7 @@ int (*camera_gravity)(V3 p, V3 *g);
 int (*camera_map_poly)(V3 a, V3 d, V3 *hp);
 int (*camera_map_ball)(V3 c, float r, V3 *n, float *depth, int max);
 int (*camera_repulsion)(V3 pos, V3 *rep);
+V3 (*camera_ground)(void);
 static int inside(const CamArea *a, V3 p)
 {
     if (a->shape == 3 && !camera_big_bubble) return 0; /* BigBubbleCameraArea::isInVolume: a box while he is in a bubble */
@@ -413,6 +414,14 @@ static V3 is_pos, is_vel;        /* CameraInwardSphere::mPos, mVelocity (world) 
 static V3 it_pos;                /* CameraInwardTower::mPos (the last watch point; the eye at a reset) */
 static float it_angle_y;         /* CameraInwardTower::mAngleY */
 static int it_resetting;         /* CameraInwardTower::mIsResetting */
+static V3 gr_last;               /* CameraGround::mLastWatchPoint (zone frame) */
+/* CameraLocalUtil::makeWatchPoint moved onto the target's ground pos (CameraGround, CameraInnerCylinder), in the zone
+ * frame */
+static V3 ground_watch(const CamTarget *t, V3 w)
+{
+    V3 g = camera_ground ? camera_ground() : world_t->pos;
+    return vadd(vsub(w, t->pos), pose_m ? to_local(pose_m, g, 1) : g);
+}
 
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
@@ -760,6 +769,22 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
             }
         }
         it_pos = w; /* calc: mPos = the watch point, before the arrange */
+        break;
+    }
+    case CAM_GROUND: { /* CameraGround.cpp (CamTranslatorGround: angleA, angleB, dist, up): the watch point on the target's
+                        * ground pos, its height along the target's up eased 0.05 a frame from the last one (not on the
+                        * first frame after a reset); the eye polarToCross(dist, angleA, angleB) from it and the up the
+                        * chunk's, both on the world's axes (no zone matrix) */
+        w = ground_watch(t, w);
+        if (!fresh) {
+            float prev = vdot(t->up, vsub(gr_last, t->pos)), now = vdot(t->up, vsub(w, t->pos));
+            w = vadd(t->pos, vmul(t->up, now * 0.05f + prev * 0.95f));
+        }
+        gr_last = w;
+        V3 e = vadd(pose_m ? to_world(pose_m, w, 1) : w, polar(p->dist, p->angle_a, p->angle_b));
+        *watch = w;
+        *eye = pose_m ? to_local(pose_m, e, 1) : e;
+        *up = pose_m ? to_local(pose_m, vec(p->up), 0) : vec(p->up);
         break;
     }
     case CAM_INWARD_SPHERE: { /* CameraInwardSphere.cpp (CamTranslatorInwardSphere: angleA the least distance, dist

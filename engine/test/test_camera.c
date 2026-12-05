@@ -25,6 +25,9 @@ static int sp_ball(V3 c, float r, V3 *n, float *depth, int max)
     return 1;
 }
 
+static V3 fake_ground_at;
+static V3 fake_ground(void) { return fake_ground_at; }
+
 int main(void)
 {
     CamArea a[3] = {
@@ -119,6 +122,7 @@ int main(void)
         c.fovy = 45; c.vpanuse = 1; c.vpanaxis[1] = 1; c.uplay = 300; c.lplay = 800; c.upper = 0.3f; c.lower = 0.1f;
         CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
         CamTarget t = {v3(3000, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        camera_reset();
         camera_init(&c, 1, &all, 1, NULL, &t);
         for (int f = 0; f < 400; f++) {
             float a = (f < 290 ? f : 290) * 0.004f; /* he stops at 290: no move, no yaw change */
@@ -139,6 +143,30 @@ int main(void)
             if (f == 250 && off < 0.2f) { printf("inward tower: no yaw while walking round (%g)\n", off); return 1; }
             if (f == 399 && off > 0.2f) { printf("inward tower: reset left yaw %g\n", off); return 1; }
         }
+    }
+    { /* CAM_GROUND (PhantomGalaxy's: dist 1700, angles 0, up Y): Mario walks and jumps 300 over flat ground y 0; the
+       * watch point stays on the ground's height (+ woffset 100), the eye dist along +Z from it */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_GROUND; c.dist = 1700; c.up[1] = 1; c.woffset[1] = 100; c.camint = 0; c.fovy = 45;
+        CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+        CamTarget t = {v3(0, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        camera_ground = fake_ground;
+        camera_reset(); /* a camera change (the same CAMS index as the last test's): its reset */
+        camera_init(&c, 1, &all, 1, NULL, &t);
+        for (int f = 0; f < 200; f++) {
+            t.pos = v3(f * 5.0f, f >= 100 && f < 140 ? 300.0f : 0.0f, 0);
+            fake_ground_at = v3(t.pos.x, 0, 0);
+            camera_update(&t);
+            V3 e, w, u;
+            float fov;
+            camera_pose(&e, &w, &u, &fov);
+            if (f > 30 && !(fabsf(w.y - 100) < 20 && fabsf(e.z - w.z - 1700) < 30 && fabsf(e.y - w.y) < 30)) {
+                printf("ground frame %d: eye %g %g %g watch %g %g %g\n", f, e.x, e.y, e.z, w.x, w.y, w.z);
+                return 1;
+            }
+        }
+        camera_ground = NULL;
     }
     printf("test_camera ok\n");
     return 0;
