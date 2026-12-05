@@ -1083,7 +1083,8 @@ static void sk_init(RNpc *t, const Row *r) /* PenguinSkater::init, initAfterPlac
  * sTurnFrame 60). Talk (createTalkCtrl, the balloon 130 up), Wait (SE_SV_LV_PENGUIN_S_CHAT, reactions), RacerWait /
  * Turn, RacerTalk / TalkTurn. The leader: its 会話 camera, branchFunc 0 isStageStatePowerStarAppeared / 1 rank 1,
  * eventFunc 0 startRaceWithWipe / 1 TakeOutStar (then endMultiActorCamera), Pre (Yes: the race), Post (forced talk:
- * rank 1 Talk, else forceKillPlayerByGroundRace). ponytail: the star piece reflect message, its LodCtrl near clipping (sNearClipping 200), NPCActorItem (its goggles), the star pointer target */
+ * rank 1 Talk, else forceKillPlayerByGroundRace). A star piece in the race reflects and makes it RaceFall (pg_jet_hit); its isMsgLockOnStarPieceShoot answer is never
+ * asked (StarPieceShooter::attackSensor only asks MapObj / Enemy sensors; its sensor is a push one). ponytail: its LodCtrl near clipping (sNearClipping 200), NPCActorItem (its goggles), the star pointer target */
 static int pg_move_nerve(const RNpc *t) /* getMoveNerve */
 {
     int cur = rr_point_arg(&t->rail, rr_point_no(&t->rail), 1), next = rr_point_arg(&t->rail, rr_next_point(&t->rail), 1);
@@ -1251,14 +1252,15 @@ static void pg_exe(RNpc *t)
     }
     if (pg_in_race(t) || t->nrv == PG_FALL || t->nrv == PG_GOAL || t->nrv == PG_RACEWAIT) pg_bind(t);
 }
-static int pg_jet_hit(V3 p) /* receiveMsgPlayerAttack: isMsgJetTurtleAttack in the race (its push sensor 80 at 80 up): RaceFall */
+static int pg_jet_hit(V3 p, float r) /* receiveMsgPlayerAttack: isMsgJetTurtleAttack (the shell, r 60) or isMsgStarPieceReflect (a
+                                         * thrown piece, r 30) in the race on its push sensor (80 at 80 up): RaceFall */
 {
     for (int i = 0; i < nrn; i++) {
         RNpc *t = &rn[i];
         if ((t->kind != 3 && t->kind != 4) || !pg_in_race(t)) continue;
-        if (vlen(vsub(p, vadd(rn_pos(t), vmul(t->pose.nu, 80.0f)))) >= 80.0f + 60.0f) continue;
+        if (vlen(vsub(p, vadd(rn_pos(t), vmul(t->pose.nu, 80.0f)))) >= 80.0f + r) continue;
         rn_set(t, PG_FALL);
-        printf("penguin racer row %d: hit by the shell" "\n", t->row);
+        printf("penguin racer row %d: hit by the %s" "\n", t->row, r < 60.0f ? "star piece" : "shell");
         return 1;
     }
     return 0;
