@@ -16948,6 +16948,8 @@ static void update_candles(void)
  * no fire throw / spin animations, no BGM_FIRE */
 static void kr_star(Kuribo *k, int fire);
 static int cage_jet_hit(V3 p, float rad);
+static int jet_attack_inst(int i); /* (after statics.inc) */
+static short jet_binds[8]; static int njet_binds; /* the instances of the shell's bound planes (getBindedPlaneSensor), -1 the map */
 static int rb_shot(V3 p, float rad, int shell);
 static int kr_jet(Kuribo *k), kr_pursuing(const Kuribo *k);
 static void kr_pieces(Kuribo *k);
@@ -17410,8 +17412,7 @@ static void update_jets(void)
              * sGravityLevel where the gravity changes (not while homing); no gravity resets it; its pose its velocity
              * ahead, -gravity up; reset after sResetStep or 10000 from the throw (reason 1 over 5000). Its binder: 35
              * at 20 along its Y. A red or golden shell homes (_98: its eye's SearchTurtle target, jet_cand) at
-             * sThrowSpdHoming. ponytail: JET_TURTLE_ATTACK to the binded faces' sensors only through the hit list
-             * below */
+             * sThrowSpdHoming. Bound to a wall or roof: JET_TURTLE_ATTACK to each bound plane's owner (jet_attack_inst) */
             static const float grav_lv[3] = {0.017f, 0.01f, 0.0055f}; /* sGravityLevel */
             static const char *const blur[3] = {"Blur", "BlurRed", "BlurGold"};
             int st = jet.t++, gone = 0, reason = 0;
@@ -17439,6 +17440,7 @@ static void update_jets(void)
                 if (fh > 10000.0f) { gone = 1; reason = 1; }
                 else {
                     if (jet.wl || jet.rf) {
+                        for (int k = 0; k < njet_binds; k++) jet_attack_inst(jet_binds[k]); /* ACTMES_JET_TURTLE_ATTACK to every bound plane's sensor */
                         if ((jet.wl && jet.wcode == 6) || (jet.rf && jet.rcode == 6)) jet_bound(); /* isWallCodeRebound */
                         else { gone = 1; camera_shake(SHAKE_WEAK); }
                     }
@@ -17456,8 +17458,12 @@ static void update_jets(void)
                     float dg = -1.0f, dw = -1.0f, dr = -1.0f;
                     in->head = vadd(in->head, vsub(to, ctr));
                     jet.gr = jet.wl = jet.rf = 0;
+                    njet_binds = 0;
                     for (int k = 0; k < b_n; k++) { /* Binder::storeContactPlane */
                         V3 n = tri_n(&b_tri[k]);
+                        int seen = 0;
+                        for (int q = 0; q < njet_binds; q++) seen |= jet_binds[q] == b_tri[k].inst;
+                        if (!seen && b_tri[k].inst >= 0 && njet_binds < 8) jet_binds[njet_binds++] = (short)b_tri[k].inst;
                         float d = vdot(n, gv);
                         int code = b_tri[k].prism ? KCL_WALL(tri_attr(&b_tri[k])) : 0;
                         if (fabsf(d) < 0.34202015f) { if (dw < b_dep[k]) { dw = b_dep[k]; jet.wl = 1; jet.wn = n; jet.wcode = code; } }
@@ -62655,6 +62661,20 @@ int game_test_bk(int frame)
 #include "clip_area.inc" /* ClipArea*, ClipFieldSwitch, FallOutFieldDraw, SimpleClipPartsObj, ClipAreaDropLaser: ca_* */
 #include "dharma.inc" /* DharmaSambo: ds_*, game_test_ds */
 #include "statics.inc" /* placed classes once drawn still (Flag ...): st_* */
+/* ACTMES_JET_TURTLE_ATTACK to the sensor of insts[i]'s collision (JetTurtle::exeThrowing's bound planes): BreakableCage
+ * (its five kinds: tryBreak, through break_boxes), IcicleRock (SimpleBreakableObj mBreakFlags 0x10; its SW_A on),
+ * WaterfallCaveCover in Wait. 1 taken */
+static int jet_attack_inst(int i)
+{
+    if (i < 0 || i >= ninsts || row_dead[insts[i].row] || !row_shown(insts[i].row)) return 0;
+    Inst *in = &insts[i];
+    const Row *r = &sc->objs[in->row];
+    const char *n = sc->types + 32 * r->type;
+    if (in->breaks == 5 && !strncmp(n, "Breakable", 9)) { cage_jet_row = in->row; cage_jet_sc = sc; return 1; }
+    if (!strcmp(n, "IcicleRock") && (r->sw[SW_A] < 0 || sw_on(r, SW_A))) { break_inst(in, 1); game_rebind(); return 1; }
+    if (st_kind(r->type) == ST_WCC) { StSt *g = st_get(in->row); if (g->n == 0) { st_wcc_break(in, g); return 1; } }
+    return 0;
+}
 
 /* StarPieceShooter::attackSensor: the walkers whose receiveMsgPlayerAttack takes isMsgLockOnStarPieceShoot, each with
  * the nerves it refuses it in (KuriboMini isDown, KoteBug Blow / StampDeath / OverturnFall / Overturn, Meramera
