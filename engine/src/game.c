@@ -826,13 +826,13 @@ static void draw_skin(const Model *md, const float m[16], Anim *a)
         a->fx_seen = a->clip_id + 1;
         a->fx_frame = a->frame;
     }
-    if (md->btp && a->clip_id >= 0) { /* its clip's texture pattern (the same-name BTP), else its own textures */
+    if (md->btp && btp_over) btp_apply(md, btp_over, btp_over_f); /* a BTP started apart (with or without a clip) */
+    else if (md->btp && a->clip_id >= 0) { /* its clip's texture pattern (the same-name BTP), else its own textures */
         static struct { const char *name; const u8 *e; } bc[256];
         const char *cn = sc->clips[a->clip_id].name;
         typeof(bc[0]) *c = &bc[a->clip_id & 255];
         if (c->name != cn) { c->name = cn; c->e = btp_entry(cn); }
-        if (btp_over) btp_apply(md, btp_over, btp_over_f);
-        else btp_apply(md, c->e, a->frame);
+        btp_apply(md, c->e, a->frame);
     }
     btp_over = NULL;
     if (md->nbvas) { /* its visibility: a BVA started apart, else its clip's same-name one */
@@ -2250,6 +2250,7 @@ static const unsigned char *xpart_kcl(int sub)
 }
 static int nlfs, ground_sub, mario_ground_sub; static int lf_mats(const Inst *in, const float (**mats)[16], const int **coll);
 static void update_leaves(void), leaf_joints(Inst *in), lf_alloc(void);
+static void ki_alloc(void); /* Kiraira's state table (ki_st) */
 static int npls; static void update_palms(void), pl_place(Inst *in);
 static int nlls; static void update_lotus(void), ll_place(Inst *in);
 #define TRAIN_CARS 8
@@ -3119,6 +3120,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     nfats = 0; test_feed = 0; nsambos = 0; ndrings = -1;
     bnk_alloc();
     sambo_heads = row_table("CocoSambo", MAX_SAMBOS, sizeof(Anim));
+    ki_alloc();
     for (u32 i = 0; i < s->nobjs; i++) { /* the spin drivers a TicoFat's group brings out */
         const char *tn = s->types + 32 * s->objs[i].type;
         if (strncmp(tn, "SuperSpinDriver", 15) || s->objs[i].group < 0) continue;
@@ -4265,7 +4267,9 @@ static void update_tsuki(void)
     }
 }
 
-/* Kiraira.cpp: drifts along gravity (velocity 1.5 sin(45 + 2 t) a frame: 43 (cos 45 - cos(45 + 2 t)) from its place),
+/* Kiraira.cpp: its mGravity is LiveActor's (0, -1, 0), never calcGravity'd: it stands up the world's Y and drift()
+ * sets mVelocity to 1.5 sin(45 + 2 _A8) down it (_A8 one more each drift), the velocity kept between (BeExploded,
+ * Explode, Recover move on at the last one), the position moved by it each frame (ki_st: from the arena),
  * Wait until Mario is within 1500 (sEyeSensorInRadius), FaceToMario (2.8 degrees a frame until it faces him),
  * FaceToMarioAndStare (its eyes open at step 5: SE_OJ_KIRAIRA_STARE), back to Wait past 2000; its body (120) on Mario,
  * his spin on it (both an explosion attack he takes), a star piece or a thrown shell (mIsForceDetonated): Explode
@@ -4275,10 +4279,45 @@ static void update_tsuki(void)
  * then Wait / Stare (SW_B off); down, its body pushes Mario.
  * Its BCKs (Stop, Down / RailDown, RevivalStart / RailRevivalStart, Revival / RailRevival: ki_bck) play once its
  * model is packed skinned; Recover lasts the Revival clip's 18 frames.
- * SearchLight while its eyes are open; its shadow sphere 90 (50 from Dead to Recover) dropped 4000.
- * ponytail: no eye BTPs, no BRKs (not packed); no chain (KirairaChain: its model and SwingRopePoint links). KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
+ * SearchLight while its eyes are open, EyeOpen / EyeClose (its BTPs, from mEyesOpen true: Wait's first step closes
+ * them) as they change; its shadow sphere 90 (50 from Dead to Recover) dropped 4000.
+ * KirairaChain (a Kiraira's, not a KirairaRail's): 5 SwingRopePoints (300 / 40 - 2) hung 40 apart from 100 below it,
+ * pulled 0.3 down a frame, a random one pushed (-0.3 .. 0.3 a component) for 5 .. 10 frames at a time, 0.9 friction
+ * (kc_update); the KirairaChain model on each point, KirairaFixPointBottom 300 below its place, KirairaFixPointTop at
+ * its identity matrix (the world's origin: only a rail's sets it). Its mIsCut only matters on a rail (none has a
+ * chain). ponytail: no BRKs (Wait / Down / RevivalStart / Revival move its TEV C0: four BRKs on one skinned model,
+ * the packs bake one colour). KirairaRail (driftOnRail): instead of the bob it runs its rail at arg0 (5) a frame (row_coord, row_rdir),
  * turning back within 50 of an end (SE_OJ_LV_KIRAIRA_CHAIN), and stays where it is while down */
 #define KIRA_DOWN 480
+#define KC_PTS 5
+typedef struct {
+    int row;
+    u8 init, btp;   /* btp: 1 EyeOpen, 2 EyeClose since btp_f; 0 none */
+    u32 btp_f;
+    V3 pos, vel;    /* mPosition, mVelocity */
+    float a8;       /* _A8 */
+    V3 cp[KC_PTS][5]; /* KirairaChain's points (RopePt: pos, vel, side, up, front), kc_update */
+    V3 acc, fixb;   /* mAccel; mFixPointBottomMtx's place */
+    int acc_i, acc_t;
+} KiSt;
+static KiSt *kis; /* (game_init: ki_alloc) */
+static int nkis, kis_max;
+static void ki_alloc(void)
+{
+    nkis = 0; kis_max = count_type("Kiraira", 0) + count_type("KirairaRail", 0);
+    kis = kis_max ? mem_alloc(MEM_OBJECTS, (u32)kis_max * sizeof(KiSt)) : NULL;
+}
+static KiSt *ki_st(const Inst *in) /* its state, made at its first update */
+{
+    for (int k = 0; k < nkis; k++) if (kis[k].row == in->row) return &kis[k];
+    if (nkis >= kis_max) return NULL;
+    KiSt *k = &kis[nkis++];
+    memset(k, 0, sizeof *k);
+    k->row = in->row;
+    return k;
+}
+static void kc_update(KiSt *k, V3 anchor);
+static void kc_draw(const KiSt *k, int row);
 static void hurt_mario(V3 from, float speed);
 static float w_rail_len(const float *p, u32 n);
 static const float *kira_rail(const Inst *in, u32 *rn, int *cl)
@@ -4288,13 +4327,12 @@ static const float *kira_rail(const Inst *in, u32 *rn, int *cl)
 }
 static V3 kiraira_pos(const Inst *in, V3 *up)
 {
-    V3 p = v3(in->m[12], in->m[13], in->m[14]);
-    *up = up_at(p, v3(in->m[4], in->m[5], in->m[6]));
+    *up = v3(0, 1, 0); /* -mGravity */
     u32 rn = 0; int cl = 0;
     const float *rail = kira_rail(in, &rn, &cl);
     if (rail) return rail_at(rail, rn, row_coord[in->row]);
-    float t = (game_frame * 2.0f + 45.0f) * 0.0174533f;
-    return vsub(p, vmul(*up, 43.0f * (0.7071068f - cosf(t))));
+    for (int k = 0; k < nkis; k++) if (kis[k].row == in->row && kis[k].init) return kis[k].pos;
+    return v3(in->m[12], in->m[13], in->m[14]);
 }
 
 static void rumble_shake_weak(V3 at, int strong, int weak, float d1, float d2) /* startRumbleWithShakeCameraWeak */
@@ -4419,12 +4457,21 @@ enum { KI_WAIT, KI_FACE, KI_STARE, KI_EXPLODE, KI_BEEXPLODED, KI_DEAD, KI_RECOVE
 static int ki_nerve(int row) { return row_turn[row] & 7; }
 static int ki_down(int row) { int n = ki_nerve(row); return n == KI_DEAD || n == KI_RECOVERSIGN || n == KI_RECOVER; } /* isDown */
 static void ki_set(int row, int n) { row_turn[row] = (signed char)((row_turn[row] & ~7) | n); row_step[row] = 0xFFFF; } /* setNerve */
-static void ki_open(const Inst *in, V3 p) /* openEyes (ponytail: the EyeOpen BTP: its model is packed without clips) */
+static void ki_btp(const Inst *in, int b) /* startBtp EyeOpen (1) / EyeClose (2) */
 {
-    if (!(row_turn[in->row] & KI_EYES)) se_start(SE_OJ_KIRAIRA_STARE, &p.x);
+    KiSt *k = ki_st(in);
+    if (k) { k->btp = (u8)b; k->btp_f = game_frame; }
+}
+static void ki_open(const Inst *in, V3 p) /* openEyes */
+{
+    if (!(row_turn[in->row] & KI_EYES)) { ki_btp(in, 1); se_start(SE_OJ_KIRAIRA_STARE, &p.x); }
     row_turn[in->row] |= KI_EYES;
 }
-static void ki_close(const Inst *in) { row_turn[in->row] &= ~KI_EYES; } /* closeEyes: SearchLight deleted */
+static void ki_close(const Inst *in) /* closeEyes: SearchLight deleted */
+{
+    if (row_turn[in->row] & KI_EYES) ki_btp(in, 2);
+    row_turn[in->row] &= ~KI_EYES;
+}
 /* startBck: its archive's clip (Kiraira's for a KirairaRail too: initModelManagerWithAnm("Kiraira")), when its model is
  * packed skinned (slice.py SKINNED_OBJ) */
 static void ki_bck(const Inst *in, const char *clip)
@@ -4504,10 +4551,24 @@ static void update_kiraira(void)
         int st = (short)++row_step[row]; /* (setNerve leaves -1) */
         u32 rn = 0; int cl = 0;
         const float *rail = kira_rail(in, &rn, &cl);
+        KiSt *k = ki_st(in);
+        if (k && !k->init) { /* init: mEyesOpen true, initNerve(Wait): its first step this frame; its chain from 300 below
+                              * (mPosition.y - 300) up to it */
+            k->init = 1; k->pos = v3(in->m[12], in->m[13], in->m[14]);
+            row_turn[row] |= KI_EYES; row_step[row] = 0; st = 0;
+            k->fixb = vsub(k->pos, v3(0, 300.0f, 0));
+            for (int j = 0; j < KC_PTS; j++) {
+                float t = (float)j / (KC_PTS - 1);
+                k->cp[j][0] = vadd(vmul(k->fixb, 1.0f - t), vmul(k->pos, t));
+                k->cp[j][1] = v3(0, 0, 0); k->cp[j][2] = v3(1, 0, 0); k->cp[j][3] = v3(0, 1, 0); k->cp[j][4] = v3(0, 0, 1);
+            }
+        }
+        if (k && !rail) k->pos = vadd(k->pos, k->vel); /* mPosition += mVelocity */
         V3 up, p = kiraira_pos(in, &up), to = vsub(mario->pos, p);
         float dm = vlen(to);
         int drift = 0;
-        if (row_turn[row] & KI_EYES) { /* openEyes' emitEffect SearchLight, closeEyes' deleteEffect */
+        if (k && in->kiraira == 1 && row_shown(row)) kc_update(k, vsub(p, v3(0, 100.0f, 0))); /* KirairaChain::control: 100 down its base matrix's Y row */
+        if ((row_turn[row] & KI_EYES) && !(nrv == KI_WAIT && st == 0)) { /* (its Wait's first step closes them: none at the start) openEyes' emitEffect SearchLight, closeEyes' deleteEffect */
             float em[16];
             basis_matrix(em, p, up, v3(in->m[8], in->m[9], in->m[10]), 0);
             fx_named("Kiraira", "SearchLight", em, NULL, in);
@@ -4549,10 +4610,12 @@ static void update_kiraira(void)
                     ki_open(q, qp);
                 }
             if (st == 300) ki_set(row, KI_RECOVERSIGN); /* sStepToRecoverSign */
+            else drift = 1;
             break;
         case KI_RECOVERSIGN:
             if (st == 0) ki_bck(in, in->kiraira == 2 ? "railrevivalstart" : "revivalstart");
             if (st == 120) ki_set(row, KI_RECOVER); /* sStepToRecover */
+            else drift = 1;
             break;
         case KI_RECOVER:
             if (st == 0) {
@@ -4565,7 +4628,8 @@ static void update_kiraira(void)
             if (st >= 18) ki_set(row, dm >= 2000.0f ? KI_WAIT : KI_STARE); /* isBckStopped: Revival / RailRevival, 18 frames both (by the step: a clip is not posed beyond update_obj_anims' reach) */
             break;
         }
-        if (drift && rail) { /* driftOnRail (a down one stays where it is) */
+        if (drift && rail && nrv != KI_DEAD && nrv != KI_RECOVERSIGN) { /* driftOnRail (a down one stays where it is:
+                                                                       * mChain's cut place, none on a rail) */
             float len = w_rail_len(rail, rn), sp = r->arg[0] != -1 ? (float)r->arg[0] : 5.0f;
             if (row_rdir[row] != -1) row_rdir[row] = 1;
             row_coord[row] += sp * row_rdir[row];
@@ -4573,7 +4637,8 @@ static void update_kiraira(void)
             if (row_coord[row] > len) row_coord[row] = len;
             if (row_rdir[row] > 0 ? row_coord[row] >= len - 50.0f : row_coord[row] <= 50.0f) row_rdir[row] = -row_rdir[row]; /* isRailReachedNearGoal */
             in->lv[0] = se_level(SE_OJ_LV_KIRAIRA_CHAIN, &p.x, in->lv[0]);
-        }
+        } else if (drift && !rail && k) k->vel = v3(0, -1.5f * sinf((45.0f + 2.0f * k->a8) * 0.0174533f), 0); /* mVelocity.scale(1.5 sin, mGravity) */
+        if (drift && k) k->a8 += 1.0f; /* _A8++ */
         if (ki_nerve(row) != nrv) continue;
         /* attackSensor: its mind eye (1500) on a JetTurtle; its body (120) on Mario */
         if (!ki_down(row) && jet.inst >= 0 && jet.phase == 2 && vlen(vsub(jet.head, p)) < 1500.0f + 60.0f) { ki_turn(in, up, vsub(jet.head, p), 20.0f); ki_open(in, p); }
@@ -62408,6 +62473,48 @@ int game_test_bk(int frame)
 #include "tamakoro.inc" /* Tamakoro (the star ball), TamakoroTutorial: tk_*, game_test_tk */
 #include "mario_launcher.inc" /* MarioLauncher (the cannon Mario rides): ml_*, game_test_launcher */
 #include "swing_rope.inc" /* SwingRope: swr_* */
+/* KirairaChain::control / updatePoints (a Kiraira's, no rail): a random point pushed by mAccel for 5 .. 10 frames,
+ * every point pulled by mGravity (LiveActor's (0, -1, 0)) x 0.3, then restrictPointFromTopAndCalcAxis(0, last,
+ * anchor, 0.9): each held 40 from the one above (the first from the anchor) only past that, its axes from
+ * mFixPointTopDir (1, 0, 0) / the one above's side */
+_Static_assert(sizeof(RopePt) == 5 * sizeof(V3), "KiSt.cp is RopePt");
+static void kc_update(KiSt *k, V3 anchor)
+{
+    RopePt *pt = (RopePt *)k->cp;
+    if (k->acc_t <= 0) {
+        k->acc_i = mr_random_i(0, KC_PTS - 1);
+        k->acc_t = mr_random_i(5, 10);
+        float x = mr_random_f(-0.3f, 0.3f), y = mr_random_f(-0.3f, 0.3f);
+        k->acc = v3(x, y, mr_random_f(-0.3f, 0.3f));
+    }
+    k->acc_t--;
+    pt[k->acc_i].vel = vadd(pt[k->acc_i].vel, k->acc);
+    for (int i = 0; i < KC_PTS; i++) pt[i].vel = vadd(pt[i].vel, v3(0, -0.3f, 0));
+    for (int i = 0; i < KC_PTS; i++) {
+        rp_restrict(&pt[i], i ? pt[i - 1].pos : anchor, 40.0f);
+        rp_update(&pt[i], i ? pt[i - 1].side : v3(1, 0, 0), 0.9f);
+    }
+}
+/* KirairaChain::draw: its model on each point (side, up, front at its place); its fix points' ModelObjs */
+static void kc_draw(const KiSt *k, int row)
+{
+    const RopePt *pt = (const RopePt *)k->cp;
+    const Model *ch = scene_model(sc, "KirairaChain"), *fb = scene_model(sc, "KirairaFixPointBottom"), *ft = scene_model(sc, "KirairaFixPointTop");
+    float m[16];
+    use_row_light(row, pt[0].pos, LIGHT_PLANET);
+    for (int i = 0; ch && i < KC_PTS; i++) {
+        mat_identity(m);
+        m[0] = pt[i].side.x; m[1] = pt[i].side.y; m[2] = pt[i].side.z;
+        m[4] = pt[i].up.x; m[5] = pt[i].up.y; m[6] = pt[i].up.z;
+        m[8] = pt[i].front.x; m[9] = pt[i].front.y; m[10] = pt[i].front.z;
+        m[12] = pt[i].pos.x; m[13] = pt[i].pos.y; m[14] = pt[i].pos.z;
+        render_model(ch, m, 0x80, 0x80, 0x80);
+    }
+    mat_identity(m);
+    if (ft) render_model(ft, m, 0x80, 0x80, 0x80); /* (mFixPointTopMtx: identity) */
+    m[12] = k->fixb.x; m[13] = k->fixb.y; m[14] = k->fixb.z;
+    if (fb) render_model(fb, m, 0x80, 0x80, 0x80);
+}
 #include "snow_floor.inc" /* SnowFloor, SnowplowSwitch: snow_* */
 #include "clip_area.inc" /* ClipArea*, ClipFieldSwitch, FallOutFieldDraw, SimpleClipPartsObj, ClipAreaDropLaser: ca_* */
 #include "dharma.inc" /* DharmaSambo: ds_*, game_test_ds */
@@ -65634,7 +65741,12 @@ void game_draw(void)
             draw_shadow(p, up, fwd, n >= 5 && n <= 6 ? 50.0f : 90.0f, n >= 5 && n <= 6 ? 50.0f : 90.0f, 0.0f, 0.0f, 4000.0f);
             basis_matrix(cm, p, up, fwd, 0); /* calcMtxFromGravityAndZAxis(mFront) */
             for (int j = 0; j < 12; j++) if (j % 4 != 3) cm[j] *= in->s;
+            const KiSt *k = NULL;
+            for (int j = 0; j < nkis && !k; j++) if (kis[j].row == in->row) k = &kis[j];
+            if (k && k->btp && in->anim && (btp_over = btp_entry(k->btp == 1 ? "kiraira/eyeopen" : "kiraira/eyeclose"))) btp_over_f = (float)(game_frame - k->btp_f);
             inst_draw(in, in->md, cm);
+            btp_over = NULL;
+            if (k && in->kiraira == 1) kc_draw(k, in->row);
             continue;
         }
         if (in->geyser) { /* stretched along its y to its height (geyser_height) */
