@@ -1776,7 +1776,7 @@ static void update_surf(void); static int sr_try(Player *m), sr_hold(Player *m),
 static int trs_hold(Player *m); static void trs_update(void), trs_init(void), trs_draw(void); /* TrampleStar (trample_star.inc) */
 static void ljs_init(void), ljs_update(void); /* LavaJamboSunPlanet (lava_jambo_sun.inc) */
 static void lpt_init(void), lpt_update(void); /* LavaProminenceTriple (lava_prominence_triple.inc) */
-static void update_banekiti(void); static int bk_shot(V3 p); /* banekiti.inc */
+static void update_banekiti(void); static int bnk_shot(V3 p); /* banekiti.inc */
 static void update_bump_planet(void); /* bump_appear_planet.inc */
 static int glr_hold(Player *m); static void glr_update(void), glr_init(void); /* GravityLightRoad (gravity_light_road.inc) */
 static int wrd_hold(Player *m); static void wrd_update(void), draw_water_road(void), wrd_init(void), wrd_cast_hook(int type); /* WaterRoad (water_road.inc) */
@@ -50956,7 +50956,7 @@ static void update_shots(void)
         if (!hit && dd_shot(s->pos)) hit = 1;          /* Dodoryu, its hill */
         if (!hit && bsb_shot(s->pos)) hit = 1; /* BossStinkBugBomb */
         if (!hit && pg_jet_hit(s->pos, 30.0f)) hit = 2; /* PenguinRacer in its race: isMsgStarPieceReflect, RaceFall (race.inc) */
-        if (!hit && bk_shot(s->pos)) hit = 1; /* Banekiti: isMsgStarPieceAttack (banekiti.inc) */
+        if (!hit && bnk_shot(s->pos)) hit = 1; /* Banekiti: isMsgStarPieceAttack (banekiti.inc) */
         if (!hit && sy_shot(s->pos)) hit = 2; /* Syati: isMsgStarPieceReflect (syati.inc) */
         if (!hit && kj_jr_shot(s->pos)) hit = 2; /* KoopaJr (NPCActor): isMsgStarPieceReflect */
         if (!hit) hit = kj_shells_shot(s->pos); /* KoopaJrShip's shells, main shells, HomingKillers */

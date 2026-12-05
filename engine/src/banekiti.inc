@@ -4,10 +4,10 @@
  * X) is reflected (MarioActor::attackOrPushSensor as Teresa: doTeresaReflection) and sends it ACTMES_TERESA_PLAYER_
  * TOUCH: Repel unless it is in it (a weak rumble and shake, its Repel clip, SE_OJ_BANEKITI_REPEL), Wait again at the
  * clip's end. Its nerve and step are its row's row_turn / row_step.
- * A thrown star piece on one of its sensors is taken (receiveMsgPlayerAttack: isMsgStarPieceAttack; bk_shot).
+ * A thrown star piece on one of its sensors is taken (receiveMsgPlayerAttack: isMsgStarPieceAttack; bnk_shot).
  * ponytail: no DPDSwoon (WalkerStateBindStarPointer: the 2P pointer), the star piece's hit reaction not played
  * (mAnimScaleCtrl->startHitReaction: AnimScaleController is the walkers' here, game.c asc_start) */
-static int bk_shot(V3 p)
+static int bnk_shot(V3 p)
 {
     int t = scene_type(sc, "Banekiti");
     for (int i = 0; t >= 0 && i < ninsts; i++) {
