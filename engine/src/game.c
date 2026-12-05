@@ -18208,6 +18208,17 @@ static float m_sx, m_sy, m_sz; /* mStickPos */
 static float m_rx, m_ry;       /* the raw stick (MarioActor::getStickValue) */
 static V3 m_pad;               /* mWorldPadDir */
 static int m_req_jump;         /* isRequestJump: A this frame */
+/* The 2P jump assist (MarioActorPad: isRequestJump2P, isKeepJump2P, isRequestSpinJump2P; MarioMove, MarioJump): the
+ * 2P pointer on Mario with its A. m_j2p_a / m_j2p_b Mario's _1C._A (a 2P jump) / _B (the 1P jump within its 6 frames:
+ * the just one, a third jump), cleared each frame; m_j2p _10._1F (this jump is the 2P one: its A keeps it); m_3c8 _3C8 */
+static int m_j2p_a, m_j2p_b, m_j2p, m_3c8;
+static int m_input_off(void);
+static int m_req_jump2p(void) { return !m_input_off() && p2_mario(1); } /* isRequestJump2P */
+static void m_2p_assist_sound(int just) /* MR::start2PJumpAssistSound / start2PJumpAssistJustSound (no remote speaker) */
+{
+    if (me_has()) me_start_system(just ? "ME_2P_ASSIST_JUMP_L" : "ME_2P_ASSIST_JUMP");
+    else se_start(just ? SE_SY_2P_ASSIST_JUMP_L : SE_SY_2P_ASSIST_JUMP, NULL);
+}
 static int m_draw_d;           /* mDrawStates._D: the stick held still (retainMoveDir) */
 
 /* MR::acosEx: JMAAcosRadian's table (sAsinAcosTable, asin(i / 1024), indexed by x * 1023.5) under 0.98, gAcosTable's
@@ -19636,6 +19647,8 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     if (m->jump_kind > 2) m->jump_kind = 0;
     if (m->jump_kind == 2 && m->walk < MC.mJumpConnectSpeed) m->jump_kind = 0;
     if (player_mode == PM_BEE || player_mode == PM_TERESA) m->jump_kind = 0; /* getPlayerMode 4 / 6: the first jump only */
+    if (m_j2p_b) { m->jump_kind = 2; m_2p_assist_sound(1); } /* _1C._B: the third jump */
+    else if (m_j2p_a) m_2p_assist_sound(0);
     int dash = player_mode == PM_INVINCIBLE && m->walk > 1.0f; /* _42A: the second jump's height, the third's clip */
     if (dash) m->jump_kind = 1;
     if (!near0(vadd(m_v190, m_v19C)) && m->sink) { m->jump_kind = 0; m->turn_brake = 0; m->turn_ready = 0; } /* stickTotal, mSinkTimer */
@@ -19678,7 +19691,7 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
         V3 hf = vtangent(m->face, m_headv);
         V3 f = vmul(vlen(hf) > 1e-3f ? vnorm(hf) : m->face, m->walk * MC.mJumpFrontSpeed);
         if (stick_anim) f = vtangent(vadd(f, m->prev_vel), m->up); /* += _16C, cutGravityElementFromJumpVec */
-        m_set_jv(m, vadd(f, vmul(m->up, MC.mJumpHeight[m->jump_kind])));
+        m_set_jv(m, vadd(f, vmul(m->up, MC.mJumpHeight[m->jump_kind] * (m_j2p_b ? 0.9f : 1.0f)))); /* _1C._B: jumpRatio 0.9 */
     }
     { /* stickTotal (_190 + _19C): off his velocity, its part across gravity into the jump (half against it) */
         V3 st = vadd(m_v190, m_v19C);
@@ -19698,7 +19711,8 @@ static void m_try_jump(Player *m) /* tryJump: 1st / 2nd / 3rd jump, or the turn,
     if (m->jump_kind == 3) { /* (changeAnimation(.., 落下)) */
         if (mud) m_anim("埋まり脱出ジャンプ");
         else { m_anim("腹ばいジャンプ"); mario_sound("声小ジャンプ"); mario_sound("ジャンプ踏切"); }
-    } else if (m->jump_kind == 2 && dash) m_anim("ダッシュジャンプ");
+    } else if (m->jump_kind == 2 && m_j2p_b) m_anim("スカイラブジャンプ");
+    else if (m->jump_kind == 2 && dash) m_anim("ダッシュジャンプ");
     else mario_play(clips[m->jump_kind], 1.0f, 0);
     if (m->jump_kind == 0 && stick_anim) { m_anim("尻滑りジャンプ"); m->air_lock = 0x1E; } /* _428 */
     if (m->jump_kind == 3) ;
@@ -20001,6 +20015,7 @@ static void mario_trample_auto(void)
 static void m_init_jump(Player *m) /* initJumpParam */
 {
     m->keep_jump = 1; m->wall_hit = 0; m->no_air_walk = 0; m->drop_free = 0; m->wall_free = 0;
+    if (m_j2p_a || m_j2p_b) m_j2p = 1; /* _10._1F */
     m->air_timer = 0; m->back_t = 0; m->air_walk_t = 0; m->fall_t = 0;
     m->s42C = 0; m->s774 = 0; m->fly11 = 0; m->s408 = 0; m->s76C = 0; /* _42C _774 _11 _408 _76C */
     m->turn_neutral = 0; m->turn_brake = 0; m->u_turn = 0; m->turn_ready = 0; m->turn_slip = 0; m->land_timer = 0;
@@ -20219,6 +20234,12 @@ static void m_wall_jump_hit(Player *m);
 static void m_decide_slip_up(Player *m);
 static void m_proc_jump(Player *m, int a1)
 {
+    if (!a1 && !m_j2p && m->jump_kind == 0 && m->air_timer < 6 && m_req_jump2p()) { /* the 2P A within the first jump's 6
+                                                                                    * frames: the just one again (_1C._B) */
+        m_j2p_b = 1; m->jumping = 0; m->air_timer = 6; m_j2p = 1;
+        m_try_jump(m);
+        m->air_timer = 6;
+    }
     if (m->hip) { m_proc_hip(m); return; }
     if (m->zero_gr) { m->zero_gr--; return; }
     if (m_tower.on && !swimming && !m->walling) { /* fixFrontVecByGravity: his side the radial line, his front along it */
@@ -20231,8 +20252,8 @@ static void m_proc_jump(Player *m, int a1)
             if (vlen(f) > 1e-6f) m->face = vnorm(f);
         }
     }
-    if (!pad_held(PAD_CROSS)) m->keep_jump = 0;
-    if (m_req_jump) mwl.a558 = game_frame; /* checkTrgA: _558 = _37C */
+    if (m_j2p ? !(pad2_on() && pad2_held(PAD_CROSS | PAD_R2) && !m_input_off()) : !pad_held(PAD_CROSS)) m->keep_jump = 0; /* isKeepJump2P / isKeepJump */
+    if (m_req_jump || m_req_jump2p()) mwl.a558 = game_frame; /* checkTrgA / isRequestJump2P: _558 = _37C */
     int rising = m_rising(m);
     int conn = a1 || m->keep_jump || m->digital || !rising || m->jump_kind == 2;
     float gs = conn ? MC.mGravityRatioA : 1.0f;
@@ -20439,6 +20460,9 @@ static void m_main_move(Player *m)
     V3 dir = m->move_dir;
     int dir_set = 0;
     int a2 = m_req_jump;
+    if (!a2 && m_req_jump2p() && !m_3c8) m_3c8 = 6; /* the 2P jump, 6 frames late: the 1P A meanwhile the just one */
+    if (!a2) { if (m_3c8 && !--m_3c8) { a2 = 1; m_j2p_a = 1; } }
+    else if (m_3c8) { m_j2p_b = 1; m_3c8 = 0; }
     if (a2 && m->squat && m_dist_to_ceil(m) < 160.0f) { /* squatting under a ceiling: the uppercut, no jump */
         m_upper_punch(m, m_730);
         m_anim("しゃがみアッパー");
@@ -20882,7 +20906,9 @@ static void m_swing(Player *m)
     }
     if (m->jumping && player_mode != PM_TERESA && !foo_active()) m->spin_cool = 0; /* updateSwingAction */
     if (!m->squat && m_anim_on("サマーソルト") && mario_anim->frame >= 40.0f) m_clip_stop(); /* MarioAnimator::squatSpinCheck */
-    if (!swing_perm || !pad_pressed(PAD_SQUARE) || m->spin_cool || swing_inhibit || m->walling || m_input_off()) return; /* isRequestRush */
+    int rush2p = !pad_pressed(PAD_SQUARE) && player_mode != PM_HOPPER && m->jumping && m->air_timer > 6 &&
+                 !(m->jump_kind == 2 && m_j2p) && p2_mario(1); /* isRequestSpinJump2P */
+    if (!swing_perm || !(pad_pressed(PAD_SQUARE) || rush2p) || m->spin_cool || swing_inhibit || m->walling || m_input_off()) return; /* isRequestRush */
     if (player_mode == PM_TORNADO || swimming || foo_active()) return; /* canRush */
     switch (mode_action("スピンアタック")) {
     case 1: break;
@@ -20895,6 +20921,7 @@ static void m_swing(Player *m)
     if (m->jumping && !m->spin_lock && !m->hip) {
         m_try_spin_jump(m);
         m->spin_timer = 25; m->spin_t = 0; /* setPunchHitTimer(0x19) */
+        if (rush2p) m_2p_assist_sound(0);
     } else if (player_mode == PM_BEE && m_clip_on("beespinground")) ; /* ハチスピン: no trySpinPunch */
     else if (!m_clip_on("spinground")) {
         if (!m->jumping && !(m->s23 || m->slider) && suke.on == 2) mario_sound("スケキヨ終了スピン"); /* isStatusActive(MarioStatus_Bury) */
@@ -22222,7 +22249,8 @@ static void m_retain(Player *m)
     if (m_group_on("その場足踏み")) diff = 1.0f;
     if (m_clip_on("turn")) diff = 1.0f; /* ターンブレーキ */
     if (swimming) diff = 1.0f;
-    if (pad_pressed(PAD_SQUARE) && m->jumping && vdot(m_pad, m->prev_vel) < 0.0f) diff = 1.0f; /* isRequestSpin, _16C */
+    if ((pad_pressed(PAD_SQUARE) || (m->jumping && m->air_timer > 6 && p2_mario(1))) && m->jumping && vdot(m_pad, m->prev_vel) < 0.0f)
+        diff = 1.0f; /* isRequestSpin (its 2P one in a jump past 6 frames), _16C */
     float limit = m->land_timer < 2 ? 0.1f : 0.06f;
     if (m->retain_b) { if (m_sz != 0) m->retain_b = 0; diff = 1.0f; }
     int retain = !(m->jumping && !m->retain_a) && !(m->jumping && mw.w8) && !(m->jumping && !sw_anim_busy()); /* !isAnimationRun(nullptr) */
@@ -25287,6 +25315,7 @@ static int sw_update(Player *m)
                 if (sw.paddle_hold && sw.paddle_hold < tmp) sw_surface_paddle();
                 sw.paddle_hold = 0; sw.b1C = 0;
             }
+            if (m_req_jump2p()) { sw.paddle_hold = tmp; m_j2p_a = 1; m_j2p = 1; } /* isRequestJump2P: _1C._A, _10._1F */
             int go = 0;
             if ((!sw.zsink_t || sw_7a7c()) && (sw.paddle_hold >= tmp || sw.b1C)) go = 1;
             if (pad_pressed(PAD_SQUARE)) go = 1; /* isRequestSpin */
@@ -26675,6 +26704,8 @@ static void update_mario_(void)
         return;
     }
     Player *m = mario;
+    m_j2p_a = m_j2p_b = 0; /* updateAndClearStrideParameter: _1C */
+    if (!m->jumping) m_j2p = 0; /* stopJump / doLanding: _10._1F */
     V3 up0 = m->up;
     m_ground0 = m->grounded; m_gn0 = m->ground_n;
     /* updateGravityVec with no gravity at him (_24C zero: MysteryGravityRoomPlanet, whose cube gravity is its shadows'
@@ -26854,7 +26885,7 @@ static void update_mario_(void)
     }
     if (m->launch < 0) warp_try(m);
     if (warp.from >= 0) return;
-    int swing = pad_pressed(PAD_SQUARE); /* isPadSwing */
+    int swing = pad_pressed(PAD_SQUARE) || p2_mario(1); /* isPadSwing(0) || isPlayerPointedBy2POnTriggerButton */
     for (int i = 0; i < nlaunches; i++) {
         Launch *L = &launches[i];
         int small = L->start < 45;
@@ -27352,7 +27383,7 @@ static void update_mario_(void)
        * Z ends it. ponytail: each clip holds its last frame (the Xanime table's chaining is not decompiled) */
         static int still_t; /* _16 */
         int still = m->grounded && !m->jumping && !m->magic && !m->s23 && !m->squat && !m->walling && !hg.on && m_sz == 0 &&
-                    fabsf(m->walk) < 1e-4f && !pad_held(PAD_CROSS) && !pad_held(PAD_R1) && m->floor != 27 &&
+                    fabsf(m->walk) < 1e-4f && !pad_held(PAD_CROSS) && !pad_held(PAD_R1) && !m_req_jump2p() && m->floor != 27 &&
                     m->floor != 28 && !talk_active() && !m_input_off();
         if (!still) {
             if (m->sleep) { m->sleep = 0; m_clip_stop(); }
