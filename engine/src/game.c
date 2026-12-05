@@ -32240,6 +32240,12 @@ static V3 sbm_turn(V3 v, V3 to, float deg);
 static void w_move_turn(Kuribo *k, V3 dir, float accel, float grav, float fric, float turn);
 static void bbd_up_from_ground(Kuribo *k, float v);
 static void bbd_bomb_kill(int i) { bbd_b[i].on = 0; } /* kill: deleteEffect LocusSmoke */
+static int bbd_bomb_shot(V3 p) /* BombBirdBomb::receiveMsgPlayerAttack: a star piece on its body (60; off in Explosion) is reflected */
+{
+    for (int i = 0; i < BBD_BOMBS; i++)
+        if (bbd_b[i].on && bbd_b[i].nrv != BDB_EXPLOSION && vlen(vsub(p, bbd_b[i].pos)) <= 60.0f + 30.0f) return 1;
+    return 0;
+}
 static void bbd_kill_bombs(const Kuribo *k) /* killAllBomb */
 {
     for (int i = 0; i < BBD_BOMBS; i++) if (bbd_b[i].on && bbd_b[i].owner == (int)(k - kuribo)) bbd_bomb_kill(i);
@@ -50788,6 +50794,7 @@ static void update_shots(void)
         if (!hit && biri_shot(s->pos)) hit = 2; /* Birikyu: isMsgStarPieceReflect */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
+        if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
         if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
