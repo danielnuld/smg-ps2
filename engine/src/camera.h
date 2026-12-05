@@ -25,7 +25,8 @@ typedef struct {
     int camint, num1, num2, vpanuse;
     float vpanaxis[3];
     int evfrm;          /* an event camera's frames (getEventCameraFrames), -1 for good */
-    unsigned evclass;   /* an event camera's class (camera.py class_hash), 0 otherwise; num = CameraSetId << 4 | NN */
+    unsigned evclass;   /* an event camera's class (camera.py class_hash), 0 otherwise; num = CameraSetId << 4 | NN;
+                         * MEDIAN_TOWER: its string's hash (camera_class_hash of the register vector's name) */
     float roll;         /* mExParam.mRoll (radians): the view turned about its own axis (pi: the underside of a planet) */
 } CamParam; /* 136 bytes (older blobs: 132, no roll; game.c widens them) */
 
@@ -65,6 +66,9 @@ extern int (*camera_repulsion)(V3 pos, V3 *rep);
 /* given by game.c: CameraTargetPlayer::getGroundPos (MarioActor::getShadowPos: the map below Mario), in the world;
  * NULL: his position */
 extern V3 (*camera_ground)(void);
+/* given by game.c: CameraRegisterHolder::getVec, the camera register vector "<actor>-<id>" (declareCameraRegisterVec)
+ * by its name's camera_class_hash, in the world; 0 when none is declared (the dummy vector, zero) */
+extern int (*camera_vecreg)(unsigned hash, V3 *v);
 
 /* Areas are in world space (tools/slice.py to_world); camera parameters are zone-local, so each camera computes in
  * its zone's frame (Petari Camera::setZoneMtx): zones = world matrix per zone (column-major), NULL = all identity. */

@@ -2463,6 +2463,7 @@ static int kcl_line(V3 a, V3 b, V3 *hp, V3 *n, int *inst)
  * Collision::checkStrikeBallToMap (each face's normal and depth) */
 static int cam_gravity(V3 p, V3 *g) { return gravity_at(grav, ngrav, (const float *)&p, (float *)g); }
 static V3 m_shadow_pos(void); /* camera.h camera_ground: CameraTargetPlayer::mGroundPos (MarioActor::getShadowPos) */
+static int dd_vec_reg(unsigned h, V3 *v); /* camera.h camera_vecreg: the one register vector ported (dodoryu.inc) */
 /* CameraRepulsiveCylinder::getRepulsion (CameraRepulsiveArea.cpp; the sphere's is zero): the place's part across
  * the cylinder's axis, divided by (twice its length over the radius) cubed: a camera at half the radius is pushed
  * out to the radius, nearer the axis farther */
@@ -3722,7 +3723,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         cam_blob = blob;
         camera_rail = cam_rail;
         camera_gravity = cam_gravity; camera_map_poly = cam_map_poly; camera_map_ball = cam_map_ball;
-        camera_ground = m_shadow_pos;
+        camera_ground = m_shadow_pos; camera_vecreg = dd_vec_reg;
         camera_repulsion = cam_repulsion;
         const CamParam *cp = c ? (const CamParam *)(c + 16) : NULL;
         if (c && *(const int *)(c + 4) != (int)sizeof(CamParam)) { /* an older blob's 132-byte cameras: no roll */

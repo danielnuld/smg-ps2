@@ -15,7 +15,7 @@
  * ponytail: no fur (initFur), its BTK / BRK / BTP (startBtk / Brk / Btp: but a clip's same-name BTP) and
  * the pieces' Normal / Fade BRKs not played, no banmt interpolation (startBck at once), no depth of field / center
  * screen blur / image effects, the eye sensor's enemy attack only on its hill's pieces (map objects: CrystalCageS
- * left), the camera register vector (declareCameraRegisterVec), isPlayerInBind / isPlayerStaggering as Mario's damage,
+ * left), isPlayerInBind / isPlayerStaggering as Mario's damage,
  * the rabbit's JointRumblers, DodoryuBank
  * (appearBank never makes it appear) */
 enum { DS_WAIT, DS_OPENING, DS_LV1, DS_APPEAR, DS_LV2, DS_ANGRY, DS_LV3, DS_DOWN, DS_N };
@@ -554,6 +554,16 @@ static void dd_act(const char *clip) { dd_bck(dd.anim, "Dodoryu", clip); }
 static void dd_cam_start(const char *name, int self) { static char n[40]; snprintf(n, sizeof n, "dodoryu/%s", name); for (char *c = n; *c; c++) *c = (char)tolower((unsigned char)*c); dd.cam = n; dd.cam_f = 0; dd.cam_self = self; }
 static int dd_cam_end(void) { return !dd.cam || dd.cam_f >= canm_frames(dd.cam); } /* isAnimCameraEnd */
 static void dd_cam_stop(void) { if (dd.cam) { dd.cam = NULL; camera_override_end(-1); } } /* endAnimCamera(-1) */
+/* camera.h camera_vecreg: declareCameraRegisterVec(this, 0, &_BC), "ドドリュウ-0" (DandelionHillZone's MEDIAN_TOWER
+ * c:0005); _BC is setMtx's mPosition - mGravity x 150 (its _C8, the player's position instead, is never set) */
+static int dd_vec_reg(unsigned h, V3 *v)
+{
+    static unsigned name;
+    if (!name) name = camera_class_hash("\xe3\x83\x89\xe3\x83\x89\xe3\x83\xaa\xe3\x83\xa5\xe3\x82\xa6-0");
+    if (dd.row < 0 || h != name) return 0;
+    *v = vsub(dd.pos, vmul(dd.grav, 150.0f));
+    return 1;
+}
 static void dd_spin_cam(int on) /* startSpinOutCamera (startGlobalEventCamera ドドリュウ吹っ飛び, 120) / endSpinOutCamera (0) */
 {
     if (on) { V3 w, u; float f; camera_pose(&dd.spin_eye, &w, &u, &f); dd.spin_cam = 1; }
