@@ -31739,7 +31739,8 @@ static int walker_blow(Kuribo *e, V3 from)
     if (e->kind == WALK_BASABASA) return bb_punch(e, from, 0); /* isMsgToEnemyAttackBlow / Trample: startWithoutStopScene, PunchDown */
     if (e->kind == WALK_UNIZO) { if (unizo_breaking(e)) return 0; unizo_break(e); return 1; } /* receiveMsgEnemyAttack, not from a Unizo: doBreak */
     if (e->kind == WALK_BBEGO) return bb_enemy_hit(e, from, 60.0f); /* receiveMsgEnemyAttack: an enemy's sensor rebounds it */
-    if (e->kind == WALK_STRSPIDER) { if (ss_down(e)) return 0; ss_blow(e, from); return 1; } /* isMsgExplosionAttack: Blow */
+    if (e->kind == WALK_STRSPIDER) return !ss_down(e); /* isMsgToEnemyAttackBlow: the sender's speed added away from it (ponytail: the sender's
+                                                        * velocity is not passed here, so none is added); its explosion: walker_explosion */
     if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOBABY) { if (bg_blown(e)) return 0; e->item = 1; bg_blow(e, from, 35.0f, 15.0f); return 1; } /* isMsgExplosionAttack: calcBlowReaction */
     if (e->kind == WALK_BEGOSPRING) { if (bg_blown(e) || bg_shaking(e)) return 0; bg_blow(e, from, 35.0f, 15.0f); return 1; } /* BegomanSpring::receiveMsgEnemyAttack */
     if (e->kind == WALK_KCHIEF) return kc_stagger(e, from); /* isMsgToEnemyAttackBlow / ShockWave: requestStagger */
@@ -31797,6 +31798,7 @@ static void walker_explosion(V3 from)
         if (e->kind == WALK_GESSO) { ge_hitall(e, from); continue; } /* isMsgExplosionAttack: knockOut */
         if (e->kind == WALK_BOMBHEI) { bh_chain(e); continue; } /* isMsgExplosionAttack: Explode */
         if (e->kind == WALK_JELLYFISH) { jf_knock(e, from); continue; } /* isMsgExplosionAttack (not in Death): knockOut */
+        if (e->kind == WALK_STRSPIDER) { if (!ss_down(e)) ss_blow(e, from); continue; } /* isMsgExplosionAttack: Blow */
         walker_blow(e, from);
     }
 }
@@ -38382,6 +38384,7 @@ static int kr_pursuing(const Kuribo *k) { return k->nrv == KR_PURSUE; } /* exePu
 static int w_noclip_b(const Kuribo *k) /* the walkers' invalidateClipping nerves (audit group B) */
 {
     if (k->kind == WALK_KANINA) return k->nrv == KA_DAMAGEFB; /* exeDamageFireBall */
+    if (k->kind == WALK_STRSPIDER) return k->nrv != SR_WAIT; /* endWait: invalidateClipping (validated again in Wait) */
     return 0;
 }
 static int kr_jet(Kuribo *k) /* isMsgJetTurtleAttack: startBlowHitSound, Broken */
