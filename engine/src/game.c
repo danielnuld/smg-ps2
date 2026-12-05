@@ -50623,6 +50623,17 @@ static int obj_reflect(V3 p)
         V3 dir;
         if (vlen(vsub(p, meteor_pos(in, &dir))) <= 90.0f + 30.0f) return 2;
     }
+    for (int i = 0; i < ninsts; i++) { /* PressureBase (WaterPressure, FirePressure(Radiate)): body 70 at 30 up, cannon 70 at
+                                        * (40, 0, 0) of its Cannon1 joint (joint 1) */
+        const Inst *in = &insts[i];
+        if (!in->pressure || !row_shown(in->row)) continue;
+        const Row *r = &sc->objs[in->row];
+        if (vlen(vsub(p, vadd(row_pos(r), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)))) <= 70.0f + 30.0f) return 2;
+        if (!in->anim || !in->anim->skin || in->anim->skin->njoints < 2) continue;
+        float w[16];
+        mat_mul(w, in->m, in->anim->world[1]);
+        if (vlen(vsub(p, vadd(v3(w[12], w[13], w[14]), vmul(vnorm(v3(w[0], w[1], w[2])), 40.0f)))) <= 70.0f + 30.0f) return 2;
+    }
     return 0;
 }
 
@@ -50747,7 +50758,7 @@ static void update_shots(void)
         if (!hit && sbm_shot(s->pos)) hit = 2; /* SearchBeamer: isMsgStarPieceReflect */
         if (!hit && rb_shot(s->pos, 30.0f, 0)) hit = 2; /* RingBeamer / JumpBeamer / JumpGuarder: isMsgStarPieceReflect */
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
-        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle, MeteorStrike, KeySwitch */
+        if (!hit) hit = obj_reflect(s->pos); /* isMsgStarPieceReflect only: BenefitItemObj, QuestionCoin, MorphItemObjNeo, PowerStar, Rock, JetTurtle, MeteorStrike, KeySwitch, PressureBase */
         if (!hit && gap_shot(s->pos)) hit = 1;         /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
