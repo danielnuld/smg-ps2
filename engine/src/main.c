@@ -307,7 +307,8 @@ static void toc_select(void)
             strcmp(e->path, "menus.bin") == 0 || strcmp(e->path, "menus3d.bin") == 0 ||
             ((strcmp(e->path, "title.bin") == 0 || strcmp(e->path, "title3d.bin") == 0) && strncmp(scen, "FileSelect/", 11) == 0) ||
             (strcmp(e->path, "dome.bin") == 0 && strncmp(scen, "AstroDome/", 10) == 0) ||
-            ((strcmp(e->path, "map.bin") == 0 || strcmp(e->path, "mappics.bin") == 0) && strncmp(scen, "AstroGalaxy/", 12) == 0) ||
+            ((strcmp(e->path, "map.bin") == 0 || strcmp(e->path, "mappics.bin") == 0) &&
+             (strncmp(scen, "AstroGalaxy/", 12) == 0 || strncmp(scen, "AstroDome/", 10) == 0)) ||
             (strcmp(e->path, "ending.bin") == 0 && strncmp(scen, "EpilogueDemoStage/", 18) == 0) ||
             (strcmp(e->path, "prologue.bin") == 0 && strncmp(scen, "PeachCastleGardenGalaxy/", 24) == 0) ||
             (strcmp(e->path, "picturebook.bin") == 0 && strncmp(scen, "LibraryRoom/", 12) == 0) ||
@@ -895,11 +896,13 @@ static const u8 *load_packs(Scene *s)
         /* layouts / messages, their 3D models; the title and file select's (FileSelect); the dome's (AstroDome); the
          * Observatory's map (AstroGalaxy); the ending's staff roll (EpilogueDemoStage); the new game's opening
          * (PeachCastleGardenGalaxy: PrologueDirector's picture book and letter) */
-        static const char *const mp_names[9] = {"menus.bin", "menus3d.bin", "title.bin", "title3d.bin", "dome.bin", "map.bin", "ending.bin",
-                                                "prologue.bin", "picturebook.bin"};
-        static const char *const mp_scene[9] = {"", "", "FileSelect/", "FileSelect/", "AstroDome/", "AstroGalaxy/", "EpilogueDemoStage/",
-                                                "PeachCastleGardenGalaxy/", "LibraryRoom/"}; /* (the library's picture book) */
-        for (int k = 0; k < 9; k++)
+        /* (map.bin in the domes too: GalaxyMapController is the GameSceneLayoutHolder's in every Astro location, the
+         * result window's ShowGalaxyMap after a star; a dome's packs are under half the Observatory's, #663) */
+        static const char *const mp_names[10] = {"menus.bin", "menus3d.bin", "title.bin", "title3d.bin", "dome.bin", "map.bin", "ending.bin",
+                                                 "prologue.bin", "picturebook.bin", "map.bin"};
+        static const char *const mp_scene[10] = {"", "", "FileSelect/", "FileSelect/", "AstroDome/", "AstroGalaxy/", "EpilogueDemoStage/",
+                                                 "PeachCastleGardenGalaxy/", "LibraryRoom/", "AstroDome/"}; /* (the library's picture book) */
+        for (int k = 0; k < 10; k++)
             if (strncmp(scen, mp_scene[k], strlen(mp_scene[k]))) continue; /* (the empty prefix: every scene) */
             else
             if (pack_open(&mp, mp_names[k])) {

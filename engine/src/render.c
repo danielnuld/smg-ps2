@@ -772,11 +772,13 @@ void render_load_textures(const Scene *s, u32 first_tex, u32 first_model)
             build_chain(&s->models[i]);
 }
 
+static void fade_free(void);
 void render_release(Scene *s, u32 first_tex, u32 first_model)
 {
     render_flip_wait(); /* the last frame may still draw with these textures */
     dma_channel_wait(DMA_CHANNEL_VIF1, 0);
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    fade_free(); /* render_model_fade's clones (built again on use) */
     for (u32 i = first_model; i < s->nmodels; i++)
         for (int x = 0; x < 2; x++) {
             void **c = x ? &s->models[i].chain_xlu : &s->models[i].chain;
@@ -1703,6 +1705,38 @@ void render_model(const Model *md, const float world[16], u8 cr, u8 cg, u8 cb)
 {
     (void)cr; (void)cg; (void)cb; /* colours are baked into the VUMD data */
     draw_model(md, world, NULL);
+}
+
+/* render_model_fade: a clone of a static model per 16th of alpha, its blended groups' constant alpha scaled, its
+ * chains built on first use (a static model's blend state is fixed in its prebuilt chain), freed at render_release */
+#define FADE_LV 16
+#define FADE_G 4
+static struct { const Model *src; Model m; VuGroup vu[FADE_G]; } fade[FADE_LV];
+static void fade_drop(int l)
+{
+    for (int x = 0; fade[l].src && x < 2; x++) {
+        packet2_t *pk = x ? fade[l].m.chain_xlu : fade[l].m.chain;
+        if (pk) { mem_charge(MEM_RENDER, -(u32)(pk->max_qwords_count * 16)); packet2_free(pk); }
+    }
+    fade[l].src = NULL;
+}
+static void fade_free(void) { for (int l = 0; l < FADE_LV; l++) fade_drop(l); }
+void render_model_fade(const Model *md, const float world[16], u8 a)
+{
+    int lv = a >> 4;
+    if (!md || lv == 0) return;
+    if (lv == FADE_LV - 1 || md->skin || md->vu_ngroups > FADE_G) { draw_model(md, world, NULL); return; }
+    if (fade[lv].src != md) {
+        fade_drop(lv);
+        fade[lv].m = *md;
+        memcpy(fade[lv].vu, md->vu, md->vu_ngroups * sizeof(VuGroup));
+        for (u32 g = 0; g < md->vu_ngroups; g++)
+            if (fade[lv].vu[g].blend) fade[lv].vu[g].alpha = (u8)(fade[lv].vu[g].alpha * (lv * 0x11) / 255);
+        fade[lv].m.vu = fade[lv].vu;
+        build_chain(&fade[lv].m);
+        fade[lv].src = md;
+    }
+    draw_model(&fade[lv].m, world, NULL);
 }
 
 /* a model's blend 4 groups (a BRK's C0 over the frame buffer: tools/slice.py brk_c0) to tint rgb: their vertex

@@ -570,6 +570,7 @@ static const Model *m_wing; /* MarioActor::_9E8 (BeeMarioWing) */
 static const Model *m_face;
 static Anim *face_anim;
 static float face_bind[ANIM_MAX_JOINTS][16], face_w[16]; /* its joints' bind pose; Mario's Face0 this frame */
+static V3 mario_face_pos; /* calcPlayerJointMtx(Face0)'s place (world), as last drawn */
 #define JOINT_PARTSCONTROL 29
 /* MarioActor::initHand / updateHand / drawHand: Mario's HandL0 / HandR0 hidden on his models (not Hopper's), his hands
  * the hand models at his HandL / HandR, PartsControl's translation y (left) / z (right) / 10 picking which of their 8
@@ -1730,6 +1731,7 @@ static int keep_rebind(Anim *a, u32 *seq, const Model *md)
 }
 #define LEAK_ICE_ANIMS 4 /* WaterLeakPipe's IceStepNoSlip clips (update_leakpipes: LEAK_ICE) */
 static Anim *shop_ga[2]; /* TicoShop's goods (shop_goods_draw) */
+static Anim *comet_ga[2]; /* TicoComet's goods (comet_goods_draw) */
 static int ninsts;
 /* FOR_KIND(i, field): the instances whose `field` is set, in index order, listed once a rebind (inst_seq: game_rebind
  * counts the tables) instead of a walk over every instance a frame for a handful. Only for fields set nowhere but in
@@ -3099,6 +3101,13 @@ void game_init(const Scene *s, const unsigned char *blob)
         row_dead[i] = !gd_galaxy_appear(ring_galaxy[a]);
         printf("TicoStarRing row %u (%s): %s\n", i, ring_galaxy[a], row_dead[i] ? "dead" : "out");
     }
+    for (u32 i = 0; i < s->nobjs; i++) { /* init's makeActorDead */
+        const char *c = s->types + 32 * s->objs[i].type;
+        int a2 = s->objs[i].arg[2], gn = gd_green_num();
+        if (!strcmp(c, "KinopioAstro") && !gd_flag_is_on("EventKinopioExplorerRescued")) row_dead[i] = 1; /* !isKinopioExplorerRescued */
+        if (!strcmp(c, "TicoAstro") && ((a2 == 0 && gn <= 0) || (a2 == 1 && gn <= 1) || (a2 == 2 && gn <= 2))) /* TicoAstro::init: */
+            row_dead[i] = 1;                                                                                 /* by arg2 and the green stars */
+    }
     row_step = mem_alloc(MEM_OBJECTS, s->nobjs * sizeof(unsigned short));
     row_angle = mem_alloc(MEM_OBJECTS, s->nobjs * sizeof(float));
     nrot_acc = 0; rot_acc_max = 0; rot_acc = NULL;
@@ -3136,9 +3145,10 @@ void game_init(const Scene *s, const unsigned char *blob)
     }
     keep_n = 0;
     keep_max = count_type("TicoFat", 0) + 2 * count_type("TicoGalaxy", 0) + (count_type("Creeper", 0) > 0) + (count_type("HoneyQueen", 0) > 0) +
-               2 * (count_type("TicoShop", 0) > 0) + LEAK_ICE_ANIMS * (count_type("WaterLeakPipe", 0) > 0);
+               2 * (count_type("TicoShop", 0) > 0) + 2 * (count_type("TicoComet", 0) > 0) + LEAK_ICE_ANIMS * (count_type("WaterLeakPipe", 0) > 0);
     keep_pool = keep_max ? mem_alloc(MEM_PLAYER, keep_max * sizeof(Anim)) : NULL;
     shop_ga[0] = shop_ga[1] = NULL;
+    comet_ga[0] = comet_ga[1] = NULL;
     for (int i = 0; i < MAX_OBJ_ANIM; i++) {
         oanim[i].row = -1;
         if (!oanim[i].a) oanim[i].a = mem_alloc(MEM_PLAYER, sizeof(Anim));
@@ -4011,7 +4021,7 @@ static int sky_class(const char *name)
  * Modes (npc_mode): Penguin arg0 0 Sit (SitDown / SitDownTalk, no turn), 1 Swim, 2 SwimSurface, 3 Dive, 4
  * SwimTurtle; HoneyBee arg0 3 Sleep / 4 Stick (no turn), 5 Gatekeeper, 7 Flustered, 1 2 6 8 9 their own nerves
  * (update_bees); Rabbit (TurnSmall) arg1 5 LongJump no turn. ponytail: no ActorAnimCtrl interpolation (the clip switches at
- * once); Kinopio's MoveTalk rail not ported (Penguin's: npc_rail_move) */
+ * once). Rails: npc_rail_move (Penguin's, Kinopio's: kino_jump) */
 typedef struct { const char *cls; u8 near, talk; float dist, speed, tilt_speed, tilt_max; const char *act[4]; } NpcTurn;
 static const NpcTurn npc_turns[] = {
     {"Tico", 1, 1, 2000.0f, 4.0f, 0.5f, 12.0f, {"wait", "wait", "talk", "talk"}},
@@ -4040,6 +4050,7 @@ static int npc_mode(const NpcTurn *t, const Row *r, NpcTurn *m)
         static const char *const one[12] = {"spinwait1", "spinwait2", "spinwait3", NULL, NULL, NULL, "pickel", "sleep", NULL,
                                             NULL, NULL, "rightened"};
         if (b == 4) return 0; /* Mount */
+        if (r->arg[7] == 2) npc_set(m, "waitpickel", "waitpickel", "talkpickel", "talkpickel"); /* mGoodsIndex sPickelIndex */
         if (b == 5) npc_set(m, "swimwait", "swimwait", "swimwait", "swimwait");            /* setSingleAction */
         if (b == 9) npc_set(m, "kinopiogoodsweapon", "kinopiogoodsweaponturn", "kinopiogoodsweapon", "kinopiogoodsweaponturn");
         if (b == 10) npc_set(m, "joy", "joy", "joy", "joy");
@@ -6948,7 +6959,7 @@ static void class_make(ClassInfo *ci, const char *name)
     ci->kstair = strncmp(name, "KoopaBattleMapStair", 19) == 0 && strcmp(name, "KoopaBattleMapStairTurnAppear") != 0;
     ci->trapeze = strcmp(name, "Trapeze") == 0;
     ci->lavarock = strcmp(name, "LavaStrangeRock") == 0 ? 1 : strcmp(name, "LavaStrangeRockL") == 0 ? 2 : strcmp(name, "LavaStrangeRockTable") == 0 ? 3 : 0;
-    ci->talkcls = strcmp(name, "SignBoard") == 0 ? 1 : strcmp(name, "Tico") == 0 ? 2 : strcmp(name, "Kinopio") == 0 || strcmp(name, "KinopioAstro") == 0 ? 3 :
+    ci->talkcls = strcmp(name, "SignBoard") == 0 ? 1 : strcmp(name, "Tico") == 0 || strcmp(name, "TicoAstro") == 0 ? 2 : strcmp(name, "Kinopio") == 0 || strcmp(name, "KinopioAstro") == 0 ? 3 :
                   strcmp(name, "ButlerMap") == 0 ? 4 : strcmp(name, "Butler") == 0 ? 5 : lg_cls(name) ? 6 : strcmp(name, "TicoStarRing") == 0 ? 7 : strcmp(name, "TicoComet") == 0 ? 8 : strcmp(name, "HoneyBee") == 0 ? 10 : strcmp(name, "TicoShop") == 0 ? 11 :
                   strcmp(name, "Penguin") == 0 || strcmp(name, "PenguinCoach") == 0 || strcmp(name, "PenguinStudent") == 0 ? 12 :
                   strcmp(name, "PenguinMaster") == 0 ? 13 : strcmp(name, "Caretaker") == 0 ? 14 : 0;
@@ -6957,7 +6968,7 @@ static void class_make(ClassInfo *ci, const char *name)
                strcmp(name, "HomeAir") == 0 || strcmp(name, "SphereAir") == 0 || strcmp(name, "SunsetAir") == 0 ||
                strcmp(name, "FineAir") == 0 ? 3 : 0;
     ci->gap = gap_class(name);
-    ci->clipcls = strcmp(name, "Tico") == 0 || strcmp(name, "TicoBaby") == 0 || lg_cls(name) ? 1 : /* NameObjFactory: Tico, LuigiNPC */
+    ci->clipcls = strcmp(name, "Tico") == 0 || strcmp(name, "TicoAstro") == 0 || strcmp(name, "TicoBaby") == 0 || lg_cls(name) ? 1 : /* NameObjFactory: Tico, LuigiNPC */
                   strcmp(name, "SuperSpinDriver") == 0 || strcmp(name, "SuperSpinDriverPink") == 0 || strcmp(name, "SuperSpinDriverGreen") == 0 ? 2 :
                   ci->bigfan ? 4 : /* BigFan::init's sphere (obj_clipped) */
                   strncmp(name, "MorphItemNeo", 12) == 0 ? 5 :
@@ -15349,6 +15360,8 @@ static int butler_talk_free(int row);   /* the Butler in its Wait nerve (no demo
 static int luigi_talk_free(int row);    /* LuigiNPC in a talking nerve (its section) */
 static int luigi_event(int t, u32 v), luigi_branch(int t, u32 v), kast_event(int t, u32 v);
 static int kast_peach; /* KinopioAstro (the messenger): its Peach letter, 0 none, 1 Mario's, 2 a Luigi supply */
+static int kast_unread[2]; /* its _194 (the Peach letter not shown yet), _195 (Luigi's): isDispLetterIcon */
+static u32 kast_lv;
 /* TicoComet (TicoComet.cpp, a TicoEat): in the Observatory once Rosetta told of the trick comet (isRosettaTalkTrickComet:
  * EventCometStarter), else dead. Its talk (AstroGalaxy_TicoComet000, 350 to talk, its argument _194 20) asks for 20
  * star pieces: branchFunc, enough of them; eventFunc 0 tryEat (EatPre: Excite; EatNow: a piece gifted every 100 / 20
@@ -15362,14 +15375,16 @@ static int kast_peach; /* KinopioAstro (the messenger): its Peach letter, 0 none
  * branchFunc hasEnoughStarPiece; eventFunc 0..2 TicoEat's, 3 mChoseLifeUp, 4 mChoseOneUp; its kill node (_180, Tico::
  * killFunc) the Demo nerve: Demo, SE_SM_TICOFAT_META_ITEM / META, at its end SE_SM_METAMORPHOSE_SMOKE and kill: the
  * chosen KinokoOneUp / KinokoSuper. Its goods (NPCData TicoShopItem): TicoShopGoodsOneUp at StarPieceR, ..LifeUp at
- * StarPieceL, Shake. ponytail: no turn to the camera in EatPre (turnQuatZDirRad), no Eat0..2 / Big0..2 growth, no
+ * StarPieceL, Shake. TicoEat: EatPre turns to the camera's front (turnQuatZDirRad 2 degrees), Eat0..2 / Big0..2 as the
+ * gifts reach its mouth, Joy2's SE_SM_LV_TICOFAT_GLAD; TicoComet's goods: comet_goods_draw. ponytail: no
  * AnimScaleController, no Reaction nerve clips, no star piece hit voice (_DB: Tico's _E5); the shop's mushrooms
  * pop out at its kill (bitem_pop) */
 static void wipe_start(int close, int frames);
 static int wipe_active(void);
 static void hud_tico_eat(int center);
+static V3 rlk_rot(V3 v, V3 axis, float rad);
 enum { TCM_NONE, TCM_EATPRE, TCM_EATNOW, TCM_EATPST, TCM_EATEND, TCM_DEMOANIM, TCM_DEMOFADE, TCM_DEMOEND };
-static struct { int row, nrv, step, left, need, counter, life, oneup; u32 lv[2]; struct { V3 pos; int on, col; } gift[8]; NpcReact re; } tcm = {.row = -1, .left = 20, .need = 20};
+static struct { int row, nrv, step, left, need, counter, life, oneup, big; u32 lv[2], glad; struct { V3 pos; int on, col; } gift[8]; NpcReact re; } tcm = {.row = -1, .left = 20, .need = 20};
 static int tcm_branch(int t, u32 v) { (void)t; (void)v; return got_pieces >= tcm.need; } /* branchFunc: getStarPieceNum >= _194 */
 static int tcm_event(int t, u32 v) /* TicoComet::eventFunc; TicoShop::eventFunc (3 / 4 its choice, no demo) */
 {
@@ -15389,12 +15404,41 @@ static void tcm_update(Inst *in, const float *m)
     for (int g = 0; g < 8; g++) { /* the gifted pieces, flying to its Mouth: receiveMsgPlayerAttack(StarPieceGift) */
         if (!tcm.gift[g].on) continue;
         V3 to = vsub(mouth, tcm.gift[g].pos);
-        if (vlen(to) < 40.0f) { tcm.gift[g].on = 0; if (tcm.left > 0) tcm.left--; continue; }
+        if (vlen(to) < 40.0f) { /* TicoEat::receiveMsgPlayerAttack(StarPieceGift): _198 at _194 / 0.66 / 0.33 x _194 */
+            tcm.gift[g].on = 0;
+            if (tcm.left == tcm.need) { obj_play(in, "eat0", 1, 0); tcm.big = 1; }
+            if (tcm.left == (int)(0.66f * tcm.need)) { obj_play(in, "eat1", 1, 0); tcm.big = 2; } /* ponytail: the clip from 0 */
+            if (tcm.left == (int)(0.33f * tcm.need)) { obj_play(in, "eat2", 1, 0); tcm.big = 3; } /* (setBckFrame kept), no startHitReaction */
+            if (tcm.left > 0) tcm.left--;
+            continue;
+        }
         tcm.gift[g].pos = vadd(tcm.gift[g].pos, vmul(vnorm(to), fminf(40.0f, vlen(to))));
     }
+    if (in->anim && in->anim->clip_id >= 0 && strstr(sc->clips[in->anim->clip_id].name, "joy2")) /* TicoEat::control */
+        tcm.glad = se_level(SE_SM_LV_TICOFAT_GLAD, &m[12], tcm.glad);
     int s = tcm.step++;
     switch (tcm.nrv) {
-    case TCM_EATPRE: if (s == 0) obj_play(in, "excite", 1, 0); tcm.nrv = TCM_EATNOW; tcm.step = 0; break;
+    case TCM_EATPRE: { /* exeEatPre: Excite, Big0; turnQuatZDirRad(-getCamZdir, 2 degrees) until it faces it, then EatNow */
+        if (s == 0) { obj_play(in, "excite", 1, 0); tcm.big = 1; }
+        V3 ce, cw, cu;
+        float cf;
+        camera_pose(&ce, &cw, &cu, &cf);
+        V3 t = vnorm(vsub(cw, ce)), ax[3];
+        float sc_ = vlen(v3(in->m[0], in->m[1], in->m[2]));
+        for (int k = 0; k < 3; k++) ax[k] = vnorm(v3(in->m[4 * k], in->m[4 * k + 1], in->m[4 * k + 2]));
+        float d = vdot(ax[2], t), ang = acosf(d < -1.0f ? -1.0f : d > 1.0f ? 1.0f : d);
+        V3 c = vcross(ax[2], t);
+        int done = ang <= 0.034906585f || vlen(c) < 1e-6f;
+        if (!done) {
+            c = vnorm(c);
+            for (int k = 0; k < 3; k++) {
+                ax[k] = rlk_rot(ax[k], c, 0.034906585f);
+                in->m[4 * k] = ax[k].x * sc_; in->m[4 * k + 1] = ax[k].y * sc_; in->m[4 * k + 2] = ax[k].z * sc_;
+            }
+        }
+        if (done) { tcm.nrv = TCM_EATNOW; tcm.step = 0; }
+        break;
+    }
     case TCM_EATNOW: {
         int inflight = 0;
         for (int g = 0; g < 8; g++) inflight += tcm.gift[g].on;
@@ -15418,6 +15462,7 @@ static void tcm_update(Inst *in, const float *m)
     case TCM_DEMOFADE:
         if (s == 0) { wipe_start(1, 30); se_start(SE_DM_TICOFAT_MORPH_WIPE_OUT, NULL); break; }
         if (!wipe_active()) {
+            tcm.big = 0; /* startBva Small0 */
             wipe_start(0, 1); /* forceOpenWipeWhiteFade (gone at the next draw) */
             gd_comet_next(); /* forceToNextStateGalaxyCometScheduler */
             menu_galaxy_map(GMAP_TICO_COMET);
@@ -15513,7 +15558,7 @@ static void update_talkers(void)
         /* Penguin / PenguinStudent: initTalkCtrl (0, 150, 0); PenguinCoach: caps.mMessageOffset (0, 430, 0) */
         float pg_offy = in->talkcls == 13 ? 430.0f : in->talkcls != 12 ? 0.0f : !strcmp(sc->types + 32 * sc->objs[in->row].type, "PenguinCoach") ? 430.0f : 150.0f; /* PenguinMaster: caps.mMessageOffset (0, 430, 0), setDistanceToTalk 350 */
         int k = talk_new(lab, in->talkcls == 11 ? -1 : in->row, in->row, pg_offy > 0 ? pg_offy : sign || in->talkcls == 5 || in->talkcls == 14 || (in->talkcls == 10 && !bee_lec) ? 150.0f : bee_lec ? 0.0f : tico ? 120.0f : 122.0f * 1.2f,
-                         tico || pg_offy == 430.0f ? 350.0f : 240.0f); /* PenguinCoach: setDistanceToTalk 350 */
+                         tico || pg_offy == 430.0f ? 350.0f : in->talkcls == 3 ? (sc->objs[in->row].arg[2] == 3 ? 400.0f : 200.0f) : 240.0f); /* PenguinCoach: setDistanceToTalk 350; Kinopio: sDistancePlayerIsNear 200, mBehavior 3 400 */
         if (k < 0) continue;
         Talker *t = &talkers[k];
         if (!t->root_auto) { /* onRootNodeAutomatic (NPCActor::initTalkCtrl); Butler::initForAstroDome: registerBranchFunc */
@@ -15543,6 +15588,9 @@ static void update_talkers(void)
                 t->event = kast_event; /* KinopioAstro::init: the messenger's eventFunc */
                 kast_peach = gd_any_left_supply() ? 1 + gd_luigi_left_supply() : 0; /* mPeachLetter made (_194), mIsPlayerLuigi */
                 if (kast_peach) t->arg = kast_peach == 2 ? 20 : 5; /* setMessageArg: sMessangerOneUpExNum / OneUpNum */
+                char st_[32];
+                int sn_ = luigi_scenario(st_, sizeof st_);
+                kast_unread[0] = kast_peach != 0; kast_unread[1] = gd_luigi_letter_at_messenger(st_, sn_);
             }
         }
         if (in->talkcls == 5 && !butler_talk_free(in->row)) continue; /* NPCActor::exeWait only (its demos, the reaction) */
@@ -15564,6 +15612,20 @@ static void update_talkers(void)
         npc_sensor(in, m);
         if (in->talkcls == 10 && !row_turn[in->row]) continue; /* HoneyBee lectures: talk only in their Wait */
         if (in->talkcls == 3) kinopio_reaction(in, m);
+        if (in->talkcls == 3 && sc->objs[in->row].arg[1] == 2 && (kast_unread[0] || kast_unread[1]) &&
+            !strcmp(sc->types + 32 * sc->objs[in->row].type, "KinopioAstro")) {
+            /* KinopioAstro::control: isDispLetterIcon, calcCameraDistanceZ < sMessangerTalkDistance 3000, the letter icon's
+             * tryTalkNearPlayer (createLetterIcon: Common_Kinopio000, 122 up, its distance 3000), SE_SM_LV_KINOMES_GOT_MAIL
+             * within sGotMailSePlayAreaRadius 1500 */
+            int k2 = talk_new("Common_Kinopio000", -1, in->row, 122.0f, 3000.0f);
+            V3 hp = v3(m[12], m[13], m[14]), ce, cw, cu;
+            float cf;
+            camera_pose(&ce, &cw, &cu, &cf);
+            if (k2 >= 0 && vdot(vsub(hp, ce), vnorm(vsub(cw, ce))) < 3000.0f) {
+                talk_place(k2, m);
+                if (talk_near(k2) && vlen(vsub(mario->pos, hp)) <= 1500.0f) kast_lv = se_level(SE_SM_LV_KINOMES_GOT_MAIL, &m[12], kast_lv);
+            }
+        }
         if (in->talkcls == 13) pmaster_reaction(in, m);
         if (in->talkcls == 4 || in->talkcls == 5) npc_reaction(&insts[i], in->talkcls == 4 ? "ButlerMap" : "Butler"); /* ButlerMap / Butler::control */
         if (tico) { /* Tico::control: SE_SM_LV_TICO_FLOAT's level A 100 x getLinerValueFromMinMax(its move, 1, 11, 0.2, 1):
@@ -16407,7 +16469,7 @@ int game_test_talk(int frame) /* from the flight in's end: Mario walks to 170 in
  * Center joint + 30, spin within _12C 1000) in Prep / Wait / Point: exeReaction's voices. Info shows InformationPlanet
  * until A. ponytail: no FullnessMeter's Shine / Flash, no item (arg0 0 / 1), no BVA eyes; the goods' bpk (frames 0 /
  * 100: their two colours) not baked (slice.py has no BPK); no Reaction nerve (its clips, AnimScaleController) */
-#define MAX_FATS 4
+#define MAX_FATS 8 /* AstroGalaxy 3 places seven TicoGalaxy rows (layers common 2, a 2, b 3) */
 static struct {
     int row, nrv, t, left, total, inflight, eat, g174, g178, item, has_rail, tk1, tk0; /* mMsgCtrl, _16C */
     float scale, flyd, flylen, m0[16]; /* m0: its matrix without its scale (setScale works on it) */
@@ -53938,7 +54000,7 @@ static void astro_tint_update(void)
  * update_astro_objs. ponytail: the sounds alone (its note below); isEndRevival is the Revival BCK's frame count read
  * off the disc (the clips are not in the pack): the plates' by dome, 179 for the steps */
 static struct { int row, step, len; } arev[8];
-static int narev, cdn_lit;
+static int narev, cdn_lit, cdn_zero = -1; /* cdn_zero: CountToZero's step, -1 not in it */
 static int astro_cast_hook(int row)
 {
     atint_revive(row); /* AstroMapObj::startDemo (its Revival colours: astro_tint) */
@@ -53947,7 +54009,7 @@ static int astro_cast_hook(int row)
     const char *c = sc->types + 32 * r->type;
     if (!strcmp(c, "AstroCountDownPlate")) {
         if (!strcmp(demos[dx.cur].h->name, "ロゼッタカウントダウン開始デモ")) cdn_lit = 1; /* exeRevival: _1B4 */
-        else if (!strcmp(demos[dx.cur].h->name, "ロゼッタ最終決戦デモ")) { V3 p = row_pos(r); se_start(SE_OJ_CDN_PLATE_ONE_TO_ZERO, &p.x); } /* exeCountToZero */
+        else if (!strcmp(demos[dx.cur].h->name, "ロゼッタ最終決戦デモ")) { V3 p = row_pos(r); se_start(SE_OJ_CDN_PLATE_ONE_TO_ZERO, &p.x); cdn_zero = 0; } /* exeCountToZero */
         return 1;
     }
     if (!strncmp(c, "AstroDomeEntrance", 17) || !strcmp(c, "AstroLibrary")) { /* AstroMapObj::startDemo; row_turn its nerve:
@@ -53968,8 +54030,40 @@ static int astro_cast_hook(int row)
 /* AstroMapObj::exeWait's machine SE (isPlayMachineSE: not in 状況説明[絵本表示], グランドスター帰還[２回目以降], パワースター帰還)
  * and AstroOverlookObj::control (the default game layout off while Mario is in an AstroOverlookArea).
  * ponytail: the Dead / Alive / Revival poses (Revival BCK / BTK frame 0 or end; its BRK's colours: astro_tint), the
- * Open BRK (StarLightMat's glow on an open door), the GalaxyNamePlates, AstroCountDownPlate (its digits are texture
- * matrix offsets the VU1 groups do not take per draw) */
+ * Open BRK (StarLightMat's glow on an open door) (the GalaxyNamePlates: astro_plates; AstroCountDownPlate's digits: cdn_draw) */
+/* AstroMapObj / AstroSimpleObj::control: AstroMapObjFunction::trySetAndShowNamePlate. In an AstroOverlookArea (arg0 k)
+ * the entrances and the library once open (isAlreadyOpen), AstroChildRoom / AstroParking / TridentPlanet once alive
+ * (isAlreadyRevival), each a GalaxyNamePlate (menu.c menu_astro_plate) OffsetY<k> over its place, UpperFlag<k>
+ * (AstroNamePlateData.bcsv, below), the dome's scenario name / AstroName_LibraryRoom / ChildRoom / ParkingLot / Trident */
+static void astro_plates(int area)
+{
+    static const struct { const char *m; short y[2]; u8 up[2]; } t[10] = {
+        {"AstroDomeEntranceObservatory", {350, 250}, {1, 1}}, {"AstroDomeEntranceWell", {430, 668}, {1, 1}},
+        {"AstroDomeEntranceKitchen", {380, 380}, {1, 1}}, {"AstroDomeEntranceBedRoom", {770, 460}, {0, 0}},
+        {"AstroDomeEntranceMachine", {900, 565}, {1, 0}}, {"AstroDomeEntranceTower", {350, 615}, {1, 0}},
+        {"AstroLibrary", {0, 0}, {1, 1}}, {"AstroChildRoom", {850, 170}, {0, 0}}, {"AstroParking", {460, 350}, {1, 1}},
+        {"TridentPlanet", {0, 40}, {1, 0}}};
+    int k = sc->objs[area].arg[0];
+    if (k < 0 || k > 1) return; /* (the table's OffsetY0 / 1) */
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        const char *c = sc->types + 32 * sc->objs[in->row].type;
+        int j = 0;
+        while (j < 10 && strcmp(t[j].m, c)) j++;
+        if (j == 10 || !row_shown(in->row)) continue;
+        int door = !strncmp(c, "AstroDomeEntrance", 17) || !strcmp(c, "AstroLibrary"); /* checkStrings */
+        if (door ? !astro_door_open(in) : j < 9 && atint_dead(in->row)) continue; /* isAlreadyOpen / isAlreadyRevival */
+        char lab[40];
+        if (!strncmp(c, "AstroDomeEntrance", 17)) snprintf(lab, sizeof lab, "ScenarioName_AstroDome%d", sc->objs[in->row].arg[0]);
+        else snprintf(lab, sizeof lab, "AstroName_%s", j == 6 ? "LibraryRoom" : j == 7 ? "ChildRoom" : j == 8 ? "ParkingLot" : "Trident");
+        V3 p = v3(in->m[12], in->m[13] + t[j].y[k], in->m[14]);
+        float x, y;
+        if (!screen_pos(p, &x, &y)) continue;
+        V3 e, w, u; float f;
+        camera_pose(&e, &w, &u, &f);
+        menu_astro_plate(j, lab, t[j].up[k], x, y, vdot(vsub(p, e), vnorm(vsub(w, e)))); /* setPos3D: its depth */
+    }
+}
 int game_test_put_at(const char *cls, float up) /* tests: Mario `up` over the first row of class cls; its row, -1 none */
 {
     int t = scene_type(sc, cls);
@@ -54191,7 +54285,8 @@ static void update_astro_objs(void)
     static const Scene *seen;
     static int t_over, t_cdn;
     static u32 path_lv, cdn_lv;
-    if (seen != sc) { seen = sc; t_over = scene_type(sc, "AstroOverlookObj"); t_cdn = scene_type(sc, "AstroCountDownPlate"); astro_overlook = 0; narev = 0; cdn_lit = 0; }
+    if (seen != sc) { seen = sc; t_over = scene_type(sc, "AstroOverlookObj"); t_cdn = scene_type(sc, "AstroCountDownPlate"); astro_overlook = 0; narev = 0; cdn_lit = 0; cdn_zero = -1; }
+    if (cdn_zero >= 0 && ++cdn_zero > 50) cdn_zero = -1; /* exeCountToZero: sStepForCountToZero, then Alive */
     for (int k = 0; k < narev; k++) { /* AstroMapObj::exeRevival */
         const char *c = sc->types + 32 * sc->objs[arev[k].row].type;
         Inst *in = row_inst(arev[k].row);
@@ -54206,9 +54301,11 @@ static void update_astro_objs(void)
         if ((int)sc->objs[i].type == t_cdn && (cdn_lit || astro_opened_domes() >= 5)) {
             V3 p = row_pos(&sc->objs[i]);
             cdn_lv = se_level(SE_OJ_LV_CDN_PLATE_LIGHT, &p.x, cdn_lv);
+            Inst *in = row_inst((int)i);
+            if (in) fx_named("AstroCountDownPlate", "Light", in->m, NULL, in); /* emitEffect Light (Alive / Revival) */
             break;
         }
-    astro_overlook = t_over >= 0 && area_obj("AstroOverlookAreaCylinder", mario->pos) >= 0;
+    { int a = t_over >= 0 ? area_obj("AstroOverlookAreaCylinder", mario->pos) : -1; astro_overlook = a >= 0; if (a >= 0) astro_plates(a); }
     int machine = !(dx.on && ((!strcmp(demos[dx.cur].h->name, "ロゼッタ状況説明デモ") && dx.part == 6) /* 状況説明[絵本表示] */ ||
                               !strcmp(demos[dx.cur].h->name, "グランドスター帰還[２回目以降]") || !strcmp(demos[dx.cur].h->name, "パワースター帰還")));
     for (int i = 0; machine && i < ninsts; i++) {
@@ -54701,23 +54798,49 @@ static int rabbit_lecture(Inst *in, int talking)
  * row_rdir its RailRider (row_rdir 0 not set up). NPCSupportRail (NPCSupportRail.cpp) is a dead actor holding a rail
  * for PenguinSkater: its rails run in race.inc (sk_*).
  * ponytail: a short talk's moving action _120 at _118 (isTalkTalking but not a long talk) not told apart: our
- * balloons do not report it; Kinopio's / Caretaker's / HoneyBee's / Tico's rails (their own nerves: Kinopio's
- * tryStartArgs at each rail point, Kinopio.cpp:372-390) not ported */
+ * balloons do not report it; Caretaker's / HoneyBee's / Tico's rails not ported (Kinopio's: kino_jump) */
 typedef struct { float speed, accel, blend; int ground; const char *move; } NpcRail;
 static int penguin_flow(const Inst *in) /* Penguin's Flow nerve: its JetTurtle out (penguin_turtle) */
 {
     FOR_KIND(k, jet) if (insts[k].jet == 3 && insts[k].row == in->row) return jet.inst == k || jpull.row == in->row;
     return 0;
 }
+/* Kinopio's nerves on its rail (Kinopio.cpp exeJump (Far / Near), exeWait, exeStop, exeAction, setDefaultNerve,
+ * tryStartArgs): its own per row, kino_jump */
+enum { KN_WAIT, KN_FAR, KN_NEAR, KN_STOP0, KN_STOP1, KN_ACTION };
+typedef struct { int row, nrv, st, pt, talked; float spd; const char *act; } KinoRs;
+static KinoRs kino_rs[32];
+static int nkino_rs;
+static const Scene *kino_rs_sc;
+static KinoRs *kino_state(int row)
+{
+    if (kino_rs_sc != sc) { kino_rs_sc = sc; nkino_rs = 0; }
+    for (int k = 0; k < nkino_rs; k++) if (kino_rs[k].row == row) return &kino_rs[k];
+    if (nkino_rs == 32) return NULL; /* ponytail: 32 Toads on rails a scene */
+    KinoRs *s = &kino_rs[nkino_rs++];
+    const Row *r = &sc->objs[row];
+    memset(s, 0, sizeof *s);
+    s->row = row; s->pt = -2;
+    s->spd = r->arg[2] == 13 ? 3.32f : 0.83f;                          /* sRunSpeed / sWalkSpeed */
+    s->nrv = r->arg[2] == -1 && r->arg[7] != 2 ? KN_FAR : KN_WAIT;     /* init: mBehavior -1 Far (not with the pickaxe) */
+    return s;
+}
+static float kino_speed(int row) { KinoRs *s = kino_state(row); return s ? s->spd : 0.83f; }
 static const float *npc_rail_of(const Inst *in, NpcRail *p, u32 *n, int *cl)
 {
     const Row *r = &sc->objs[in->row];
     const char *cls = sc->types + 32 * r->type;
     int student = !strcmp(cls, "PenguinStudent") && r->arg[0] == -1; /* the school's leader (its pupils: student_update) */
-    if ((strcmp(cls, "Penguin") && !student) || r->path < 0 || !scene_blob_g) return NULL;
+    int kino = !strcmp(cls, "Kinopio") || !strcmp(cls, "KinopioAstro");
+    if ((strcmp(cls, "Penguin") && !student && !kino) || r->path < 0 || !scene_blob_g) return NULL;
     const float *pts = find_rail(scene_blob_g, r->zone, r->path, n, cl);
     if (!pts || *n < 2) return NULL;
     p->speed = 2.0f; p->accel = 0.1f; p->blend = 0.08f; p->ground = 0; p->move = NULL; /* setDefaults */
+    if (kino) { /* Kinopio::init: setTalkAction Walk (WalkPickel with the pickaxe, arg7 sPickelIndex 2; Getaway for
+                 * mBehavior 13), _124, _10C (kino_speed: sWalkSpeed 0.83, sRunSpeed 3.32, 0 in Stop / Action) */
+        p->move = r->arg[2] == 13 ? "getaway" : r->arg[7] == 2 ? "walkpickel" : "walk"; p->speed = kino_speed(in->row); p->ground = 1;
+        return pts;
+    }
     if (student) { /* PenguinStudent: _110 0.3; exeSlow Swim at 5, exeLead SwimTurtle at 7 */
         int lead = gap_st(in->row)->n == 2;
         p->accel = 0.3f; p->move = lead ? "swimturtle" : "swim"; p->speed = lead ? 7.0f : 5.0f;
@@ -54786,7 +54909,8 @@ static int npc_rail_start(Inst *in) /* 1: it has a rail (set up on the first cal
     if (!pts) return 0;
     if (!row_rdir[in->row]) { /* init: moveCoordToNearestPos, mPosition the rail's */
         V3 dir;
-        row_coord[in->row] = nrail_nearest(pts, n, cl, v3(in->m[12], in->m[13], in->m[14]));
+        const char *c_ = sc->types + 32 * sc->objs[in->row].type; /* Kinopio::init: moveCoordAndTransToRailStartPoint */
+        row_coord[in->row] = !strncmp(c_, "Kinopio", 7) ? 0.0f : nrail_nearest(pts, n, cl, v3(in->m[12], in->m[13], in->m[14]));
         row_speed[in->row] = 0; row_rdir[in->row] = 1;
         V3 at = nrail_at(pts, n, cl, row_coord[in->row], &dir);
         in->m[12] = at.x; in->m[13] = at.y; in->m[14] = at.z;
@@ -54820,6 +54944,76 @@ static void npc_rail_move(Inst *in) /* startMoveAction */
         npc_pose(in, up, dir, at, p.blend, 1.0f);
     } else npc_pose(in, up, dir, at, p.blend, p.blend); /* followRailPose(_114, _114) */
     if (!cl && (row_rdir[row] > 0 ? c >= len : c <= 0)) row_rdir[row] = (signed char)-row_rdir[row]; /* isRailReachedGoal: reverseRailDirection */
+}
+/* the rail's raw point it passed last along its way (getNextRailPointNo's change; the path's point records: their
+ * distance along, point_arg0), -1 none */
+static int npc_rail_point(const Inst *in, int *arg0)
+{
+    const Row *r = &sc->objs[in->row];
+    const unsigned char *p = r->path >= 0 && scene_blob_g ? find_path(scene_blob_g, r->zone, r->path) : NULL;
+    if (!p) return -1;
+    u32 np = *(const u32 *)(p + 8), nr = *(const u32 *)(p + 12);
+    const unsigned char *rec = p + 24 + 12 * np + 12 * nr;
+    float c = row_coord[in->row];
+    int k = -1;
+    for (int i = 0; i < (int)nr; i++) {
+        float a = *(const float *)(rec + 12 * i);
+        if (row_rdir[in->row] >= 0 ? a <= c + 0.01f : a >= c - 0.01f) { if (row_rdir[in->row] >= 0 || k < 0) k = i; }
+    }
+    if (k >= 0 && arg0) *arg0 = *(const int *)(rec + 12 * k + 4);
+    return k;
+}
+/* Kinopio's own nerves before the NPC wait logic (update_npc_turn): 1 when it holds this frame (an action playing),
+ * *still 1 when it stands (Near: tryStartTalkAction, no move) */
+static void kino_default(KinoRs *s, const Row *r, float d) /* setDefaultNerve */
+{
+    s->spd = r->arg[2] == 13 ? 3.32f : 0.83f;
+    s->nrv = r->arg[2] == -1 ? (d < 200.0f ? KN_NEAR : KN_FAR) : KN_WAIT; /* sDistancePlayerIsNear */
+    s->st = 0; s->act = NULL;
+}
+static int kino_jump(Inst *in, int talking, float d, int *still)
+{
+    const Row *r = &sc->objs[in->row];
+    KinoRs *s = kino_state(in->row);
+    *still = 0;
+    if (!s || r->arg[2] == 4) return 0;
+    int a0 = -1, cur = npc_rail_start(in) ? npc_rail_point(in, &a0) : -1, passed = s->pt != -2 && cur != s->pt;
+    s->pt = cur;
+    int st = s->st++;
+    int ended = s->talked && !talking; /* tryTalkNearPlayerAtEnd */
+    s->talked = talking;
+    if (s->act) { /* isActionContinuous: its Notice / Tumble / Getup playing */
+        if (in->anim && !in->anim->done) { if (row_speed[in->row] != 0.0f) npc_rail_move(in); return 1; }
+        if (!strcmp(s->act, "tumble")) { s->act = "getup"; obj_play(in, "getup", 0, 0); return 1; } /* exeAction: Tumble -> Getup */
+        const char *was = s->act;
+        s->act = NULL;
+        if (s->nrv == KN_ACTION || strcmp(was, "notice")) kino_default(s, r, d);
+    }
+    switch (s->nrv) {
+    case KN_STOP0: case KN_STOP1: /* exeStop: _10C 0, back to the default nerve at 60 / 120 */
+        s->spd = 0.0f;
+        if (st >= (s->nrv == KN_STOP0 ? 60 : 120)) kino_default(s, r, d);
+        return 0;
+    case KN_ACTION: return 0;
+    case KN_FAR: case KN_NEAR:
+        if (ended) { s->act = "notice"; obj_play(in, "notice", 0, 0); return 1; }
+        if (s->nrv == KN_FAR) {
+            if (d < 200.0f) { s->nrv = KN_NEAR; s->st = 0; s->act = "notice"; obj_play(in, "notice", 0, 0); return 1; }
+        } else {
+            if (d >= 300.0f) { s->nrv = KN_FAR; s->st = 0; } /* isPlayerNotNearKinopio: sDistancePlayerIsFar */
+            else *still = 1; /* tryStartTalkAction */
+        }
+        break;
+    default: break;
+    }
+    if (passed && cur >= 0 && a0 >= 0 && a0 <= 3) { /* tryStartArgs: the point's arg0 */
+        s->st = 0;
+        if (a0 <= 1) { s->nrv = a0 ? KN_STOP1 : KN_STOP0; s->spd = 0.0f; return 0; }
+        s->nrv = KN_ACTION; s->spd = 0.0f; s->act = a0 == 2 ? "notice" : "tumble";
+        obj_play(in, s->act, 0, 0);
+        return 1;
+    }
+    return 0;
 }
 /* PenguinStudent.cpp after Petari (Beach Bowl's swimming school, a GroupId of them on rails): arg0 -1 the leader
  * (RemovableTurtle(this, true): the golden shell, ペンギン用ゴールデンコウラ KouraShine on its back, its GoldenTurtle
@@ -55286,11 +55480,13 @@ static void update_npc_turn(void) /* the NPCs' wait nerves: tryStartTalkAction /
         to = d > 1e-6f ? vmul(to, 1.0f / d) : in->nf;
         int talking = td.st >= 0 && talkers[td.st].row == in->row && (td.nrv == TD_TALK || td.nrv == TD_SLCT || td.nrv == TD_NEXT);
         if (in->talkcls == 3 && !strcmp(sc->types + 32 * sc->objs[in->row].type, "Kinopio") && kinopio_nerve(in, talking)) continue; /* Escape, TakeOutStar */
+        int still = 0;
+        if (in->talkcls == 3 && kino_jump(in, talking, d, &still)) continue; /* Far / Near, Stop, Action */
         NpcTurn mt;
         npc_mode(t, &sc->objs[in->row], &mt);
         t = &mt;
         const char *act;
-        int moving = !talking && npc_rail_moving(in);
+        int moving = !talking && !still && npc_rail_moving(in);
         if (talking) act = t->talk && !npc_turn_to_player(in, t, to) ? t->act[3] : t->act[2]; /* tryStartTalkAction */
         else if (moving) { NpcRail nr; u32 n; int cl; npc_rail_of(in, &nr, &n, &cl); act = nr.move; } /* tryStartMoveTalkAction: _11C */
         else if (d < t->dist) act = t->near && !npc_turn_to_player(in, t, to) ? t->act[1] : t->act[0]; /* tryStartTurnAction */
@@ -55461,7 +55657,102 @@ int game_test_queen(int frame) /* tests: Mario into her SwitchCylinder (switch 0
  * Outside demos her own talk (NPCActor's mMsgCtrl: <zone>_Rosetta<id>, onStartOnlyFront, setDistanceToTalk 200, its
  * balloon at her Chin; branchFunc false, eventFunc rosetta_event): setMoveTalkNoTurnAction WaitA / TalkA (no turn), at
  * each talk's start getRandom(0, 3) TalkA / TalkB / TalkC.
- * ponytail: no TurnJointCtrl (her head and waist to Mario), endDemoWithInterpole as endDemo */
+ * Her TurnJointCtrl (ros_look_*): init(40, 0, 5), addFace Head 0.6 (vertical Z, horizontal Y, front X), addWaist
+ * Spine2 0.4 (Z, X, Y); control: setStarePos(calcPlayerFaceStarePos at her Head) unless Mario is over 0.95 along her
+ * up, the stare blended 0.04 a step, its rate in over 60 within 1000 / out over 60 beyond; off in a demo, back over 60
+ * after it. ponytail: endDemoWithInterpole as endDemo; the Reaction nerve does not freeze the stare */
+static struct { float rate; int t4, t8, tc, set; V3 stare; } rlk;
+static void rlk_start(int t) { rlk.t8 = t; rlk.tc = -1; rlk.t4 = t; rlk.rate = 0.0f; } /* JointCtrlRate::startCtrl */
+static void rlk_end(int t) { rlk.tc = t; rlk.t8 = -1; rlk.t4 = t; rlk.rate = 1.0f; }   /* endCtrl */
+static void rlk_update(void)                                                           /* update */
+{
+    if (rlk.t8 >= 0) { if (--rlk.t4 < 0) { rlk.t8 = -1; rlk.rate = 1.0f; } else rlk.rate = (float)(rlk.t8 - rlk.t4) / rlk.t8; }
+    else if (rlk.tc >= 0) { if (--rlk.t4 < 0) { rlk.tc = -1; rlk.rate = 0.0f; } else rlk.rate = (float)rlk.t4 / rlk.tc; }
+}
+static V3 rlk_rot(V3 v, V3 axis, float rad)
+{
+    float c = cosf(rad), sn = sinf(rad);
+    return vadd(vadd(vmul(v, c), vmul(vcross(axis, v), sn)), vmul(axis, vdot(axis, v) * (1.0f - c)));
+}
+static V3 rlk_blend(V3 a, V3 b, float t) /* vecBlendSphere on unit vectors */
+{
+    float d = vdot(a, b);
+    V3 ax = vcross(a, b);
+    if (vlen(ax) < 1e-5f) return vnorm(vadd(vmul(a, 1.0f - t), vmul(b, t)));
+    return rlk_rot(a, vnorm(ax), acosf(d < -1.0f ? -1.0f : d > 1.0f ? 1.0f : d) * t);
+}
+static void ros_look_step(Inst *in) /* Rosetta::control's stare, TurnJointCtrl::update (a logic step) */
+{
+    V3 pos = v3(in->m[12], in->m[13], in->m[14]), up = vnorm(v3(in->m[4], in->m[5], in->m[6])), fr = vnorm(v3(in->m[8], in->m[9], in->m[10]));
+    static const Scene *rs;
+    if (rs != sc) { rs = sc; rlk.set = 0; }
+    if (!rlk.set) { rlk.set = 1; rlk.stare = vadd(pos, fr); rlk.tc = -1; rlk.t8 = -1; rlk.rate = 1.0f; } /* the ctor: in front; validate */
+    V3 dir = vsub(mario->pos, pos);
+    if (vlen(dir) > 1e-4f && in->anim && in->anim->skin->njoints > 17 && vdot(vnorm(dir), up) <= 0.95f) { /* canUpdateStarePos */
+        float hw[16];
+        mat_mul(hw, in->m, in->anim->world[17]); /* calcPlayerFaceStarePos(Head, its base) */
+        V3 hp = v3(hw[12], hw[13], hw[14]), d = vsub(mario_face_pos, hp);
+        if (vdot(fr, d) < 0.0f) d = vsub(d, vmul(fr, 2.0f * vdot(d, fr))); /* behind her: mirrored to her front */
+        V3 sp = vadd(hp, d);
+        if (vlen(vsub(pos, sp)) < 1000.0f) { if (rlk.rate == 0.0f && rlk.t8 < 0) rlk_start(60); } /* setStarePos: _5C 1000 */
+        else if (rlk.rate == 1.0f && rlk.tc < 0) rlk_end(60);
+        V3 a = vsub(rlk.stare, pos), b = vsub(sp, pos);
+        float la = vlen(a), lb = vlen(b);
+        if (la > 1e-4f && lb > 1e-4f) rlk.stare = vadd(pos, vmul(rlk_blend(vmul(a, 1.0f / la), vmul(b, 1.0f / lb), 0.04f), la + (lb - la) * 0.04f));
+    }
+    rlk_update();
+}
+/* TurnJointCtrl::updateJointMtxCallBack on joint j (its world wm x a->world[j]): turned about its place, its descendants
+ * with it (their matrices are made from the callback's) */
+static void ros_look_joint(Anim *a, const float wm[16], int j, int vert, int hor, int front, float blend)
+{
+    float w[16];
+    mat_mul(w, wm, a->world[j]);
+    V3 p = v3(w[12], w[13], w[14]), ax[3];
+    for (int k = 0; k < 3; k++) ax[k] = vnorm(v3(w[4 * k], w[4 * k + 1], w[4 * k + 2]));
+    V3 d = vsub(rlk.stare, p);
+    if (vlen(d) < 1e-4f) return;
+    d = vnorm(d);
+    V3 R[3] = {v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1)}; /* the turn (world columns) */
+    for (int pass = 0; pass < 2; pass++) { /* the vertical turn, then the horizontal one */
+        V3 axis = ax[pass ? hor : vert], pr = vtangent(d, axis);
+        if (vlen(pr) < 1e-4f) continue;
+        V3 f = ax[front];
+        float lim = pass ? 40.0f : vdot(vnorm(vcross(d, f)), axis) > 0.0f ? 0.0f : 5.0f; /* horizontal / positive / negative max */
+        pr = rlk_blend(f, vnorm(pr), blend);
+        V3 c = vcross(pr, f);
+        if (vlen(c) < 1e-6f) continue;
+        float dt = vdot(pr, f), ang = -fminf(acosf(dt < -1.0f ? -1.0f : dt > 1.0f ? 1.0f : dt), lim * rlk.rate * 0.017453293f);
+        c = vnorm(c);
+        for (int k = 0; k < 3; k++) R[k] = rlk_rot(R[k], c, ang); /* PSMTXConcat(rotation, result) */
+    }
+    const Skin *sk = a->skin;
+    float s2 = wm[0] * wm[0] + wm[1] * wm[1] + wm[2] * wm[2]; /* wm: rotation x uniform scale */
+    if (s2 < 1e-8f) return;
+    for (int k = j; k < (int)sk->njoints; k++) {
+        int anc = k;
+        while (anc > j) anc = sk->joints[anc].parent; /* (parents before their children) */
+        if (anc != j) continue;
+        float *m = a->world[k], o[16];
+        mat_mul(o, wm, m);
+        for (int c = 0; c < 4; c++) {
+            V3 v = v3(o[4 * c], o[4 * c + 1], o[4 * c + 2]);
+            if (c == 3) v = vsub(v, p);
+            V3 r = vadd(vadd(vmul(R[0], v.x), vmul(R[1], v.y)), vmul(R[2], v.z));
+            if (c == 3) r = vsub(vadd(r, p), v3(wm[12], wm[13], wm[14]));
+            m[4 * c] = vdot(r, v3(wm[0], wm[1], wm[2])) / s2;
+            m[4 * c + 1] = vdot(r, v3(wm[4], wm[5], wm[6])) / s2;
+            m[4 * c + 2] = vdot(r, v3(wm[8], wm[9], wm[10])) / s2;
+        }
+    }
+}
+static void ros_look_apply(const Inst *in, const float m[16]) /* setCallBackFunction: once per pose, the waist then the face */
+{
+    Anim *a = in->anim;
+    if (!a || !a->skin_stale || a->skin->njoints <= 17 || ros_demo || rlk.rate <= 0.0f) return;
+    ros_look_joint(a, m, 16, 2, 0, 1, 0.4f); /* addWaist Spine2 (Z, X, Y) */
+    ros_look_joint(a, m, 17, 2, 1, 0, 0.6f); /* addFace Head (Z, Y, X) */
+}
 static void rosetta_update(Inst *in)
 {
     if (dx.on && ros_demo) { /* the demos' executors (RosettaDemoAstroDome*): not her model's, with or without its pose */
@@ -55475,7 +55766,8 @@ static void rosetta_update(Inst *in)
         return;
     }
     if (!in->anim) { ros_demo = 0; ros_book = 0; return; }
-    if (ros_demo) { ros_demo = 0; ros_book = 0; anim_start(in->anim, "rosetta/waita", 0); } /* endDemo: startBckNoInterpole WaitA */
+    if (ros_demo) { ros_demo = 0; ros_book = 0; anim_start(in->anim, "rosetta/waita", 0); rlk_start(60); } /* endDemo: startBckNoInterpole WaitA; endDemoWithInterpole: startCtrl(60) */
+    ros_look_step(in);
     static const char *wait = "waita", *talk = "talka";
     static int was_talking;
     int k = ros_talk_k; /* (update_talkers: her talk) */
@@ -56905,8 +57197,8 @@ static void update_luigi(void)
  * 1 (PeachLetterNormal) Peach's (menu.c PeachLetter, made while isAnyPlayerLeftSupply) until it is closed, then
  * offAllPlayerLeftSupply; 2 (PeachLetter1Ups) 5 lives (20 for a Luigi supply) and SE_SY_5UP. ponytail: no OneUpBoard
  * (requestOneUp's count); no SendLetter: the Wii Message Board mail (ReceiverTagMail, made only in
- * PeachCastleFinalGalaxy, KinopioAstro.cpp:195) has no PS2 counterpart, so its letter icon (isDispLetterIcon: _198
- * set) never shows and SE_SM_LV_KINOMES_GOT_MAIL (:263) never plays */
+ * PeachCastleFinalGalaxy, KinopioAstro.cpp:195) has no PS2 counterpart. Its letter icon (isDispLetterIcon without _198:
+ * a letter not shown yet, kast_unread) and SE_SM_LV_KINOMES_GOT_MAIL: update_talkers */
 /* NPCActor (NPCActor.cpp:519-560, 674-700, 759-790) for Kinopio / KinopioAstro (body 50 x 1.2 at 60 up): a trample
  * on it (_E2, then 30 frames _9C before the next; Mario's trample jump), a hip drop (_E2, Mario jumps away), his
  * spin within _12C sDistancePlayerIsEvent 450 (checkPlayerSwingTrigger: _E3), the pointer pressed on it (_E4); their
@@ -57009,6 +57301,7 @@ static int kast_event(int t, u32 v)
         if (!kast_letter) { kast_letter = 1; menu_peach_letter(); return 0; }
         if (menu_peach_letter_alive()) return 0;
         kast_letter = 0;
+        kast_unread[0] = 0; /* _194 = false */
         gd_off_all_left_supply();
         return 1;
     }
@@ -57026,6 +57319,7 @@ static int kast_event(int t, u32 v)
     if (!kast_letter) { kast_letter = 1; menu_luigi_letter(gd_luigi_letter_galaxy_npc(st, scen), 1); return 0; }
     if (menu_luigi_letter_alive()) return 0;
     kast_letter = 0;
+    kast_unread[1] = 0; /* _195 = false */
     gd_luigi_set_hiding(); /* MR::onGameEventFlagGetLuigiLetter */
     return 1;
 }
@@ -57035,8 +57329,7 @@ static int kast_event(int t, u32 v)
  * AstroDomeCameraController and AstroDomeGalaxySelector after Petari (their layouts: menu.c menu_dome_*). The pointer
  * is the right stick, the pointer's A R2 at the blue star (gcap_pick, as GCaptureTarget) and X in the select (the
  * menus' decide; held with the pointer off the galaxies it drags the globe), B Circle / Triangle. ponytail: no
- * capture ribbon / effects, no BGM states / rumble, no shadows / star number plates, the select ring without its BRK
- * fade */
+ * capture ribbon */
 typedef struct { V3 x, y, z, p; } Mx; /* columns, translation */
 static V3 mx_rot(const Mx *m, V3 v) { return vadd(vadd(vmul(m->x, v.x), vmul(m->y, v.y)), vmul(m->z, v.z)); }
 static V3 mx_ap(const Mx *m, V3 v) { return vadd(mx_rot(m, v), m->p); }
@@ -57110,9 +57403,9 @@ static struct {
     Dn hd; V3 hpos, c0, dc, e8; float rot_y, speed, prev_y, xs, prev_x, vh[3][2], last_cx, last_cy; int idle, bgm_rot; Mx base;
     /* MiniatureGalaxy, AstroDomeOrbit */
     int ng;
-    struct { int row, type, state, idx, zoom_out, level; float scale, rot_y, radius, angle; V3 orbit_rot, pos; Dn n;
-             char name[32]; const Model *md, *unknown, *unknown_new, *koopa; } g[DOME_MAX];
-    const Model *m_select;
+    struct { int row, type, state, idx, zoom_out, level, sel_app, sel_f; float scale, uscale, rot_y, radius, angle;
+             V3 orbit_rot, pos; Dn n; char name[32]; const Model *md, *unknown, *unknown_new, *koopa, *plate[2]; } g[DOME_MAX];
+    const Model *m_select, *m_shadow;
     /* AstroDomeCameraController */
     Dn cc; V3 start; V3 zs, ze, zc, ts, te, tc, us, ue, uc; float ease;
     /* AstroDomeGalaxySelector */
@@ -57315,13 +57608,33 @@ static V3 dm_galaxy_pos(int i) /* AstroDomeOrbit::calcGalaxyPos */
     Mx r = mx_rot_xyz(dm.g[i].orbit_rot), m = mx_mul(dm_handle_mtx(), &r);
     return mx_ap(&m, p);
 }
-static void dm_galaxy_scale(int i, float s) { dm.g[i].scale = s; }
+static void dm_galaxy_scale(int i, float s) /* setScale: the unknown model and the star plate kept in Open */
+{
+    dm.g[i].scale = s;
+    if (!dn_is(&dm.g[i].n, MG_OPEN)) dm.g[i].uscale = s;
+}
+/* the select ring's BRKs (Appear / Disappear: NovaMat_v_x's alpha 0 -> 1 / 1 -> 0 over 29 frames, stopped at the end):
+ * showSelectModel starts Disappear at its last frame; appearSelectModel / disappearSelectModel turn to the other one at
+ * the mirrored frame when the one playing is the opposite */
+#define SEL_BRK_MAX 29
+static void dm_sel_show(int i) { dm.g[i].sel_app = 0; dm.g[i].sel_f = SEL_BRK_MAX; }
+static void dm_sel_to(int i, int app)
+{
+    if (dm.g[i].sel_app == app) return;
+    dm.g[i].sel_app = app;
+    dm.g[i].sel_f = SEL_BRK_MAX - dm.g[i].sel_f;
+}
+static float dm_sel_alpha(int i) { float a = dm.g[i].sel_f / 30.0f; return dm.g[i].sel_app ? a : 1.0f - a; }
 static int dm_galaxy_grand(const char *name) /* GalaxyStatusAccessor::isExistGrandStar */
 {
     for (int n = 1; n <= 7; n++) if (gd_is_grand_star(name, n)) return 1;
     return 0;
 }
 static int dm_galaxy_pointed(void) { return dm.pointing >= T_GALAXY ? dm.pointing - T_GALAXY : -1; }
+static const char *dm_unknown_cls(int i) /* initPartsModel's Unknownモデル: its effect rows' group */
+{
+    return dm.g[i].type == 1 ? "MiniHatenaGalaxy" : dm.g[i].type == 2 ? "MiniatureGalaxyUnknownKoopa" : "MiniatureGalaxyUnknown";
+}
 
 static void dm_galaxy_appear(int i) /* MiniatureGalaxy::appear */
 {
@@ -57333,6 +57646,7 @@ static void dm_galaxy_appear(int i) /* MiniatureGalaxy::appear */
     dm_galaxy_scale(i, 0.65f); /* cZoomOutScale */
     snprintf(flag, sizeof flag, "%s", g->name);
     g->state = !gd_galaxy_appear(g->name) ? 0 : gd_flag_is_on(flag) ? 3 : gd_flag_can_on(flag) ? 2 : 1;
+    dm_sel_show(i);
     dn_init(&g->n, MG_WAIT); g->n.step = -1; g->n.next = MG_WAIT;
 }
 
@@ -57415,6 +57729,7 @@ static void dm_galaxy_update(int i)
     if (dn_is(&g->n, MG_DEAD)) return;
     switch (dn_begin(&g->n)) {
     case MG_WAIT: {
+        if (FIRST(&g->n)) dm_sel_show(i);
         /* tryRegisterPointingTarget (prio 0): the pointer within its radius (2500 x scale) round it, by view depth */
         if (!dn_is(&dm.hd, HD_HOLD)) {
             float sx, sy, cx, cy;
@@ -57426,23 +57741,31 @@ static void dm_galaxy_update(int i)
                 if ((sx - cx) * (sx - cx) + (sy - cy) * (sy - cy) < r * r) { dm_register(T_GALAXY + i, (u32)z); menu_pointer_touch(g, 0); }
             }
         }
-        if (dm.pointing == T_GALAXY + i) dm_galaxy_zoom_in(i); else dm_galaxy_zoom_out(i);
+        if (dm.pointing == T_GALAXY + i) { dm_galaxy_zoom_in(i); dm_sel_to(i, 1); } else { dm_galaxy_zoom_out(i); dm_sel_to(i, 0); }
         g->angle = rep_deg(g->angle - 0.05f); /* AstroDomeOrbit::moveCoord */
         break;
     }
-    case MG_SELECTED: dm_galaxy_zoom_in(i); break;
+    case MG_SELECTED: dm_galaxy_zoom_in(i); dm_sel_to(i, 0); break; /* tryZoomIn(true) */
     case MG_NOTSELECTED: case MG_CONFIRMED: break;
     case MG_OPEN:
         if (FIRST(&g->n)) {
             char flag[48];
             snprintf(flag, sizeof flag, "%s", g->name);
+            Inst *gi = dm_inst(g->row);
+            if (gi) { fx_named(dm_unknown_cls(i), "Select", gi->m, NULL, NULL); fx_named(dm_unknown_cls(i), "MiniatureGalaxyNewOpenSign", gi->m, NULL, NULL); }
             se_start(SE_SY_NEW_GALAXY_OPEN_SIGN, NULL);
             g->zoom_out = 0; g->level = 20; dm_galaxy_scale(i, 1.0f);
+            dm_sel_to(i, 0); /* disappearSelectModel */
             gd_flag_try_on(flag); /* onGameEventFlagGalaxyOpen */
             if (dm_galaxy_grand(g->name)) bgm_stop(30);
         }
         if (g->n.step < 45) { static u32 lv; lv = se_level(SE_SY_LV_NEW_GALAXY_OPENING, NULL, lv); }
-        if (g->n.step == 45) { se_start(SE_SY_NEW_GALAXY_OPEN, NULL); camera_shake(1); pad_rumble(RUMBLE_WEAK); }
+        if (g->n.step == 45) { /* cOpenMiniatureAppearStep */
+            Inst *gi = dm_inst(g->row);
+            se_start(SE_SY_NEW_GALAXY_OPEN, NULL);
+            if (gi) fx_named(dm_unknown_cls(i), "MiniatureGalaxyNewOpen", gi->m, NULL, NULL);
+            camera_shake(1); pad_rumble(RUMBLE_WEAK);
+        }
         if (g->n.step < 75) pad_rumble(RUMBLE_VERY_WEAK); /* isLessStep(cOpenDisappearStep) */
         if (g->n.step == 75) {
             g->state = 3; g->zoom_out = 1; g->level = 20; dm_galaxy_scale(i, 0.65f);
@@ -57456,6 +57779,7 @@ static void dm_galaxy_update(int i)
         break;
     }
     dn_end(&g->n);
+    if (g->sel_f < SEL_BRK_MAX) g->sel_f++;
     /* control: updateZoomInOut, the orbit's place, its turn */
     if (g->level < 20) {
         g->level++;
@@ -57471,7 +57795,8 @@ static void dm_galaxy_update(int i)
     Inst *in = dm_inst(g->row);
     if (!in) return;
     Mx ry = mx_rot_xyz(v3(0, g->rot_y, 0)), b = mx_mul(dm_handle_mtx(), &ry);
-    float s = g->scale;
+    int unk = (g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN)) || (dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown);
+    float s = unk ? g->uscale : g->scale; /* the unknown model's own scale (setScale leaves it in Open) */
     in->m[0] = b.x.x * s; in->m[1] = b.x.y * s; in->m[2] = b.x.z * s; in->m[3] = 0;
     in->m[4] = b.y.x * s; in->m[5] = b.y.y * s; in->m[6] = b.y.z * s; in->m[7] = 0;
     in->m[8] = b.z.x * s; in->m[9] = b.z.y * s; in->m[10] = b.z.z * s; in->m[11] = 0;
@@ -57480,6 +57805,10 @@ static void dm_galaxy_update(int i)
     in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? (g->state == 2 ? g->unknown_new : g->unknown) :
              dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown_new : g->koopa ? g->koopa : g->md; /* New: its New BRK */
     in->invisible = dn_is(&g->n, MG_NOTSELECTED);
+    /* EyeLight: the Koopa face model's while it shows (Open, isUseKoopaFaceModel), the unknown Koopa model's with it
+     * (showUnknownModel / hideUnknownModel); deleted at NotSelected and kill */
+    if (g->type == 2 && !in->invisible && (unk || in->md == g->koopa))
+        fx_named(unk ? "MiniatureGalaxyUnknownKoopa" : "MiniKoopaGalaxy", "EyeLight", in->m, NULL, g);
 }
 
 /* --- AstroDomeCameraController --- */
@@ -57903,6 +58232,13 @@ static void dome_init(void)
                 g->unknown_new = scene_model(sc, un) ? scene_model(sc, un) : g->unknown;
             }
             g->koopa = g->type == 2 && (strstr(n, "KoopaBattleVs") || !gd_visited_any(g->name)) ? scene_model(sc, "MiniKoopaGalaxy") : NULL;
+            for (int k = 0; k < 2 && g->type != 1; k++) { /* initPartsModel's スター数モデル (none for a Hatena one): the
+                                                           * count's digits baked per galaxy, "~0" Unknown / "~1" New BRK
+                                                           * (slice.py mini_extra) */
+                char pn[40];
+                snprintf(pn, sizeof pn, "MiniatureGalaxyStarNumber~%d$%d", k, gd_stars_to_open(g->name));
+                g->plate[k] = scene_model(sc, pn);
+            }
             dn_init(&g->n, MG_DEAD);
         }
     }
@@ -57927,6 +58263,7 @@ static void dome_init(void)
     }
     dm.on = dm.bs_row >= 0 && dm.ng > 0;
     dm.m_select = scene_model(sc, "MiniatureGalaxySelect");
+    dm.m_shadow = scene_model(sc, "MiniatureGalaxyShadow");
     if (dm.on) printf("dome: blue star row %d, %d galaxies\n", dm.bs_row, dm.ng);}
 
 static void dome_update(void)
@@ -58000,6 +58337,38 @@ static void dome_update(void)
     }
 }
 
+/* AstroCountDownPlate's digits (initTextureAtNumLeftStar / setNumLeftStar: StarNumber01_v_x the ones, (2) the tens at
+ * getPowerStarLeftToDisplayCountDownPlate, texture translation Y digit x 0.1) baked per digit and colour (slice.py
+ * CDN_PLATE: "CdnPlate<R / G><O / T><d>", the Red / Green BRK at frame 0); hidden while Dead (setupStateWait); Red
+ * before ViewNormalEnding, else Green. CountToZero: the ones at getConvergeVibrationValue(rate, 0.1, 0, 0.3, 4) to the
+ * nearest digit (ponytail: the texture does not scroll between digits); Revival in the Red colours (its BRK not
+ * played). Old packs: the plate as placed */
+static void cdn_draw(void)
+{
+    int t = scene_type(sc, "AstroCountDownPlate");
+    if (t < 0) return;
+    for (int i = 0; i < ninsts; i++) {
+        Inst *in = &insts[i];
+        if ((int)sc->objs[in->row].type != t || !scene_model(sc, "CdnPlateRO0")) continue;
+        in->invisible = 1;
+        if (!row_shown(in->row) || !(cdn_lit || astro_opened_domes() >= 5)) continue; /* Dead: hideMaterial both */
+        int n = gd_cdn_plate_left(), ones = n % 10, tens = n / 10 % 10;
+        if (cdn_zero >= 0) { /* exeCountToZero */
+            float x = cdn_zero / 50.0f, t1 = 1.0f - x, v = (1.0f - t1 * t1 * t1 * t1) + sinf(3.14159265f * (x + 4.0f * x * x * x * x)) * 0.3f * t1;
+            float ty = 0.1f + (0.0f - 0.1f) * v;
+            ones = (int)floorf(ty * 10.0f + 0.5f + 10.0f) % 10; tens = 0;
+        }
+        char nm[24];
+        char c = gd_flag_is_on("ViewNormalEnding") ? 'G' : 'R';
+        snprintf(nm, sizeof nm, "CdnPlate%cO%d", c, ones);
+        const Model *o = scene_model(sc, nm);
+        snprintf(nm, sizeof nm, "CdnPlate%cT%d", c, tens);
+        const Model *tm = scene_model(sc, nm);
+        use_row_light(in->row, v3(in->m[12], in->m[13], in->m[14]), LIGHT_PLANET);
+        if (o) render_model(o, in->m, 0x80, 0x80, 0x80);
+        if (tm) render_model(tm, in->m, 0x80, 0x80, 0x80);
+    }
+}
 static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed galaxy's select ring */
 {
     if (!dm.on || dn_is(&dm.sel, SS2_NONE)) return;
@@ -58038,15 +58407,40 @@ static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed ga
             if (n) render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 2 * n, NO_TEX, 2, 0x80FFB113u); /* 0x13B1FF */
         }
     }
-    int p = dm_galaxy_pointed();
-    if (p >= 0 && dm.m_select && dn_is(&dm.g[p].n, MG_WAIT)) { /* mPosMtx: facing the camera */
+    for (int i = 0; i < dm.ng; i++) { /* MiniatureGalaxy's parts */
+        typeof(&dm.g[0]) g = &dm.g[i];
+        if (dn_is(&g->n, MG_DEAD)) continue;
         float mm[16];
-        V3 cpos = dm_cam_pos(), f = vnorm(vsub(cpos, dm.g[p].pos));
-        Mx b = mx_front_up(f, dm_cam_y(), dm.g[p].pos);
+        if (dm.m_shadow) { /* 影モデル at mShadowBaseMtx: the handle's turn, at its place in the plane through the origin
+                            * across the handle's Y, 7000 down that Y; the galaxy's scale (shown until kill) */
+            const Mx *h = dm_handle_mtx();
+            V3 p = vsub(vadd(g->pos, vmul(h->y, -7000.0f)), vmul(h->y, vdot(h->y, g->pos)));
+            mat_identity(mm);
+            mm[0] = h->x.x * g->scale; mm[1] = h->x.y * g->scale; mm[2] = h->x.z * g->scale;
+            mm[4] = h->y.x * g->scale; mm[5] = h->y.y * g->scale; mm[6] = h->y.z * g->scale;
+            mm[8] = h->z.x * g->scale; mm[9] = h->z.y * g->scale; mm[10] = h->z.z * g->scale;
+            mm[12] = p.x; mm[13] = p.y; mm[14] = p.z;
+            render_model(dm.m_shadow, mm, 0x80, 0x80, 0x80);
+        }
+        if (dn_is(&g->n, MG_NOTSELECTED)) continue; /* exeNotSelected: the select ring, unknown model and plate hidden */
+        /* mPosMtx: facing the camera (makeMtxFrontUpPos to the camera, its Y up) */
+        V3 f = vsub(dm_cam_pos(), g->pos);
+        if (vlen(f) < 1e-3f) continue;
+        Mx b = mx_front_up(vnorm(f), dm_cam_y(), g->pos);
         mat_identity(mm);
         mm[0] = b.x.x; mm[1] = b.x.y; mm[2] = b.x.z; mm[4] = b.y.x; mm[5] = b.y.y; mm[6] = b.y.z;
         mm[8] = b.z.x; mm[9] = b.z.y; mm[10] = b.z.z; mm[12] = b.p.x; mm[13] = b.p.y; mm[14] = b.p.z;
-        render_model(dm.m_select, mm, 0x80, 0x80, 0x80);
+        float a = dm_sel_alpha(i); /* 選択時モデル: its Appear / Disappear BRK's alpha */
+        if (dm.m_select && a > 0.0f) render_model_fade(dm.m_select, mm, (u8)(a * 255.0f));
+        /* スター数モデル: with the unknown model (showUnknownModel; Open kills it at cOpenDisappearStep), its BCK stopped
+         * at frame 1 for a Koopa one (its root 2000 nearer the camera), the unknown model's scale */
+        const Model *pl = g->plate[g->state == 2];
+        if (pl && g->state < 3 && (dn_is(&g->n, MG_WAIT) || (dn_is(&g->n, MG_OPEN) && g->n.step < 75))) {
+            float s = g->uscale;
+            if (g->type == 2) { mm[12] += b.z.x * 2000.0f * s; mm[13] += b.z.y * 2000.0f * s; mm[14] += b.z.z * 2000.0f * s; }
+            for (int k = 0; k < 11; k++) if (k % 4 != 3) mm[k] *= s;
+            render_model(pl, mm, 0x80, 0x80, 0x80);
+        }
     }
 }
 
@@ -65418,6 +65812,55 @@ static const char *walker_clip(const Kuribo *k, int *loop)
 
 static const Model *fat_model(const Inst *in);
 static void fat_goods_draw(const Inst *in, const float m[16]);
+/* Kinopio's goods (Kinopio::init equipment(getNPCItemData KinopioItem, mGoodsIndex arg7); the messenger KinopioAstro
+ * the mail bag too): PartsModels fixed to its joints body (1), ArmL (5), head (8) (slice.py KINOPIO_ITEM) */
+static void kino_goods_draw(const Inst *in, const float m[16])
+{
+    static const char *const goods[7][2] = {{"KinopioGoodsRucksack", "KinopioGoodsLight"}, {"KinopioGoodsSnorkel"}, {"KinopioGoodsPickel"},
+                                            {"KinopioGoodsMailBag"}, {"KinopioGoodsWeapon"}, {"KinopioGoodsGlasses"}, {"KinopioGoodsStarPiece"}};
+    static const u8 joint[7][2] = {{1, 8}, {8}, {5}, {1}, {1}, {8}, {5}};
+    const Row *r = &sc->objs[in->row];
+    if (!in->anim || in->anim->skin->njoints < 9) return;
+    int g = r->arg[7];
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) { if (r->arg[1] != 2 || g == 3 || strcmp(sc->types + 32 * r->type, "KinopioAstro")) break; g = 3; }
+        if (g < 0 || g > 6) continue;
+        for (int k = 0; k < 2 && goods[g][k]; k++) {
+            const Model *gm = scene_model(sc, goods[g][k]);
+            if (!gm) continue;
+            float w[16];
+            mat_mul(w, m, in->anim->world[joint[g][k]]);
+            render_model(gm, w, 0x80, 0x80, 0x80);
+        }
+    }
+}
+/* TicoComet's goods (equipment(TicoCometItem, indirect)): TicoCometGoodsStar at StarPieceL (5) playing LeftRotate, at
+ * StarPieceR (8) RightRotate */
+static void comet_goods_draw(const Inst *in, const float m[16])
+{
+    static const char *const clip[2] = {"ticocometgoodsstar/leftrotate", "ticocometgoodsstar/rightrotate"};
+    const Model *gm = scene_model(sc, "TicoCometGoodsStar");
+    if (!gm || !gm->skin || in->anim->skin->njoints < 9) return;
+    for (int g = 0; g < 2; g++) {
+        if (!comet_ga[g] && !(comet_ga[g] = keep_anim())) continue;
+        if (comet_ga[g]->skin != gm->skin) { anim_bind(comet_ga[g], gm->skin); anim_play(comet_ga[g], clip[g], 1.0f, 1, 0); }
+        anim_update(comet_ga[g]);
+        float w[16];
+        mat_mul(w, m, in->anim->world[g ? 8 : 5]);
+        draw_skin(gm, w, comet_ga[g]);
+    }
+}
+static const char *tcm_bva(const Inst *in) /* TicoEat's startBva: Small0, Big0..2 (tcm.big) */
+{
+    static char k[40];
+    static const char *const b[4] = {"small0", "big0", "big1", "big2"};
+    char c[24];
+    int n = 0;
+    for (const char *p = sc->types + 32 * sc->objs[in->row].type; *p && n < 23; p++) c[n++] = (char)tolower((unsigned char)*p);
+    c[n] = 0;
+    snprintf(k, sizeof k, "%s/%s", c, b[in->row == tcm.row ? tcm.big : 0]);
+    return k;
+}
 /* TicoShop's goods (equipment TicoShopItem): TicoShopGoodsOneUp at StarPieceR (8), ..LifeUp at StarPieceL (5), Shake */
 static void shop_goods_draw(const Inst *in, const float m[16])
 {
@@ -65454,8 +65897,9 @@ static void inst_draw(const Inst *in, const Model *md, const float m[16])
         bva_key = "stinkbugparent/childdeath"; bva_frame = 1e9f; /* startBva ChildDeath: its last frame kept */
     }
     sy_bva(in, &bva_key, &bva_frame); /* Syati's eyes (startBva Open / Blink) */
+    if (in->talkcls == 8 || in->talkcls == 11) { bva_key = tcm_bva(in); bva_frame = 1e9f; } /* TicoComet / TicoShop: Small0, Big0..2 */
     tsuki_bva(in, &bva_key, &bva_frame); /* Tsukidashikun's faces */
-    if (md->skin) { if (in->anim && md == in->md) { draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); } }
+    if (md->skin) { if (in->anim && md == in->md) { if (in->dnpc == 3) ros_look_apply(in, m); draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); if (in->talkcls == 8) comet_goods_draw(in, m); if (in->talkcls == 3) kino_goods_draw(in, m); } }
     else render_model(md, m, 0x70, 0xB0, 0x60);
 }
 
@@ -66832,6 +67276,7 @@ mario_model:
                 face_at = game_frame;
             }
             mat_mul(facem, m, face_w);
+            mario_face_pos = v3(facem[12], facem[13], facem[14]);
         }
         if (md == m_mario_skin || !mario_anim->skin) draw_skin(m_mario_skin, m, mario_anim);
         else { /* MarioActor::changeDisplayMode: the mode's model on Mario's pose */
@@ -67067,6 +67512,7 @@ mario_model:
         render_model(m_note, m, 0x80, 0x80, 0x80);
     }
     draw_waterplants();
+    cdn_draw();
     dome_draw();
     RESTQ(5);
     {

@@ -295,7 +295,20 @@ static int green_num(const char *unused) /* GameDataFunction::calcGreenStarNum: 
     (void)unused;
     return gd_flag_is_on("SpecialStarGreen1") + gd_flag_is_on("SpecialStarGreen2") + gd_flag_is_on("SpecialStarGreen3");
 }
+int gd_green_num(void) { return green_num(""); } /* calcCurrentGreenStarNum */
 int gd_green_first_just(void) { return at_start(green_num, "") == 0 && green_num("") == 1; } /* isJustGetGreenStarFirst */
+static int star_num_s(const char *unused) { (void)unused; return gd_star_num(); }
+int gd_cdn_plate_left(void) /* MR::getPowerStarLeftToDisplayCountDownPlate */
+{
+    int max = 0;
+    for (int i = 0; i < nscen; i++) max += gd_power_star_num(scen[i].galaxy); /* getPowerStarNumMax */
+    int target = gd_flag_is_on("ViewNormalEnding") ? max - 1 : gd_stars_to_open("KoopaBattleVs3Galaxy");
+    int left = target - gd_star_num();
+    left = left < 0 ? 0 : left > target ? target : left;
+    if ((gd_star_num() == target && at_start(star_num_s, "") != target) || (gd_flag_is_on_just("SpecialStarGrand5") && left == 0))
+        left++; /* isEqualJustPowerStarNum, isOnJustGameEventFlag(SpecialStarGrand5) */
+    return left;
+}
 int gd_galaxy_appear_just(const char *g) { return gd_galaxy_appear(g) && !at_start(gd_galaxy_appear, g); } /* isOnJustAppearGalaxy */
 static int tico_galaxy_num(const char *unused) /* GameDataFunction::calcTicoGalaxyNum */
 {

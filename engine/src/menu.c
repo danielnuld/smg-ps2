@@ -544,7 +544,9 @@ static void sv_update(void)
  * open System_Result008) the same window with no map; mIconAButton at AButtonPosition (openWithoutMessage in the
  * Display nerves, term on the way out), the information window's at AButtonPosC. ponytail: no effects
  * (ResultStarCounter, ResultPieceCounter), no CS_CLICK_CLOSE (the Wii remote's speaker); the map shows only where
- * its pack is loaded (map.bin: the Observatory, not the domes) */
+ * its pack is loaded (map.bin: the Observatory and the domes) */
+static int apl_ready; /* the Observatory's name plates (menu_astro_plate, below) */
+static void apl_update(void);
 struct Iab; /* IconAButton (below) */
 static void iab_open(struct Iab *b);
 static void iab_term(struct Iab *b);
@@ -1689,6 +1691,7 @@ void menu_init(const Scene *s)
         if (ret) sr.held = 1; else sr.delay = 60;
     }
     dmu_init();
+    apl_ready = 0;
     mlay_init();
     pms_init();
     oub_init();
@@ -2381,6 +2384,7 @@ int menu_update(void)
     fade_update();
     wipe_update();
     dmu_update();
+    apl_update();
     mlay_update();
     crb_update(); /* (before its PlayerMissLeft: CometRetryButton::control moves it after the nerve) */
     pms_update();
@@ -3218,9 +3222,8 @@ void menu_dome_plate(int i, const char *g, int type, int immediate, float x, flo
     p->last_immediate = (u8)immediate; p->shown = 1; p->type = (u8)type; p->z = z;
 }
 
-static void dmu_plate_movement(int i)
+static void plate_movement(DomePlate *p) /* GalaxyNamePlate's nerves */
 {
-    DomePlate *p = &dmu.plate[i];
     if (!p->alive) return;
     switch (nrv_begin(&p->n)) {
     case NP_APPEARREADY:
@@ -3245,6 +3248,48 @@ static void dmu_plate_movement(int i)
     nrv_end(&p->n);
     p->shown = 0; /* control */
     lyt_update(p->l);
+}
+static void dmu_plate_movement(int i) { plate_movement(&dmu.plate[i]); }
+
+/* the Observatory's name plates (AstroMapObj / AstroSimpleObj::control: AstroMapObjFunction::trySetAndShowNamePlate in
+ * an AstroOverlookArea, game.c astro_plates): GalaxyNamePlate (map.bin) show(msg, 2, upper, true) at setPos3D, drawn
+ * by depth with the game's 2D */
+#define ASTRO_PLATES 10
+static DomePlate apl[ASTRO_PLATES];
+static int apl_ready;
+void menu_astro_plate(int i, const char *label, int upper, float x, float y, float z)
+{
+    if (!apl_ready) {
+        apl_ready = 1;
+        memset(apl, 0, sizeof apl);
+        for (int k = 0; k < ASTRO_PLATES; k++) if ((apl[k].l = lyt_new("GalaxyNamePlate"))) lyt_start(apl[k].l, "OneLine", 2);
+    }
+    if (i < 0 || i >= ASTRO_PLATES || !apl[i].l) return;
+    DomePlate *p = &apl[i];
+    if (!p->alive) { p->alive = 1; p->n.next = -1; nrv_set(&p->n, NP_APPEAR); } /* show(.., true): Appear at once */
+    lyt_show_rec(p->l, upper ? "GalaxyNamePlate" : "GalaxyNamePlateU", 1);
+    lyt_show_rec(p->l, upper ? "GalaxyNamePlateU" : "GalaxyNamePlate", 0);
+    lyt_set_text_rec(p->l, "GalaxyName", msg_get(label));
+    lyt_set_frame(p->l, 2, lyt_text_width(p->l, "TxtGalaxyName")); /* setAnimFrameAndStopAdjustTextWidth (OneLine) */
+    lyt_set_rate(p->l, 2, 0);
+    lyt_start(p->l, "Unknown", 1);
+    lyt_set_frame(p->l, 1, 2.0f); /* show(.., 2, ..): open */
+    lyt_set_rate(p->l, 1, 0);
+    lyt_set_pos(p->l, (x - 320.0f) * (608.0f / 640.0f), (224.0f - y) * (456.0f / 448.0f));
+    p->shown = 1; p->type = 2; p->z = z;
+}
+static void apl_update(void) { for (int k = 0; apl_ready && k < ASTRO_PLATES; k++) plate_movement(&apl[k]); }
+static int apl_any(void) { for (int k = 0; apl_ready && k < ASTRO_PLATES; k++) if (apl[k].alive && apl[k].layout_shown) return 1; return 0; }
+static void apl_draw(void)
+{
+    int ord[ASTRO_PLATES], n = 0;
+    for (int i = 0; apl_ready && i < ASTRO_PLATES; i++) /* GalaxyNamePlateDrawer::draw: by depth, the farthest first */
+        if (apl[i].alive && apl[i].layout_shown) {
+            int k = n++;
+            for (; k > 0 && apl[ord[k - 1]].z < apl[i].z; k--) ord[k] = ord[k - 1];
+            ord[k] = i;
+        }
+    for (int k = 0; k < n; k++) lyt_draw(apl[ord[k]].l);
 }
 
 void menu_dome_open(void)
@@ -5940,6 +5985,7 @@ void menu_draw(void)
         if (sr.info && (sr.n.cur == SR_INFO || sr.n.cur == SR_INFOEND)) { lyt_draw(sr.info); iab_draw(sr_ab(1)); }
     }
     if (dmu.on) { render_world_done(); dmu_draw(); }
+    if (apl_any()) { render_world_done(); apl_draw(); }
     mlay_draw();
     if (tl.alive) { render_world_done(); lyt_draw(tl.l); } /* TimeLimitLayout */
     if (rcl.alive) { render_world_done(); lyt_draw(rcl.l); } /* RaceManagerLayout */

@@ -78,7 +78,7 @@ SKINNED = ("Mario", "MarioFace", "MarioHandL", "MarioHandR")  # MarioActor::init
 # the placed classes whose archive has a Wait clip and no own-named one (NPCActor / walker idles: Kinopio, Penguin,
 # TakoHei...): skinned, so obj_anim plays their Wait (tools: out/wait_classes.json, 2026-10-24)
 WAIT_SKINNED = ("GCaptureTarget", "SuperSpinDriver", "SpinDriver", "Kinopio", "TakoHei", "BeeFlowerHover", "JumpSpider", "YellowChip", "Penguin", "TimerPieceBlock", "KoteBug", "SmallStone", "MechanicKoopaMini", "TicoRail", "SplashPieceBlock", "BlueChip", "JetTurtle", "Meramera", "Caretaker", "WarpPod", "HoneyBee", "Teresa", "JumpStand", "AssemblyBlockPartsTimerA", "Karon", "StinkBugSmall", "SuperSpinDriverPink", "BegomanSpike", "Poihana", "StringSpider", "AssemblyBlockPartsIceB", "BlueStarCupsulePlanet", "FireBallBeamKameck", "KinopioAstro", "SuperSpinDriverGreen", "TicoGalaxy", "TicoStarRing", "Rabbit", "IceMeramera", "FireBubble", "TicoAstro", "SamboHead", "BombTeresa", "SplashCoinBlock", "StarReturnDemoStarter", "TimerCoinBlock", "PenguinRacer", "MarioLauncher", "TicoReading", "HipDropSwitch", "PenguinMaster", "CollectTico", "GrandStar", "PenguinCoach", "AstroDomeDemoStarter", "AstroDomeBlueStar", "GrandStarReturnDemoStarter", "BegomanBaby", "TeresaChief", "TicoComet", "TicoShop", "DesertLandUpSwitch", "BossBegoman", "BegomanSpring", "HipDropTimerSwitch", "PenguinStudent", "TalkSyati", "HoneyQueen", "AssemblyBlockPartsIceD", "AssemblyBlockPartsIceE", "BallBeamer", "TeresaRacer", "BombBird", "BegomanSpringHide", "ShellfishCoin", "PenguinSkater", "IceMerameraKing", "AssemblyBlockPartsIceC", "BossKameck2", "WaterBazooka", "Syati", "PenguinRacerLeader", "Polta", "DharmaSambo", "SurfRay", "ElectricBazooka", "GoldenTurtle", "ShellfishYellowChip", "KuriboChief", "StinkBugParent", "KoopaVs1", "KoopaVs2", "KoopaVs3", "Peach", "TrickRabbitFreeRun", "TrickRabbitFreeRunChild", "BossKameck", "ExterminationCheckerKuribo", "TombSpider", "TripodBossCore", "TripodBossEyeLight", "TripodBossEyeLightBloom", "RosettaReading", "BossStinkBug", "BossStinkBugWing", "BossStinkBugBombLauncher", "BossStinkBugDemo", "TombSpiderPlanet", "TombSpiderCocoon", "TombSpiderGland", "TombSpiderVitalSpot")  # RosettaReading: its DemoRosettaReading (the reading demo's talk anim)
-WAIT_ARC = {"TimerPieceBlock": "CoinBlock", "TicoRail": "Tico", "SplashPieceBlock": "CoinBlock", "JetTurtle": "Koura", "SuperSpinDriverPink": "SuperSpinDriver", "FireBallBeamKameck": "Kameck", "KinopioAstro": "Kinopio", "SuperSpinDriverGreen": "SuperSpinDriver", "TicoGalaxy": "TicoFat", "TicoStarRing": "Tico", "Rabbit": "MoonRabbit", "TicoAstro": "TicoBaby", "SplashCoinBlock": "CoinBlock", "StarReturnDemoStarter": "GrandStar", "TimerCoinBlock": "CoinBlock", "PenguinRacer": "Penguin", "TicoReading": "Tico", "CollectTico": "StrayTico", "AstroDomeDemoStarter": "SuperSpinDriver", "AstroDomeBlueStar": "GCaptureTarget", "GrandStarReturnDemoStarter": "GrandStar", "TeresaChief": "Teresa", "PenguinStudent": "Penguin", "TalkSyati": "Syati", "BegomanSpringHide": "BegomanSpring", "ShellfishCoin": "Shellfish", "PenguinSkater": "Penguin", "BossKameck2": "BossKameck", "PenguinRacerLeader": "Penguin", "GoldenTurtle": "KouraShine", "ShellfishYellowChip": "Shellfish", "KoopaVs1": "Koopa", "KoopaVs2": "Koopa", "KoopaVs3": "Koopa", "TrickRabbitFreeRun": "TrickRabbit", "TrickRabbitFreeRunChild": "TrickRabbit", "ExterminationCheckerKuribo": "Kuribo"}
+WAIT_ARC = {"TimerPieceBlock": "CoinBlock", "TicoRail": "Tico", "SplashPieceBlock": "CoinBlock", "JetTurtle": "Koura", "SuperSpinDriverPink": "SuperSpinDriver", "FireBallBeamKameck": "Kameck", "KinopioAstro": "Kinopio", "SuperSpinDriverGreen": "SuperSpinDriver", "TicoGalaxy": "TicoFat", "TicoStarRing": "Tico", "Rabbit": "MoonRabbit", "TicoAstro": "Tico", "SplashCoinBlock": "CoinBlock", "StarReturnDemoStarter": "GrandStar", "TimerCoinBlock": "CoinBlock", "PenguinRacer": "Penguin", "TicoReading": "Tico", "CollectTico": "StrayTico", "AstroDomeDemoStarter": "SuperSpinDriver", "AstroDomeBlueStar": "GCaptureTarget", "GrandStarReturnDemoStarter": "GrandStar", "TeresaChief": "Teresa", "PenguinStudent": "Penguin", "TalkSyati": "Syati", "BegomanSpringHide": "BegomanSpring", "ShellfishCoin": "Shellfish", "PenguinSkater": "Penguin", "BossKameck2": "BossKameck", "PenguinRacerLeader": "Penguin", "GoldenTurtle": "KouraShine", "ShellfishYellowChip": "Shellfish", "KoopaVs1": "Koopa", "KoopaVs2": "Koopa", "KoopaVs3": "Koopa", "TrickRabbitFreeRun": "TrickRabbit", "TrickRabbitFreeRunChild": "TrickRabbit", "ExterminationCheckerKuribo": "Kuribo"}
 SKINNED_OBJ = ("SeaBottomTriplePropeller", "NokonokoLand", "BegomanBabyLauncher", "SandUpDownTriRock", "JellyfishElectric", "MarioFreezeIce", "MarioTornado", "MarioFireBall", "WaterColumn", "MorphItemNeoHopper", "MorphItemNeoBee", "MorphItemNeoTeresa", "MorphItemNeoIce", "MorphItemNeoFire", "MorphItemNeoFoo", "MorphBubble", "CrystalBox", "CrystalBoxBreak", "BeeMarioWing", "TeresaMario", "TeresaLuigi",  # MorphItemObjNeo (Appear), its containers, the bee's wings, Boo Mario
                "RunawayRabbit", "DemoRabbit", "TrickRabbit", "TrickRabbitBaby", "RunawayTico", "TicoBaby", "LightDome",
                "TreasureBoxKinokoOneUp", "TreasureBoxCoin", "TreasureBoxEmpty", "TreasureBoxGoldEmpty", "TreasureBoxCrackedKinokoOneUp", "TreasureBoxCrackedAirBubble", "TreasureBoxBlueChip", "TreasureBoxYellowChip", "TreasureBoxKinokoLifeUp", "TreasureBoxCrackedKinokoLifeUp", "TreasureBoxCrackedEmpty", "DesertLandDownSwitch", "DesertLandUpSwitch", "PhantomShipPropellerBig", "PhantomShipPropellerSmall", "ValveSwitch", "SpinLeverSwitch", "LavaBreakColumn", "LavaObstacleRockHomeB", "LavaFallDownColumnA", "LavaFallDownColumnB", "HeavenlyBeachUnderRock", "ShutterDoorC", "ShutterDoorD", "ShutterDoorE", "MechaKoopaPartsCaterpillar", "IceVolcanoAppearStepA", "IceVolcanoAppearStepB", "IceVolcanoClimbingWall", "IceUpDownShutterDoorA", "LavaBreakRockA", "HeavenlyBeachTopRock", "LavaBreakBridge", "LavaBreakRockB", "LavaBreakRockC", "LavaBreakRockD", "TeresaRacePartsB", "TeresaRoomDoor", "JumpBeamer", "JumpBeamerHead", "BombHei", "BigFan", "BigFanNoLeg", "BigFanWind", "DesertMovingLand", "LavaHomeVolcanoFlow", "DarknessRoomDoorA", "TeresaMansionDoorA", "TeresaMansionDoorB", "TeresaMansionEntranceDoor", "Pukupuku", "Kabokuri", "Snakehead", "SnakeheadSmall", "SunakazeKun", "TwisterSan", "TwisterSanSlim", "SunakazeKunTrap", "SeaGull", "FishA", "FishB", "FishC", "FishD", "FishE", "FishF", "TeresaWater", "CoconutTreeLeaf", "EyeBeamer", "EyeBeamerBeam", "KoopaBattleMapStair", "KoopaBattleMapStairBig", "KoopaBattleMapStairTurn", "WaterLeakPipe", "FirePressureRadiate", "WaterPressure", "WaterBullet", "Balloonfish", "FirePressure", "FireBullet", "MagicBell", "Metbo", "Mogucchi", "MogucchiHole", "Mogu", "MoguStone", "MoguHole", "Kanina", "KaninaRed", "Jellyfish", "BasaBasa", "BasaBasaIce", "Gesso", "SearchBeamer", "RingBeamer", "JumpBeamerBeam", "FlowerGroup", "FlowerBlueGroup", "CutBushGroup", "DinoPackun", "OtaKing", "OtaKingFoot", "TicoFat", "Tico", "CocoSambo", "CocoSamboHead", "HanachanHead", "HanachanBody", "HanachanBodyS", "Kuribo", "Takobo",
@@ -94,6 +94,7 @@ SKINNED_OBJ += ("WaterBazookaCapsule", "MogucchiShooter", "WaterBazookaBreak", "
 SKINNED_OBJ += tuple(c for c in WAIT_SKINNED if c not in SKINNED_OBJ)
 SKINNED_OBJ += ("BossBegomanHead", "ChildKameck", "BkDemo")  # BkDemo: BossKameckBattleDemo (its clip names fit 31);  # BossBegoman's PartsModel (its own clips: On, Off, Turn...)
 SKINNED_OBJ += ("TicoShopGoodsOneUp", "TicoShopGoodsLifeUp")  # TicoShop: NPCData TicoShopItem goods on StarPieceR / StarPieceL (Shake)
+SKINNED_OBJ += ("TicoCometGoodsStar",)  # TicoComet: NPCData TicoCometItem goods on StarPieceL / StarPieceR (LeftRotate / RightRotate)
 SKINNED_OBJ += ("CircleShell", "CircleStrawberry")  # SmallStone.cpp: WindLoop / WindEnd, CircleShell's Kind BVA (game.c stone_pose)
 SKINNED_OBJ += ("IceMerameraKingShock", "IceMerameraKingBreak")  # IceMerameraKing: its ShockWave's Shock, its break model's Break
 SKINNED_OBJ += ("Banekiti",)  # Banekiti.cpp: Wait / Repel (game.c banekiti.inc)
@@ -191,21 +192,45 @@ MODEL_ARC = {"TrickRabbitFreeRunChild": "TrickRabbit",  # TrickRabbitSnow (Trick
              # the Gateway intro (HeavensDoorGalaxy 1): RunawayRabbitCollect's children, DemoRabbit, the baby Lumas; the
              # rabbits' TrickRabbitBaby and the RunawayTico's TicoBaby are their EXTRA (by arg / cast id)
              "RunawayRabbit": "TrickRabbit", "DemoRabbit": "TrickRabbit", "RunawayTico": "Tico", "TicoBaby": "TicoBaby",
+             "TicoAstro": "Tico",  # Tico::makeArchiveList: Tico (TicoBaby only for a TicoBaby row)
              "DemoKoopaJrShip": "KoopaJrShip",  # DemoKoopaJrShip::init: initModelManagerWithAnm KoopaJrShip
              "BenefitItemOneUp": "KinokoOneUp", "BenefitItemLifeUp": "KinokoLifeUp",  # also the run-time ones (KINOKO)
              "MorphBubble": "ItemBubble", **AIR}  # MorphItemObjNeo's container アイテム泡 (startBck Move)
-# ponytail: no MiniatureGalaxyStarNumber (its digits are texture matrices per material), no MiniatureGalaxyShadow
 # MiniatureGalaxy::initPartsModel's unknown model by its arg0 (1 MiniHatenaGalaxy, 2 MiniatureGalaxyUnknownKoopa with
 # MiniKoopaGalaxy, else MiniatureGalaxyUnknown), baked at its two BRKs (appearUnknownModel: "<model>~0" Unknown,
-# "<model>~1" New; frame 0: ponytail, the pulsing ones not animated), and the select ring
+# "<model>~1" New; frame 0: ponytail, the pulsing ones not animated), the select ring, the shadow, and (not for a Hatena
+# one) the star number plate showing getPowerStarNumToOpenGalaxy: its digits' setTexMtx baked ("$<n>") at both BRKs,
+# "MiniatureGalaxyStarNumber~<0 / 1>$<n>"
 MINI_UNKNOWN = ("MiniatureGalaxyUnknown", "MiniHatenaGalaxy", "MiniatureGalaxyUnknownKoopa")
 MODEL_ARC.update({f"{m}~{k}": f"{m}~{b}:0" for m in MINI_UNKNOWN for k, b in enumerate(("unknown", "new"))})
 
 
-def mini_extra(t):
-    """A MiniatureGalaxy row's extra models by its type (arg0)."""
+def mini_extra(t, n=None):
+    """A MiniatureGalaxy row's extra models by its type (arg0) and its galaxy's stars to open (n)."""
     m = MINI_UNKNOWN[t if t in (1, 2) else 0]
-    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect",)
+    plates = ()
+    if t != 1 and n is not None:
+        plates = tuple(f"MiniatureGalaxyStarNumber~{k}${n}" for k in range(2))
+        MODEL_ARC.update({p: f"MiniatureGalaxyStarNumber${n}~{b}:0" for p, b in zip(plates, ("unknown", "new"))})
+    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
+
+
+# AstroCountDownPlate::setNumLeftStar's digits (game.c cdn_draw): "CdnPlate<R / G><O / T><d>", each the plate with
+# only its ones (StarNumber01_v_x) or tens (StarNumber01_v_x(2)) material at digit d ("$": star_number digits), baked
+# at its Red / Green BRK (setupStateWait)
+CDN_PLATE = {f"CdnPlate{c}{w}{d}": f"AstroCountDownPlate${d if w == 'O' else 10 * d}!StarNumber01_v_x{'(2)' if w == 'O' else ''}~{b}:0"
+             for c, b in (("R", "red"), ("G", "green")) for w in "OT" for d in range(10)}
+MODEL_ARC.update(CDN_PLATE)
+
+
+_OPEN_STARS = {}
+def open_stars(fsp):
+    """cGalaxyInfoTable's PowerStarNum by galaxy (MR::getPowerStarNumToOpenGalaxy)."""
+    if fsp not in _OPEN_STARS:
+        import lyt
+        gi = lyt.dol_tables(fsp)[1]
+        _OPEN_STARS[fsp] = dict(zip(B.bcsv_column(gi, "name"), B.bcsv_column(gi, "PowerStarNum")))
+    return _OPEN_STARS[fsp]
 SW_FIELDS = ("SW_APPEAR", "SW_A", "SW_B", "SW_DEAD", "SW_SLEEP")  # stage switch ids: < 1000 the zone's, else global
 ROW_FIELDS = ("pos_x", "pos_y", "pos_z", "dir_x", "dir_y", "dir_z", "scale_x", "scale_y", "scale_z")
 ROW = struct.Struct("<HHii9f8i5hh")
@@ -388,7 +413,7 @@ EXTRA = {"ConcreteBlock": ("ConcreteBlockBreak",),  # SimpleBreakableObj: its br
          "UFOKinokoUnderConstruction": ("UFOKinokoLandingAstro",), "LargeChain": ("LargeChainFixPoint",),  # LargeChain: its fixed points
          "TicoGalaxy": ("TicoFatGoodsStarPiece", "Tico~5"),  # TicoFat's goods; its TicoStarRing (Tico::initBase(5): ColorChange 5)  # its init: that model once isUFOKinokoUnderConstruction is over (statics.inc)
          "Polta": ("PoltaLeftArm", "PoltaRightArm", "PoltaBodyBreak", "PoltaArmBreak", "PoltaFormationRock", "PoltaGroundRock", "PoltaGroundRockBreak", "PoltaRock#Color:0", "PoltaRock#Color:1", "PoltaRock#Color:2", "BombTeresa"),  # PoltaRock::setColorWhite / Black / Yellow (Color BVA frame 0 / 1 / 2); BombTeresaHolder
-         "SkeletalFishBaby": ("SnakeFish",), "ChildSkeletalFishBaby": ("SnakeFish",), "SkeletalFishBoss": ("SkeletalFishBossHeadA", "SkeletalFishGuard", "SkeletalFishBossBreak", "SkeletalFishBossScarFlash", "SkeletalFishBossLight"), "IceMerameraKing": ("IceManIce", "IceMerameraKingShock", "IceMerameraKingBreak"), "KoopaVs1": KOOPA_PARTS + ("KoopaBattleMapPlanet", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs2": KOOPA_PARTS + ("KoopaBattleMapPlanetVs2", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs3": KOOPA_PARTS + ("KoopaBattleMapPlanetVs3Lv1", "KoopaBattleMapPlanetVs3Lv2", "KoopaBattleMapPlanetVs3Lv3", "KoopaPlateDamage", "KoopaVS3HoleSunPlanet", "KoopaVS3HoleSunInsidePlanet", "KoopaRock", "KoopaRockBreak", "KoopaRollBall", "Peach", "KoopaJr", "KoopaJrShip"), "GhostPlayer": ("GhostMario", "GhostLuigi", "Koura"), "BegomanBabyLauncher": ("BegomanBaby",), "ElectricRailMoving": ("ElectricRailPoint",), "ElectricRail": ("ElectricRailPoint",), "NokonokoLand": ("Koura~0", "Koura~1"), "Penguin": ("Koura~0",), "PenguinStudent": ("KouraShine",), "Creeper": ("CreeperFlower", "CreeperLeaf"), "TripodBoss": ("TripodBossLow", "HomingKiller"), "Dodoryu": ("DodoryuHillA", "DodoryuHillB", "DodoryuHillC", "DodoryuLeadHill", "DodoryuRabbit"), "HoneyQueen": ("HoneyQueenWing",), "TicoFat": ("TicoFatGoodsStarPiece",), "TicoShop": ("TicoShopGoodsOneUp", "TicoShopGoodsLifeUp", "BenefitItemOneUp", "BenefitItemLifeUp"), "ShellfishYellowChip": ("YellowChip",), "BossKameck": ("BkDemo", "BossKameckFireBall", "Koura"), "BossKameck2": ("BkDemo", "BossKameckFireBall", "Koura", "BossKameckBarrier"), "FireBallBeamKameck": ("BossKameckFireBall",), "BreakableTrash": ("BreakableCageBreak",), "BreakableCage": ("BreakableCageBreak",), "BreakableCageRotate": ("BreakableCageBreak",), "BreakableCageL": ("BreakableCageBreak",), "KuriboChief": ("KeySwitchOwned",), "KeySwitch": ("KeySwitchOwned",), "Teresa": ("KeySwitchOwned",), "ExterminationKuriboKeySwitch": ("KeySwitchOwned",), "RunawayRabbit": ("TrickRabbitBaby",), "DemoRabbit": ("TrickRabbitBaby",), "RunawayTico": ("TicoBaby",),
+         "SkeletalFishBaby": ("SnakeFish",), "ChildSkeletalFishBaby": ("SnakeFish",), "SkeletalFishBoss": ("SkeletalFishBossHeadA", "SkeletalFishGuard", "SkeletalFishBossBreak", "SkeletalFishBossScarFlash", "SkeletalFishBossLight"), "IceMerameraKing": ("IceManIce", "IceMerameraKingShock", "IceMerameraKingBreak"), "KoopaVs1": KOOPA_PARTS + ("KoopaBattleMapPlanet", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs2": KOOPA_PARTS + ("KoopaBattleMapPlanetVs2", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs3": KOOPA_PARTS + ("KoopaBattleMapPlanetVs3Lv1", "KoopaBattleMapPlanetVs3Lv2", "KoopaBattleMapPlanetVs3Lv3", "KoopaPlateDamage", "KoopaVS3HoleSunPlanet", "KoopaVS3HoleSunInsidePlanet", "KoopaRock", "KoopaRockBreak", "KoopaRollBall", "Peach", "KoopaJr", "KoopaJrShip"), "GhostPlayer": ("GhostMario", "GhostLuigi", "Koura"), "BegomanBabyLauncher": ("BegomanBaby",), "ElectricRailMoving": ("ElectricRailPoint",), "ElectricRail": ("ElectricRailPoint",), "NokonokoLand": ("Koura~0", "Koura~1"), "Penguin": ("Koura~0",), "PenguinStudent": ("KouraShine",), "Creeper": ("CreeperFlower", "CreeperLeaf"), "TripodBoss": ("TripodBossLow", "HomingKiller"), "Dodoryu": ("DodoryuHillA", "DodoryuHillB", "DodoryuHillC", "DodoryuLeadHill", "DodoryuRabbit"), "HoneyQueen": ("HoneyQueenWing",), "TicoFat": ("TicoFatGoodsStarPiece",), "TicoComet": ("TicoCometGoodsStar",), "TicoShop": ("TicoShopGoodsOneUp", "TicoShopGoodsLifeUp", "BenefitItemOneUp", "BenefitItemLifeUp"), "ShellfishYellowChip": ("YellowChip",), "BossKameck": ("BkDemo", "BossKameckFireBall", "Koura"), "BossKameck2": ("BkDemo", "BossKameckFireBall", "Koura", "BossKameckBarrier"), "FireBallBeamKameck": ("BossKameckFireBall",), "BreakableTrash": ("BreakableCageBreak",), "BreakableCage": ("BreakableCageBreak",), "BreakableCageRotate": ("BreakableCageBreak",), "BreakableCageL": ("BreakableCageBreak",), "KuriboChief": ("KeySwitchOwned",), "KeySwitch": ("KeySwitchOwned",), "Teresa": ("KeySwitchOwned",), "ExterminationKuriboKeySwitch": ("KeySwitchOwned",), "RunawayRabbit": ("TrickRabbitBaby",), "DemoRabbit": ("TrickRabbitBaby",), "RunawayTico": ("TicoBaby",),
          "Rosetta": ("LightDome", "DomeHalo"),  # RosettaDemoHeavensDoor1's parts (ライトドーム, ライト後光)
          "StarReturnDemoStarter": ("PStar", "GStar", "SpinTico", "MarioHair"), "GrandStarReturnDemoStarter": ("GStar",), "FireBar": ("FireBarBall",), "FlipPanel": ("#PanelA", "#PanelEnd"), "FlipPanelReverse": ("#PanelA", "#PanelEnd"),
          "IronCannonLauncher": ("KoopaJrShipCannonShell",),
@@ -415,6 +440,7 @@ SKINNED_OBJ += ("MeteorCannonBreak",)  # its Break clip (MeteorStrikeBreak's is 
 EXTRA["RainCloud"] = ("RainCloudCylinder",)  # RainCloud::makeArchiveList: its rain's cylinder (game.c rc_draw); RainCloudLow / RainCloudVolume not used
 ANIM_ARC["KirairaRail"] = "Kiraira"  # Kiraira::init: initModelManagerWithAnm("Kiraira") for a KirairaRail too
 EXTRA["Kiraira"] = ("KirairaChain", "KirairaFixPointTop", "KirairaFixPointBottom")  # KirairaChain: its SimpleJ3DModelDrawer and fix point ModelObjs (game.c kc_draw)
+EXTRA["AstroCountDownPlate"] = tuple(CDN_PLATE)  # its digits (CDN_PLATE)
 SKINNED_OBJ += ("RainCloud",)  # RainCloud.cpp: Wait / Appear / Disappear / OnBee, the Shadow joint, its Splash / Line10 / Line20 effects (game.c update_rainclouds)
 MORPH_ARCS = {"MorphItemNeoHopper": ("HopperMario", "HopperLuigi"), "MorphItemNeoBee": ("BeeMarioWing", "BeeMario", "BeeLuigi"),
               "MorphItemNeoTeresa": ("TeresaMario", "TeresaLuigi"), "MorphItemNeoIce": ("IceMario", "IceLuigi", "IceMarioHandL", "IceMarioHandR"),
@@ -471,6 +497,24 @@ def ddm_arcs(o):
     return (DDM[k],) if k in DDM else ()
 
 
+# NPCData.arc KinopioItem.bcsv by mGoodsIndex (arg7): (goods, joint) x 2 (NPCActor::equipment: createNPCGoods)
+KINOPIO_ITEM = ((("KinopioGoodsRucksack", "body"), ("KinopioGoodsLight", "head")), (("KinopioGoodsSnorkel", "head"),),
+                (("KinopioGoodsPickel", "ArmL"),), (("KinopioGoodsMailBag", "body"),), (("KinopioGoodsWeapon", "body"),),
+                (("KinopioGoodsGlasses", "head"),), (("KinopioGoodsStarPiece", "ArmL"),))
+
+
+def kinopio_goods(o):
+    """A Kinopio / KinopioAstro row's goods (Kinopio::init equipment(getNPCItemData(arg7)); the messenger KinopioAstro,
+    arg1 2, item 3 as well)."""
+    if o["name"] not in ("Kinopio", "KinopioAstro"):
+        return ()
+    g = s32(o["args"][7])
+    out = [m for m, _ in KINOPIO_ITEM[g]] if 0 <= g < len(KINOPIO_ITEM) else []
+    if o["name"] == "KinopioAstro" and s32(o["args"][1]) == 2 and g != 3:
+        out += [m for m, _ in KINOPIO_ITEM[3]]
+    return tuple(out)
+
+
 def morph_arcs(o):
     """The extra models a placed MorphItemObjNeo / BenefitItemInvincible row loads (makeArchiveList), or its KINOKO;
     a cage's DummyDisplayModel (ddm_arcs)."""
@@ -480,7 +524,9 @@ def morph_arcs(o):
         a = [s32(v) for v in o["args"]]
         return () if o["name"] == "WoodBox" and a[4] in (0, -1) or o["name"] == "KoopaStatue" and a[3] != 1 else (KINOKO[o["name"]],)
     if o["name"] == "Kinopio" and s32(o["args"][2]) == 8:  # mIsSpawnPowerStarMode: its TakeOutStar's star model (game.c kinopio_nerve)
-        return ("PStar",)
+        return ("PStar",) + kinopio_goods(o)
+    if kinopio_goods(o):
+        return kinopio_goods(o)
     if o["name"] == "Caretaker" and s32(o["args"][0]) not in (-1, 1):  # the tidy-up mission's TakeOutStar (game.c care_takeout)
         return ("PStar",)
     if o["name"] not in MORPH_ARCS:
@@ -775,6 +821,7 @@ BTK_NAME = {"HeavensDoorAppearStepA": "appear",
 # startBrk + setBrkFrameAndStop(argN): one model per frame its rows use, "<class>~<frame>" baked at that frame (game.c
 # brk_model picks it by the row's arg). Butterfly: startBrk Butterfly, frame mColorIndex = arg0 (NoInit: 0)
 BRK_ARG = {"Butterfly": ("butterfly", 0), "TicoReading": ("colorchange", 0),  # TicoReading::init: ColorChange at arg0
+           "TicoAstro": ("colorchange", 0),  # TicoAstro::init -> Tico::init: the Tico model (makeArchiveList), ColorChange at arg0
            "Tico": ("colorchange", 0), "Penguin": ("colorchange", 7),
            "PenguinRacer": ("colorchange", 7), "PenguinRacerLeader": ("colorchange", 7),  # PenguinRacer::initColor: ColorChange at arg7 (NoInit 0)
            "PenguinSkater": ("colorchange", 7),  # PenguinSkater::init: ColorChange at frame 0 (its arg7 is -1 in every placement: 0)
@@ -1271,7 +1318,8 @@ def btp_tables(lfiles):
 LAYER_BLEND = {"add": 2, "sub": 7, "mul": 6, "lerp": 1}
 
 
-def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat=None, player=None, btp=None, drop=None):
+def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat=None, player=None, btp=None, drop=None,
+                 digits=None):
     """-> (groups [(verts, tris, uvs or None, texture or None, slots or None, colours or None, blend)], kcl bytes or
     None,
     skin chunk entry or None) for the first J3D model of an archive. texture = tex.to_ps2 dict of the group's material
@@ -1613,6 +1661,11 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                                     x[1] == mt["slot"]), None)
                         if hit:
                             m = btk_matrix(hit, btk_pose[1], mt.get("maya", 0))
+                    if digits is not None:  # MiniatureGalaxy::initPartsModel: the star count's digits as setTexMtx
+                        d_ = {"StarNumber1": digits % 10, "StarNumber01": digits % 10, "StarNumber10": digits // 10,  # (and AstroCountDownPlate:
+                              "StarNumber01_v_x": digits % 10, "StarNumber01_v_x(2)": digits // 10}  # setNumLeftStar)
+                        d_ = d_.get(tex.material_name(b, bl[b"MAT3"], mat))  # (translation Y = digit x 0.1 only)
+                        m = ((1.0, 0.0, 0.0), (0.0, 1.0, d_ * 0.1)) if d_ is not None else m
                     uvs = []
                     for v in used:
                         k = info["keys"][v]
@@ -2728,14 +2781,14 @@ def placement(fs, galaxy, scenario):
     keep = [o for o in objs if arcmap[o["name"]] or "Gravity" in o["name"] or o["name"] in LOGIC or o["name"] in jpa.AMBIENT or o["name"] in ("WaterPlant", "FallsCube", "PowerStarAppearPoint", "CollectTico", "OceanBowl", "ScenarioStarter", "StarPieceFollowGroup", "CoinReplica", "PoleNoModel", "PoleSquareNoModel", "WhirlPoolAccelerator", "ArrowSwitchTarget", "LightCtrlCube", "LightCtrlCylinder", "LensFlareArea") or o["name"].startswith(("FishGroup", "SeaGullGroup", "BloomCube", "BloomSphere", "BloomCylinder", "SimpleBloom", "ScreenBlur", "DepthOfField"))]
     for o in keep:  # MiniatureGalaxy::initPartsModel: its unknown / hatena / select ring / star number parts
         if o["name"].startswith("Mini") and o["name"].endswith("Galaxy"):
-            EXTRA.setdefault(o["name"], mini_extra(o["args"][0]))
+            EXTRA.setdefault(o["name"], mini_extra(o["args"][0], open_stars(str(fsp)).get(o["name"][4:])))
     for o in keep:
         for e in EXTRA.get(o["name"], ()) + morph_arcs(o):
             if e[0] == "#":
                 arcmap.setdefault(o["name"] + e, arcmap[o["name"]] + e if arcmap[o["name"]] else None)
             else:
                 ea = MODEL_ARC.get(e, e)  # an EXTRA model from another archive (PStar: a skinned PowerStar)
-                arcmap.setdefault(e, ea if (fsp / "ObjectData" / f"{ea.partition('#')[0].partition('~')[0].partition('^')[0].partition('!')[0]}.arc").exists() else None)
+                arcmap.setdefault(e, ea if (fsp / "ObjectData" / f"{ea.partition('#')[0].partition('~')[0].partition('^')[0].partition('!')[0].partition('$')[0]}.arc").exists() else None)
     sd = {n.lower(): d for n, d in B.rarc_files((fsp / "StageData" / galaxy / f"{galaxy}Scenario.arc").read_bytes())}
     sd = sd["scenariodata.bcsv"]
     names = next(B.rarc_files((fsp / "StageData" / "ObjNameTable.arc").read_bytes()))[1]
@@ -2892,6 +2945,10 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
         a, _, mk = a.partition("@")  # "<archive>@<k>": material colour k (MAT_COLOR)
         a, _, bt = a.partition("^")  # "<archive>^<BTP>": its texture pattern's frame 0 (startBtp)
         a, _, dm = a.partition("!")  # "<archive>!<material>,...": those materials' shapes left out (hideMaterial)
+        a, _, dg = a.partition("$")  # "<archive>$<n>": MiniatureGalaxyStarNumber showing n (star_number_digits)
+        dg = int(dg) if dg else None
+        if dg is not None:  # n < 10: StarNumber1 alone, else StarNumber10 and StarNumber01
+            dm = ",".join(x for x in (dm, "StarNumber01,StarNumber10" if dg < 10 else "StarNumber1") if x)
         mc = (MAT_COLOR[a][0], tuple(MAT_COLOR[a][1][int(mk)])) if mk else None
         cls = t.partition("~")[0]
         arc = fsp / "ObjectData" / f"{a}.arc"
@@ -2899,11 +2956,11 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             continue
         sk = cls in SKINNED or cls in SKINNED_OBJ or cls in AUTO_SKINNED or cls in MORPH_SKIN
         # one archive static and skinned (PowerStar / PStar): two entries; and per layer step (slice_all LAYER_STEPS)
-        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, tex.LAYER_MIN, tex.LAYER_MAX)
+        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, dg, tex.LAYER_MIN, tex.LAYER_MAX)
         if key not in _model_cache:
             st = {}
             _model_cache[key] = (model_groups(arc, ratio, st, sk,
-                                              pose or None, brk, mc, hp or None, bt or None, dm or None), st)
+                                              pose or None, brk, mc, hp or None, bt or None, dm or None, dg), st)
         (groups, kcl, sk), st = _model_cache[key]
         for k, v in st.items():
             if not k.startswith("_"):

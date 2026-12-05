@@ -24,6 +24,8 @@ void render_set_texture(u32 t, const TexEntry *e, const u8 *base);
 void render_begin(const float eye[3], const float target[3], const float up[3]);
 /* Draw a model with world matrix `world` (column-major 4x4), flat-shaded with a base colour. */
 void render_model(const Model *md, const float world[16], u8 r, u8 g, u8 b);
+/* render_model with its blended groups' constant alpha x a / 255 (16 steps: a BRK's alpha fade on a static model) */
+void render_model_fade(const Model *md, const float world[16], u8 a);
 /* Draw a skinned model with its draw matrices (anim.c Anim.drw). */
 void render_skinned(const Model *md, const float world[16], const float (*drw)[16]);
 /* render_model / render_skinned would draw it: not wholly outside the view (their culling; a skinned draw can skip
