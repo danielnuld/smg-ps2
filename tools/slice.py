@@ -2374,7 +2374,7 @@ def placement(fs, galaxy, scenario):
                         sw16(r.get("sw_a", -1)), sw16(r.get("sw_b", -1)), int(bool(r.get("invalid")) or r.get("sw_a", -1) >= 0),
                         r["args"][1] if r["args"][1] in (1, 2) else 0)
             for r in camera.areas(cubes)]
-    out.append(chunk(b"CAMS", struct.pack("<II8x", len(cams), 136) + b"".join(cams)))
+    out.append(chunk(b"CAMS", struct.pack("<II8x", len(cams), 140) + b"".join(cams)))
     out.append(chunk(b"CARE", struct.pack("<II8x", len(care), 48) + b"".join(care)))
     # asset names per stage, in draw order: planets first, then object types
     names = [z["name"] for z in zones]

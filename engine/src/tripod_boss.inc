@@ -334,6 +334,13 @@ static const float *tb_bone_mtx(int b)
     TbLeg *l = &tb.leg[b / 7];
     switch (b % 7) { case 0: return l->j30; case 1: return l->j60; case 2: return l->end; case 3: return l->ry; case 4: return l->ryz; case 5: return l->ax; default: return l->axz; }
 }
+static int tb_cam_joint(int id, float *m) /* MR::isCreatedTripodBoss, getTripodBossJointMatrix (camera_tripod_joint) */
+{
+    int b = tb_bone(id);
+    if (tb.row < 0 || b < 0) return 0;
+    memcpy(m, tb_bone_mtx(b), 64);
+    return 1;
+}
 static void tb_attach(void) /* getJointAttachMatrix: bone * _0 (setAttachBaseMatrix: the inverse of its base) */
 {
     for (int b = 0; b < 22; b++) tb_mul(tb.att[b], tb_bone_mtx(b), tb.binv[b]);

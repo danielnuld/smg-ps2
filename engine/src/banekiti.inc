@@ -4,8 +4,20 @@
  * X) is reflected (MarioActor::attackOrPushSensor as Teresa: doTeresaReflection) and sends it ACTMES_TERESA_PLAYER_
  * TOUCH: Repel unless it is in it (a weak rumble and shake, its Repel clip, SE_OJ_BANEKITI_REPEL), Wait again at the
  * clip's end. Its nerve and step are its row's row_turn / row_step.
- * ponytail: no DPDSwoon (WalkerStateBindStarPointer: the 2P pointer), no star piece hit reaction (AnimScaleController
- * is the walkers' here: game.c asc_start) */
+ * A thrown star piece on one of its sensors is taken (receiveMsgPlayerAttack: isMsgStarPieceAttack; bnk_shot).
+ * ponytail: no DPDSwoon (WalkerStateBindStarPointer: the 2P pointer), the star piece's hit reaction not played
+ * (mAnimScaleCtrl->startHitReaction: AnimScaleController is the walkers' here, game.c asc_start) */
+static int bnk_shot(V3 p)
+{
+    int t = scene_type(sc, "Banekiti");
+    for (int i = 0; t >= 0 && i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        if (in->row < 0 || (int)sc->objs[in->row].type != t || !row_shown(in->row)) continue;
+        for (int s = -1; s <= 1; s++) /* body, right, left: 80, 100 apart along its X */
+            if (vlen(vsub(p, v3(in->m[12] + in->m[0] * 100.0f * s, in->m[13] + in->m[1] * 100.0f * s, in->m[14] + in->m[2] * 100.0f * s))) <= 80.0f + 30.0f) return 1;
+    }
+    return 0;
+}
 static void update_banekiti(void)
 {
     int t = scene_type(sc, "Banekiti");

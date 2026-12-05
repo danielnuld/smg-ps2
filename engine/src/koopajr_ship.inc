@@ -24,7 +24,8 @@ enum { JR_WAIT, JR_APPEAR, JR_POWERUP, JR_ESCAPE, JR_SHIPDAMAGE, JR_TALKSTART, J
 #define KJ_SHELLS 18
 #define KJ_MAINS 9
 #define KJ_KILLERS 6
-typedef struct { V3 pos, vel, dir; int t, state, smoke; u32 lv; } KjShell; /* state 0 dead, 1 Fly, 2 Down, 3 HipDropDown */
+typedef struct { V3 pos, vel, dir; int t, state, smoke, coin; u32 lv; } KjShell; /* state 0 dead, 1 Fly, 2 Down, 3 HipDropDown;
+                                                                         * coin: its declareCoin(1) given */
 typedef struct { Killer k; int nrv, t, inv, move; V3 bpos, bfront; u32 lv; } KjKiller; /* nrv 0 dead, 1 Appear, 2 MoveStart/Move, 3 Chase */
 static struct {
     int row, nrv, st, d0, r188, demo, inst, dir;
@@ -524,6 +525,24 @@ static void kj_find_kamecks(void) /* initKameck: its two child Kamecks (createFi
     int nk = 0;
     for (int i = 0; i < nkuribo && nk < 2; i++)
         if (kuribo[i].kind == WALK_KAMECK && sc->objs[kuribo[i].row].zone == sc->objs[kj.row].zone && km_child(&kuribo[i])) kj.kam[nk++] = i;
+}
+/* a star piece (30) on the ship's actors: a KoopaJrShipCannonShell's body (75) pops its one declared coin and explodes it
+ * (isMsgStarPieceAttack): 1; a KoopaJrShipCannonMainShell's attack sensor (75 x sTmpScale 1.2) or a HomingKiller's body
+ * (70, not in Appear) reflects it (isMsgStarPieceReflect): 2 */
+static int kj_shells_shot(V3 p)
+{
+    if (kj.row < 0) return 0;
+    for (int i = 0; i < KJ_SHELLS; i++) {
+        KjShell *o = &kj.sh[i];
+        if (!o->state || vlen(vsub(p, o->pos)) > 75.0f + 30.0f) continue;
+        if (!o->coin) { pop_coins(o->pos, up_at(o->pos, mario->up), 1); o->coin = 1; }
+        kj_shell_explode(o);
+        return 1;
+    }
+    for (int i = 0; i < KJ_MAINS; i++) if (kj.ms[i].on && vlen(vsub(p, kj.ms[i].pos)) <= 75.0f * 1.2f + 30.0f) return 2;
+    for (int i = 0; i < KJ_KILLERS; i++)
+        if (kj.kl[i].nrv > 1 && vlen(vsub(p, vsub(kj.kl[i].k.pos, vmul(kj.kl[i].k.front, 10.0f)))) <= 70.0f + 30.0f) return 2;
+    return 0;
 }
 static void update_kj(void)
 {
