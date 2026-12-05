@@ -50587,6 +50587,8 @@ static void obj_lock_on(V3 o, V3 d, V3 *aim)
         if (vlen(vsub(p, mario->pos)) >= 2000.0f) continue; /* isNearPlayerAnyTime(sEnableSpoutLength) */
         lock_on(o, d, vadd(p, vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), 80.0f, aim, &best);
     }
+    for (int k = 0; k < ninsts; k++) /* PunchingKinoko: its Head (70 at the Ball joint), not crushed */
+        if (insts[k].punch && row_turn[insts[k].row] != 4 && row_shown(insts[k].row)) lock_on(o, d, insts[k].head, 70.0f, aim, &best);
 }
 static void shoot_piece(void)
 {
@@ -50597,7 +50599,7 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
-    obj_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: TreasureSpot */
+    obj_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: TreasureSpot, PunchingKinoko */
     butler_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: the Butler takes the shot */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
