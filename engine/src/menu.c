@@ -3106,6 +3106,7 @@ void menu_dome_back(int op)
     else if (op == 1) nrv_set(&dmu.back_n, GB_DISAPPEAR);
     else if (op == 2) nrv_set(&dmu.back_n, GB_DECIDE);
     else if (op == 3) { dmu.back.pointing = 1; btn_try_pointing(&dmu.back, 1); } /* onPointing */
+    else if (op == 4) dmu.back_alive = 0; /* kill */
 }
 int menu_dome_back_state(int q)
 {

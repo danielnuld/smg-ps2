@@ -56996,7 +56996,7 @@ static void dm_selector_actor_update(void)
         if (FIRST(&dm.gs)) menu_dome_back(0);
         if (!dm.invalid && (pad_pressed(PAD_CIRCLE) || pad_pressed(PAD_TRIANGLE))) { /* B */
             se_start(SE_SY_GALAXY_DECIDE_CANCEL, NULL);
-            menu_dome_back(1);
+            menu_dome_back(menu_dome_back_state(1) ? 4 : 1); /* isAppearing: kill, else disappear */
             dn_set(&dm.sel, SS2_SELECTCANCEL);
             dn_set(&dm.gs, GS_SELECTCANCEL);
             break;
@@ -57030,8 +57030,8 @@ static void dm_selector_actor_update(void)
         int i = dm.selected - T_GALAXY;
         if (FIRST(&dm.gs)) {
             printf("dome: %s chosen\n", dm.g[i].name);
-            star_counter_show(0); /* disappearStarCounter */
-            menu_dome_close(); /* the confirm layout and the info out */
+            star_counter_show(0); /* disappearStarCounter; the confirm layout and the info move on (requestMovementOn):
+                                   * its decided button out, the info fading (no show) */
             if (!dx_request("マリオ飛び出し", 0)) printf("dome: no jump out demo\n");
             break;
         }

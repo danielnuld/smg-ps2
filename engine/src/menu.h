@@ -37,7 +37,7 @@ int menu_scenario_selecting(void);
 void menu_dome_open(void);
 void menu_dome_close(void);
 void menu_dome_info(const char *galaxy, int state);  /* GalaxySelectInfo::show (state 0 hatena .. 3 open), each frame */
-void menu_dome_back(int op);         /* GalaxySelectBackButton: 0 appear, 1 disappear, 2 decide, 3 tryPointing */
+void menu_dome_back(int op);         /* GalaxySelectBackButton: 0 appear, 1 disappear, 2 decide, 3 tryPointing, 4 kill */
 int menu_dome_back_state(int q);     /* 0 isPointing, 1 isAppearing, 2 isDisappearing (or gone), 3 gone */
 void menu_dome_confirm_appear(void); /* GalaxyConfirmLayout */
 int menu_dome_confirm(void);         /* 0 choosing, 1 yes, 2 no */
