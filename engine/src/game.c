@@ -30260,7 +30260,7 @@ static void asc_update(Kuribo *k, const float p[7]) { asc_core(&k->phase, &k->ti
  * CameraSetId, none on the disc's two owners), Appear (Rotation at 3 easing to 1.5 over 180, 40 along gravity, 2 a frame; a bound of 10 or more:
  * KEY_SWITCH_BOUND (2 x speed, at most 100) and calcReboundVelocity 0.6 / 0.7, under 10 Wait), Wait (Rotation at 1).
  * Taken by Mario's body (its sensor 105 at 105 up) but in Appear's first 60 frames: KEY_SWITCH_GET, a middle rumble,
- * kill: the owner's SW_A on, SE_SY_READ_RIDDLE_S, Get. ponytail: tryAvoid (ATYPE_KEY_SWITCH_AVOID floors) left out:
+ * kill: the owner's SW_A on, SE_SY_READ_RIDDLE_S, Get. A placed one with an appear switch the same (okey_placed). ponytail: tryAvoid (ATYPE_KEY_SWITCH_AVOID floors) left out:
  * no such sensor in the port */
 enum { OK_DEMOSTART, OK_APPEAR, OK_WAIT };
 static const char *const okey_demo = "\xe3\x82\xab\xe3\x82\xae\xe5\x87\xba\xe7\x8f\xbe"; /* カギ出現 */
@@ -30276,8 +30276,25 @@ static void okey_appear(int owner, V3 at)
             return;
         }
 }
+/* a placed KeySwitch with an appear switch (KeySwitch::init: DemoStart, dead until syncStageSwitchAppear) does the
+ * same once out: its row handed to okeys (the owner its own row: its SW_A), the static one gone. Without the
+ * KeySwitchOwned model in the pack (slice.py EXTRA) it stays the static item */
+static void okey_placed(void)
+{
+    static const Scene *ts;
+    static int t;
+    if (ts != sc) { ts = sc; t = scene_type(sc, "KeySwitch"); }
+    if (t < 0 || !scene_model(sc, "KeySwitchOwned")) return;
+    for (u32 i = 0; i < sc->nobjs; i++) {
+        const Row *r = &sc->objs[i];
+        if ((int)r->type != t || r->sw[SW_APPEAR] < 0 || row_dead[i] || !row_shown((int)i)) continue;
+        okey_appear((int)i, row_pos(r));
+        row_dead[i] = 1; game_rebind();
+    }
+}
 static void update_okeys(void)
 {
+    okey_placed();
     for (int i = 0; i < MAX_OKEYS; i++) {
         typeof(&okeys[0]) o = &okeys[i];
         if (!o->on) continue;
