@@ -35,7 +35,7 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           tints, 6 multiplied by the texture alpha, 7 subtracted: render.c init_blend_states), u8 z_write, u8 alpha, u8 lit
           (1 lit, 2 environment-mapped: f32 env[12] after the header, 3 camera-lit alpha: f32 air[64] after it, air_table),
           u8 strip (strip_batches' formats; 4 VU1RimStrip: f32 rim[4] after the header, rim_fit), u8 share (a layer pass on the strips of the group that many back: per
-          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient, bit 3 then f32 rim[4]: lit_rim_fit), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
+          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient, bit 3 then f32 rim[4]: lit_rim_fit; any: bit 4 not dithered, a sky pass under another), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
           nbatch × {u16 emitted, u16 unique} padded to 16, then per batch (index_batches): s16 pos[unique][4]
           (x, y, z in steps of qscale, w = 7 * matrix slot), s16 uv[unique][2] if textured, s8 normal[unique][4] if
           lit (x 127), u8 rgbi[emitted][4] (colour + unique index), each array padded to 16}}
@@ -1317,6 +1317,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             stats.pop("_rim", None)
             stats.pop("_amb", None)
             stats.pop("_lrim", None)
+            stats.pop("_nod", None)
             sky = arc.stem in SKY_ARCS or arc.stem.endswith("Sky")  # 8-bit textures (tex.to_ps2 hi)
             lfiles = {k.lower().rsplit("/", 1)[-1]: v for k, v in files.items()}
             bp = brk or BRK_POSE.get(arc.stem)  # a BRK_ARG variant's (name, frame) first
@@ -1423,7 +1424,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     tri_, n_ = [remap[v] for v in tri], len(used)
                     rep = lambda L: L * n_ if len(L) == 1 else L
                     mn_ = tex.material_name(b, bl[b"MAT3"], mat)
-                    first, todo = not sp["h"], []
+                    first, todo, g0 = not sp["h"], [], len(groups)
                     if sp["h"]:
                         groups.append((verts, tri_, None, None, None, rep(sp["h"]), (0, 1, 255), False, 1))
                         stats.setdefault("_shape", []).append(info["shape"])
@@ -1474,6 +1475,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                                        nrm_, gain_))
                         stats.setdefault("_shape", []).append(info["shape"])
                         first = False
+                    # all but the last pass not dithered (assets: byte 14 bit 4, render.c add_nodither): the 16-bit
+                    # frame's dither, once a pass, would pile up its bias and its columns' stripes
+                    stats.setdefault("_nod", set()).update(range(g0, len(groups) - 1))
                     stats["sky_passes"] = stats.get("sky_passes", 0) + 1
                     continue
                 # an environment-mapped texture (texgen from normals, tex.env_mtx): baked as any, its UVs made on VU1
@@ -2969,7 +2973,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             # 255 of its register, w the vertex colours' factor (ambSrc GX_SRC_VTX: GX's ambient is CLR0)
             amb = st.get("_amb", {}).get(gi) if nb and not env and not air and not rim else None
             lrim = st.get("_lrim", {}).get(gi) if amb else None  # bit 3: its camera rim (lit_rim_fit) after the ambient
-            b14 |= (4 if amb else 0) | (8 if lrim else 0)
+            b14 |= (4 if amb else 0) | (8 if lrim else 0) | (16 if gi in st.get("_nod", ()) else 0)  # bit 4: no dither
             vg += struct.pack("<IHHBBBBBBBB", len(tris), ti, nbt, *bl, 0 if rim else 2 if env else 3 if air else 1 if nb else 0,
                               4 if rim else 1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), b14,
                               1 if cull else 0) + \

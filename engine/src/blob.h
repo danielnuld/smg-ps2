@@ -33,6 +33,8 @@ typedef struct {
     u8 cull;             /* 1: GX_CULL_BACK (VU1Tex only: clockwise on screen kept; tools/slice.py, render.c add_cull) */
     u8 vproj;            /* lit 3, header byte 14 = 2: proj is on the view (GX ViewProjmap: the texture on the screen),
                           * columns X, Y, Z of render.c vproj_matrix; projm made per draw */
+    u8 nodither;         /* header byte 14 bit 4: another pass of its material draws over it (tools/slice.py sky_passes):
+                          * not dithered (render.c add_nodither) */
     const u16 *batch;    /* nbatch x {emitted, unique} ({n, 0} for strips) */
     const u8 *data;      /* per batch: s16 pos[unique][4] (x, y, z in steps of Model.qscale, w = 7 * matrix slot),
                           * s16 uv[unique][2] (12 fraction bits) if textured, s8 normal[unique][4] (x 127) if lit,
