@@ -1304,7 +1304,7 @@ static int nspms; static void update_spmothers(void);
 static void update_leakpipes(void), leak_joints(Inst *in), st_bell_joints(Inst *in), update_snowmen(void), snow_joints(Inst *in);
 static int nkss; static void update_stairs(void), ks_place(Inst *in);
 static int nebs; static const Model *m_ebeam; static int eb_patrol(int row); static void update_eyebeamers(void), eb_place(Inst *in), draw_eyebeams(void);
-static int nmhills; static const Model *m_mhole, *m_mhill[3]; static void mhill_alloc(void);
+static int nmhills; static const Model *m_mhole, *m_mhill[3]; static void mhill_alloc(void); static void ms_alloc(void);
 static void sbm_place(Inst *in), sbm_joints(Inst *in);
 static int pole_try(Player *m), pole_hold(Player *m);
 static void pole_hit(void), pole_demo_appear(int row); static float pole_reach(void); static V3 pole_body(void);
@@ -3761,6 +3761,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     gg_alloc();
     oni_alloc();
     mhill_alloc();
+    ms_alloc();
     or_alloc();
     or_init();
     wrd_init();
@@ -4551,86 +4552,153 @@ static void update_kiraira(void)
     }
 }
 
-/* MeteorStrikeLauncher.cpp / MeteorStrike.cpp: every arg1 x 60 frames (once if arg1 is unset) a meteor leaves its rail's
- * point 0 towards point 1 at arg0 a frame (default 10), turning 7.5 degrees a frame, until it hits the map (binder 80)
- * or passes point 1; its body (90) hits Mario (a strong attack) and breaks it. MeteorStrikeEnvironment ones touch
- * nothing. row_turn 0 waiting (row_step the interval), 1 falling (row_step its steps), 2 done. ponytail: one meteor at
- * a time per launcher (no arg2 multi meteors, no start part-way when off screen), no break model / lava
- * column, no meteor at all before the first frame it is on screen is not checked
- * Its sounds as MeteorStrike.cpp: a MeteorCannon's SE_OJ_CANNON_SHELL_SHOOT at appear, SE_OJ_METEOR_FALL once it is
- * first in the view (isInScreen: 200 about it a step ahead; row_turn 3 from then), an Environment one's
- * SE_OJ_LV_METEOR_ENV_FLY; on a DamageFire floor SE_OJ_METEOR_FALL_MAGMA, else (or on Mario) its Break's
- * SE_OJ_METEOR_BREAK, each with startRumble (1000 / 2000, a MeteorCannon 2500 / anywhere). A meteor still out of the
- * view when it lands goes silently */
+/* MeteorStrikeLauncher.cpp / MeteorStrike.cpp: a launcher (its row) owns mMeteorStrikeCount meteors (ms_alloc: a
+ * MeteorStrike with arg2 (mIsValidMultiMeteor) and arg1: rail length / (speed x interval) + 2; a MeteorStrike or no
+ * arg1: 1; else 2). Once its appear switch is on, exeCreate makes one (create: none free, mCreateStep counts the frames
+ * it waits; a plain MeteorStrike appears part-way, at mCreateStep less whole intervals, only where that place is out of
+ * the view (200), none found: tried again next frame from 0; a multi one appears at step 0 only out of the view, else
+ * that launch is skipped; Environment / Cannon at step 0), then Interval (arg1 x 60 steps) and Create again; with no
+ * arg1 the launcher dies after one. A meteor leaves its rail's point 0 towards point 1 at arg0 a frame (default 10),
+ * turning 7.5 degrees a frame, hidden (appear: hideModel) until its next step is in the view (isInScreen: 200), until it
+ * hits the map (binder 80: a hidden one just dies) or passes its last step (mTotalSteps); its body (90) hits Mario (a
+ * strong attack) and breaks it. MeteorStrikeEnvironment ones have no sensor and die once shown and out of the view.
+ * Its sounds as MeteorStrike.cpp: a MeteorCannon's SE_OJ_CANNON_SHELL_SHOOT at appear, SE_OJ_METEOR_FALL as it is first
+ * shown, an Environment one's SE_OJ_LV_METEOR_ENV_FLY; on a DamageFire floor SE_OJ_METEOR_FALL_MAGMA, else (or on
+ * Mario) its Break's SE_OJ_METEOR_BREAK, each with startRumble (1000 / 2000, a MeteorCannon 2500 / anywhere).
+ * ponytail: no break model (MeteorStrikeBreak / MeteorCannonBreak's Break clip: wrecks[] are never freed, a launcher
+ * would use them up), mTotalSteps from the rail's two points (not the map polygon between them); at most MS_MAX
+ * meteors a launcher */
+#define MS_MAX 8
+typedef struct { short st, start; signed char ph; u32 lv; } MsMet; /* st its step on the rail (getMovedPos), start the step it appeared at; ph 0 dead, 1 Move hidden, 3 Move shown */
+typedef struct { short row, n, nrv, step, create, total, iv; signed char done, strike, multi; MsMet *m; } MsLaunch; /* nrv 0 Create, 1 Interval; iv mIntervalStep (-1 none) */
+static MsLaunch *msl; /* [nmsl] from the arena (game_init: ms_alloc) */
+static int nmsl;
+static void ms_alloc(void)
+{
+    static const char *const cls[3] = {"MeteorStrike", "MeteorStrikeEnvironment", "MeteorCannon"};
+    int t[3], n = 0, nm = 0;
+    for (int k = 0; k < 3; k++) { t[k] = scene_type(sc, cls[k]); n += count_type(cls[k], 0); }
+    nmsl = 0; msl = NULL;
+    if (!n || !scene_blob_g) return;
+    msl = mem_alloc(MEM_OBJECTS, (u32)n * sizeof *msl);
+    for (u32 i = 0; i < sc->nobjs && nmsl < n; i++) {
+        const Row *r = &sc->objs[i];
+        int k = 0;
+        while (k < 3 && (int)r->type != t[k]) k++;
+        u32 np = 0;
+        int cl;
+        const float *p = k < 3 && r->path >= 0 ? find_rail_of(scene_blob_g, r->zone, r->path, &np, &cl, 1) : NULL;
+        if (!p || np < 2) continue;
+        MsLaunch *L = &msl[nmsl++];
+        memset(L, 0, sizeof *L);
+        float sp = r->arg[0] > 0 ? (float)r->arg[0] : 10.0f, len = 0.0f; /* MeteorStrike::getSpeed */
+        for (u32 j = 0; j + 1 < np; j++) len += vlen(vsub(v3(p[3 * j + 3], p[3 * j + 4], p[3 * j + 5]), v3(p[3 * j], p[3 * j + 1], p[3 * j + 2]))); /* getRailTotalLength */
+        L->row = (short)i;
+        L->iv = (short)(r->arg[1] != -1 ? r->arg[1] * 60 : -1); /* getJMapInfoArg1NoInit, x 60 when set */
+        L->strike = k == 0;
+        L->multi = r->arg[2] != -1 && r->arg[2] != 0;
+        L->total = (short)(vlen(vsub(v3(p[3], p[4], p[5]), v3(p[0], p[1], p[2]))) / sp) + 1;
+        int c = L->strike && L->multi && L->iv > 0 ? (int)(len / (sp * L->iv)) + 2 : L->strike || L->iv < 0 ? 1 : 2;
+        L->n = (short)(c < MS_MAX ? c : MS_MAX);
+        nm += L->n;
+    }
+    MsMet *m = nm ? mem_alloc(MEM_OBJECTS, (u32)nm * sizeof *m) : NULL;
+    if (m) memset(m, 0, (u32)nm * sizeof *m);
+    for (int k = 0; k < nmsl; k++) { msl[k].m = m; m += msl[k].n; }
+}
+static MsLaunch *ms_of(int row)
+{
+    for (int k = 0; k < nmsl; k++) if (msl[k].row == row) return &msl[k];
+    return NULL;
+}
 static int kcl_query(V3 c, float radius, Hit *out, int max);
 static void meteor_rumble(V3 p, int cannon) /* startRumble: startRumbleWithShakeCameraWeak 1000 / 2000 (MeteorCannon 2500 / FLOAT_MAX) */
 {
     rumble_shake_weak(p, RUMBLE_STRONG, RUMBLE_MIDDLE, cannon ? 2500.0f : 1000.0f, cannon ? 3.4e38f : 2000.0f);
 }
-static V3 meteor_pos(const Inst *in, V3 *dir)
+static V3 meteor_pos(const Inst *in, int st, V3 *dir) /* getMovedPos: point 0 + mRailDir x mStepSize x st */
 {
     const float *p = in->meteor;
     V3 a = v3(p[0], p[1], p[2]), b = v3(p[3], p[4], p[5]);
     const Row *r = &sc->objs[in->row];
     *dir = vnorm(vsub(b, a));
-    return vadd(a, vmul(*dir, (r->arg[0] > 0 ? r->arg[0] : 10) * (float)row_step[in->row]));
+    return vadd(a, vmul(*dir, (r->arg[0] > 0 ? r->arg[0] : 10) * (float)st));
+}
+static int ms_clipped(V3 p) { float q[3] = {p.x, p.y, p.z}; return render_clip_judge(q, 200.0f, 1e9f); } /* isJudgedToClipFrustum(p, 200) */
+static void ms_appear(const Inst *in, MsMet *m, int st, int cannon) /* MeteorStrike::appear(step): hidden at getMovedPos(step), Move */
+{
+    V3 dir, p = meteor_pos(in, st, &dir);
+    m->st = m->start = (short)st; m->ph = 1; m->lv = 0;
+    if (cannon) se_start(SE_OJ_CANNON_SHELL_SHOOT, &p.x);
+}
+static int ms_create(const Inst *in, MsLaunch *L, int cannon) /* MeteorStrikeLauncher::create */
+{
+    MsMet *m = NULL;
+    for (int k = 0; k < L->n && !m; k++) if (!L->m[k].ph) m = &L->m[k]; /* getUnusedMeteorStrike */
+    if (!m) { L->create++; return 0; }
+    V3 dir;
+    if (!L->strike) { ms_appear(in, m, 0, cannon); return 1; }
+    if (L->multi) { if (ms_clipped(meteor_pos(in, 0, &dir))) ms_appear(in, m, 0, cannon); return 1; }
+    for (; L->create >= 0; L->create = (short)(L->iv > 0 ? L->create - L->iv : -1)) { /* (no interval: step 0 alone) */
+        if (L->create > L->total || !ms_clipped(meteor_pos(in, L->create, &dir))) continue;
+        ms_appear(in, m, L->create, cannon);
+        return 1;
+    }
+    L->create = 0;
+    return 0;
+}
+static void ms_move(const Inst *in, const MsLaunch *L, MsMet *m, int env, int cannon) /* MeteorStrike::exeMove / exeBreak */
+{
+    const Row *r = &sc->objs[in->row];
+    V3 c = msens.c, dir, p = meteor_pos(in, ++m->st, &dir);
+    V3 ahead = vadd(p, vmul(dir, r->arg[0] > 0 ? (float)r->arg[0] : 10.0f));
+    if (m->ph == 1) { if (!ms_clipped(ahead)) { m->ph = 3; se_start(SE_OJ_METEOR_FALL, &p.x); } } /* showModel */
+    else if (env && ms_clipped(ahead)) { m->ph = 0; return; } /* a shown Environment one out of the view: kill */
+    if (env) m->lv = se_level(SE_OJ_LV_METEOR_ENV_FLY, &p.x, m->lv);
+    Hit h[1];
+    int brk = 0;
+    float fm[16]; /* its effects' host: its place on the rail */
+    memcpy(fm, in->m, 64);
+    fm[12] = p.x; fm[13] = p.y; fm[14] = p.z;
+    if (m->ph == 3) fx_named("MeteorStrike", "MeteorStrike", fm, NULL, m); /* exeMove: emitEffect once shown, deleted at the break (initEffectKeeper(0, nullptr): the model's group for the three classes) */
+    if (!env && vlen(vsub(c, p)) < 90.0f + HIT_BODY_R) { /* attackSensor: sendMsgEnemyAttackStrong, Break */
+        mario_attack(ATK_STRONG, p);
+        brk = 1;
+    } else if (kcl_query(p, 80.0f, h, 1)) { /* isBindedGround */
+        m->ph = m->ph == 3 ? 4 : 0; /* a hidden one: kill */
+        if (m->ph) { /* emitEffectColumn: LavaColumn by the ground's attribute, on calcBreakPosture's matrix (the ground's normal up) */
+            float cm[16];
+            int fire = (h[0].attr & 0x3F) == 10; /* isBindedGroundDamageFire */
+            basis_matrix(cm, p, h[0].n, dir, 0);
+            fx_named("MeteorStrike", fire ? "LavaColumnAttrDamageFire" : "LavaColumnAttrDefault", cm, NULL, NULL);
+            if (fire) { se_start(SE_OJ_METEOR_FALL_MAGMA, &p.x); meteor_rumble(p, cannon); m->ph = 0; }
+            else brk = 1;
+        }
+    } else if (m->st >= L->total) m->ph = 0; /* isNoBind and isStep(mStepsLeft) */
+    if (brk) { /* exeBreak */
+        se_start(SE_OJ_METEOR_BREAK, &p.x); meteor_rumble(p, cannon);
+        fx_named("MeteorStrike", "MeteorStrikeBreak", fm, NULL, NULL);
+        m->ph = 0;
+        printf("meteor %d breaks after %d steps%c", in->row, m->st - m->start, 10);
+    }
 }
 
 static void update_meteor(void)
 {
-    V3 c = msens.c;
     FOR_KIND(i, meteor) {
         Inst *in = &insts[i];
-        if (!in->meteor || !row_shown(in->row)) continue;
-        const Row *r = &sc->objs[in->row];
-        unsigned short *t = &row_step[in->row];
-        signed char *ph = &row_turn[in->row];
-        if (*ph == 2) continue;
-        const char *cls = sc->types + 32 * r->type;
-        int env = strcmp(cls, "MeteorStrikeEnvironment") == 0, cannon = strcmp(cls, "MeteorCannon") == 0, end = 0;
-        if (*ph == 0) {
-            if (*t && ++*t < r->arg[1] * 60) continue;
-            *ph = 1; *t = 0;
-            if (cannon) se_start(SE_OJ_CANNON_SHELL_SHOOT, &in->m[12]); /* appear */
+        MsLaunch *L = in->meteor && row_shown(in->row) ? ms_of(in->row) : NULL;
+        if (!L) continue;
+        const char *cls = sc->types + 32 * sc->objs[in->row].type;
+        int env = strcmp(cls, "MeteorStrikeEnvironment") == 0, cannon = strcmp(cls, "MeteorCannon") == 0;
+        if (!L->done) { /* the launcher's nerves */
+            int st = L->step++;
+            if (L->nrv == 0) {
+                if (st == 0) L->create = 0;
+                if (ms_create(in, L, cannon)) { if (L->iv < 0) L->done = 1; else { L->nrv = 1; L->step = 0; } }
+            } else if (st == L->iv) { L->nrv = 0; L->step = 0; }
         }
-        ++*t;
-        V3 dir, p = meteor_pos(in, &dir), b = v3(in->meteor[3], in->meteor[4], in->meteor[5]);
-        V3 ahead = vadd(p, vmul(dir, r->arg[0] > 0 ? (float)r->arg[0] : 10.0f));
-        if (*ph == 1 && !render_clip_judge(&ahead.x, 200.0f, 1e9f)) { *ph = 3; se_start(SE_OJ_METEOR_FALL, &p.x); } /* showModel */
-        if (env) in->lv[0] = se_level(SE_OJ_LV_METEOR_ENV_FLY, &p.x, in->lv[0]);
-        Hit h[1];
-        int brk = 0;
-        float fm[16]; /* its effects' host: its place on the rail */
-        memcpy(fm, in->m, 64);
-        fm[12] = p.x; fm[13] = p.y; fm[14] = p.z;
-        if (*ph == 3) fx_named("MeteorStrike", "MeteorStrike", fm, NULL, in); /* exeMove: emitEffect once shown, deleted at the break (initEffectKeeper(0, nullptr): the model's group for the three classes) */
-        if (!env && vlen(vsub(c, p)) < 90.0f + HIT_BODY_R) {
-            mario_attack(ATK_STRONG, p);
-            printf("meteor %d hits Mario\n", in->row);
-            end = brk = 1;
-        } else if (vdot(vsub(p, b), dir) > 0)
-            end = 1;
-        else if (!env && kcl_query(p, 80.0f, h, 1)) {
-            printf("meteor %d breaks on the ground after %d steps\n", in->row, *t);
-            end = 1;
-            if (*ph == 3) { /* emitEffectColumn: LavaColumn by the ground's attribute, on calcBreakPosture's matrix (the ground's normal up) */
-                float cm[16];
-                int fire = (h[0].attr & 0x3F) == 10; /* isBindedGroundDamageFire */
-                basis_matrix(cm, p, h[0].n, dir, 0);
-                fx_named("MeteorStrike", fire ? "LavaColumnAttrDamageFire" : "LavaColumnAttrDefault", cm, NULL, NULL);
-                if (fire) se_start(SE_OJ_METEOR_FALL_MAGMA, &p.x); else brk = 2;
-            }
-            if (*ph == 3 && brk != 2) meteor_rumble(p, cannon);
-        }
-        if (*ph == 3 && env && !end && render_clip_judge(&ahead.x, 200.0f, 1e9f)) end = 1; /* exeMove: a shown Environment one out of the screen is killed */
-        if (brk) { /* exeBreak */
-            se_start(SE_OJ_METEOR_BREAK, &p.x); meteor_rumble(p, cannon);
-            fx_named("MeteorStrike", "MeteorStrikeBreak", fm, NULL, NULL);
-        }
-        if (end) {
-            *ph = r->arg[1] > 0 ? 0 : 2;
-            *t = 1; /* the interval counts from 1 */
-        }
+        for (int k = 0; k < L->n; k++) if (L->m[k].ph) ms_move(in, L, &L->m[k], env, cannon);
     }
 }
 
@@ -50818,10 +50886,11 @@ static int obj_reflect(V3 p)
     }
     FOR_KIND(i, meteor) { /* MeteorStrike / MeteorCannon falling: its body (90); an Environment one has no sensor */
         const Inst *in = &insts[i];
-        if (!in->meteor || !row_shown(in->row) || (row_turn[in->row] != 1 && row_turn[in->row] != 3)) continue;
-        if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "MeteorStrikeEnvironment")) continue;
+        const MsLaunch *L = in->meteor && row_shown(in->row) ? ms_of(in->row) : NULL;
+        if (!L || !strcmp(sc->types + 32 * sc->objs[in->row].type, "MeteorStrikeEnvironment")) continue;
         V3 dir;
-        if (vlen(vsub(p, meteor_pos(in, &dir))) <= 90.0f + 30.0f) return 2;
+        for (int k = 0; k < L->n; k++) /* (hidden ones too: their sensor is on) */
+            if (L->m[k].ph && vlen(vsub(p, meteor_pos(in, L->m[k].st, &dir))) <= 90.0f + 30.0f) return 2;
     }
     for (int i = 0; i < ninsts; i++) { /* PressureBase (WaterPressure, FirePressure(Radiate)): body 70 at 30 up, cannon 70 at
                                         * (40, 0, 0) of its Cannon1 joint (joint 1) */
@@ -64778,25 +64847,28 @@ void game_draw(void)
             inst_draw(in, in->md, cm);
             continue;
         }
-        if (in->meteor) { /* falling along its rail, turning about its x */
-            if (row_turn[in->row] != 1 && row_turn[in->row] != 3) continue;
-            V3 dir, p = meteor_pos(in, &dir), up = up_at(p, v3(0, 1, 0));
-            if (strcmp(sc->types + 32 * sc->objs[in->row].type, "MeteorStrikeEnvironment")) { /* exeMove (bound ones): cShadowRadius 120 grown
-                * over its last cShowShadowFrame 150 steps (setShadowVolumeSphereRadius getLinerValue), dropped 3000, drawn while hidden */
-                const float *mp = in->meteor;
-                float sp = sc->objs[in->row].arg[0] > 0 ? (float)sc->objs[in->row].arg[0] : 10.0f;
-                int total = (int)(vlen(vsub(v3(mp[3], mp[4], mp[5]), v3(mp[0], mp[1], mp[2]))) / sp) + 1, st = row_step[in->row] - 1;
-                int fr = total > 150 ? st + 150 - total : st;
-                if (fr >= 0) { float rr = 120.0f * fr / (total < 150 ? total : 150); draw_shadow(p, up, dir, rr, rr, 0.0f, 50.0f, 3000.0f); }
+        if (in->meteor) { /* its meteors falling along its rail, turning about their x */
+            const MsLaunch *L = ms_of(in->row);
+            for (int k = 0; L && k < L->n; k++) {
+                const MsMet *mm = &L->m[k];
+                if (!mm->ph) continue;
+                V3 dir, p = meteor_pos(in, mm->st, &dir), up = up_at(p, v3(0, 1, 0));
+                int n = mm->st - mm->start - 1, left = L->total - mm->start; /* getNerveStep, mStepsLeft */
+                if (strcmp(sc->types + 32 * sc->objs[in->row].type, "MeteorStrikeEnvironment")) { /* exeMove (bound ones): cShadowRadius 120 grown
+                    * over its last cShowShadowFrame 150 steps (setShadowVolumeSphereRadius getLinerValue), dropped 3000, drawn while hidden */
+                    int fr = left > 150 ? n + 150 - left : n;
+                    if (fr >= 0) { float rr = 120.0f * fr / (left < 150 ? left : 150); draw_shadow(p, up, dir, rr, rr, 0.0f, 50.0f, 3000.0f); }
+                }
+                if (mm->ph != 3) continue; /* appear: hideModel until isInScreen */
+                float cm[16], rot[16], a = -7.5f * (n + 1) * 0.0174533f, tmp[16];
+                basis_matrix(tmp, p, fabsf(vdot(up, dir)) > 0.99f ? vnorm(vcross(dir, v3(1, 0, 0))) : up, dir, 0);
+                mat_identity(rot);
+                rot[5] = rot[10] = cosf(a);
+                rot[6] = sinf(a); rot[9] = -rot[6];
+                mat_mul(cm, tmp, rot);
+                for (int j = 0; j < 12; j++) if (j % 4 != 3) cm[j] *= in->s;
+                inst_draw(in, in->md, cm);
             }
-            float cm[16], rot[16], a = -7.5f * row_step[in->row] * 0.0174533f, tmp[16];
-            basis_matrix(tmp, p, fabsf(vdot(up, dir)) > 0.99f ? vnorm(vcross(dir, v3(1, 0, 0))) : up, dir, 0);
-            mat_identity(rot);
-            rot[5] = rot[10] = cosf(a);
-            rot[6] = sinf(a); rot[9] = -rot[6];
-            mat_mul(cm, tmp, rot);
-            for (int j = 0; j < 12; j++) if (j % 4 != 3) cm[j] *= in->s;
-            inst_draw(in, in->md, cm);
             continue;
         }
         if (in->kiraira) { /* drifting, facing Mario within 1500; hidden while Dead */
