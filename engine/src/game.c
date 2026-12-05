@@ -11591,8 +11591,8 @@ static int cocoon_update(Player *m)
  * walkers it touches (JetTurtleAttack: Unizos too) and is gone (reset) on a wall, after sResetStep (300, arg1 0: 480)
  * frames or 10000 from home; then it is back at home (Restart). jet.phase 1 held, 2 thrown. In water Mario jets with it
  * (MarioSwim) and dropJet throws it along his swim front; a red or golden one homes on a SearchTurtle member (exeThrowing,
- * the eye's attackSensor), it bounds off Rebound faces and bends to the gravity. ponytail: held at his hands' place as on
- * land
+ * the eye's attackSensor), it bounds off Rebound faces and bends to the gravity. Held at his HandR (updateTakingPosition:
+ * the hand's place + his velocity, its rotation). ponytail: the land take's CarryStart null animation not followed
  * attackSensor: the first walker taking its ACTMES_JET_TURTLE_ATTACK (a HitAll: walkers die, Unizo doBreak, Gesso
  * knockOut, Poihana tryShock + stopSceneForDefaultHit 3, Snakehead TurtleDown) ends it: shakeCameraWeak, reset(0);
  * a wall too; sResetStep: reset(1) past 5000 from home, else reset(0); past 10000 reset(1). reset: Explosion /
@@ -16949,6 +16949,8 @@ static void update_candles(void)
 static void kr_star(Kuribo *k, int fire);
 static int cage_jet_hit(V3 p, float rad);
 static int jet_attack_inst(int i); /* (after statics.inc) */
+static V3 mario_joint_at(int j, V3 o);
+#define JET_HANDR 27 /* JOINT_HANDR: MarioActor's _498, the FixedPosition at his HandR (0, 0, 0) */
 static short jet_binds[8]; static int njet_binds; /* the instances of the shell's bound planes (getBindedPlaneSensor), -1 the map */
 static int rb_shot(V3 p, float rad, int shell);
 static int kr_jet(Kuribo *k), kr_pursuing(const Kuribo *k);
@@ -17366,7 +17368,7 @@ static void update_jets(void)
                 se_start(SE_SY_GET_TURTLE_JET, NULL);
                 if (!in_water(in->head, mario->up, &dep)) mario_se(SE_PV_CATCH);
             }
-            in->head = vadd(vadd(mario->pos, vmul(mario->face, 70.0f)), vmul(mario->up, 60.0f));
+            in->head = vadd(mario_joint_at(JET_HANDR, v3(0, 0, 0)), mario->vel); /* updateTakingPosition: _494 (_498) + his velocity */
             /* exeThrowWait: SwimFlutterboard and SwimBubble / SwimBubbleRed in the water mode, else CarryWait */
             obj_play(in, swimming ? "swimflutterboard" : "carrywait", 1, 0);
             if (swimming) {
@@ -17386,6 +17388,14 @@ static void update_jets(void)
                 printf("jet turtle row %d: thrown" "\n", in->row);
             }
             jet_place(in);
+            if (jet.phase == 1) { /* _494->copyRotate: his hand's rotation */
+                V3 h0 = mario_joint_at(JET_HANDR, v3(0, 0, 0)), ax[3];
+                for (int a = 0; a < 3; a++) {
+                    ax[a] = vsub(mario_joint_at(JET_HANDR, v3(a == 0, a == 1, a == 2)), h0);
+                    ax[a] = vlen(ax[a]) > 1e-6f ? vnorm(ax[a]) : v3(a == 0, a == 1, a == 2);
+                    in->m[4 * a] = ax[a].x * in->s; in->m[4 * a + 1] = ax[a].y * in->s; in->m[4 * a + 2] = ax[a].z * in->s;
+                }
+            }
             jet.row = in->row; jet.head = in->head; jet.vel = in->hvel;
             continue;
         }
@@ -17531,7 +17541,7 @@ static void update_jets(void)
         }
         if (jpull.row == in->row) {
             int st = jpull.t++, take = 0;
-            V3 tp = vadd(vadd(mario->pos, vmul(mario->face, 70.0f)), vmul(mario->up, 60.0f)); /* getPlayerTakePos (as held) */
+            V3 tp = mario_joint_at(JET_HANDR, v3(0, 0, 0)); /* getPlayerTakePos: _494's place */
             if (!jpull.d) { /* TakenReserve (exeWait): SpinBlur / SpinBlurRed / SpinBlurGold; from step 120 its velocity
                              * turned to him by (step - 120) / 120; reset(0) at 300 */
                 static const char *const sb[3] = {"SpinBlur", "SpinBlurRed", "SpinBlurGold"};
