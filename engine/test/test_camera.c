@@ -168,6 +168,36 @@ int main(void)
         }
         camera_ground = NULL;
     }
+    { /* CAM_INNER_CYLINDER (HeavenlyBeachGalaxy's c:0385: dist 3000, angleA 0.796, axis -X, up.x 1): Mario walks round
+       * the inside of a tube of radius 2000 along X, his up inward; once its watch height has settled the eye stays
+       * dist from the watch point, which stays near him */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_INNER_CYLINDER; c.dist = 3000; c.angle_a = 0.796f; c.axis[0] = -1; c.up[0] = 1; c.woffset[1] = 100;
+        c.camint = 0; c.fovy = 45;
+        CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+        CamTarget t = {v3(0, -2000, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        camera_ground = fake_ground;
+        camera_reset();
+        camera_init(&c, 1, &all, 1, NULL, &t);
+        for (int f = 0; f < 300; f++) {
+            float a = f * 0.005f;
+            t.pos = v3(f * 3.0f, -2000 * cosf(a), 2000 * sinf(a));
+            t.up = vmul(vnorm(v3(0, t.pos.y, t.pos.z)), -1.0f);
+            t.front = v3(0, sinf(a), cosf(a));
+            fake_ground_at = t.pos;
+            camera_update(&t);
+            V3 e, w, u;
+            float fov;
+            camera_pose(&e, &w, &u, &fov);
+            if (f > 150 && !(fabsf(vlen(vsub(e, w)) - 3000) < 100 && vlen(vsub(w, t.pos)) < 400 && fabsf(vlen(u) - 1) < 0.01f)) {
+                printf("inner cylinder frame %d: eye %g %g %g watch %g %g %g mario %g %g %g\n", f, e.x, e.y, e.z, w.x, w.y,
+                       w.z, t.pos.x, t.pos.y, t.pos.z);
+                return 1;
+            }
+        }
+        camera_ground = NULL;
+    }
     printf("test_camera ok\n");
     return 0;
 }

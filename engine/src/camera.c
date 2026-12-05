@@ -415,6 +415,7 @@ static V3 it_pos;                /* CameraInwardTower::mPos (the last watch poin
 static float it_angle_y;         /* CameraInwardTower::mAngleY */
 static int it_resetting;         /* CameraInwardTower::mIsResetting */
 static V3 gr_last;               /* CameraGround::mLastWatchPoint (zone frame) */
+static V3 ic_last;               /* CameraInnerCylinder::mLastWatchPoint (world) */
 /* CameraLocalUtil::makeWatchPoint moved onto the target's ground pos (CameraGround, CameraInnerCylinder), in the zone
  * frame */
 static V3 ground_watch(const CamTarget *t, V3 w)
@@ -785,6 +786,38 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *watch = w;
         *eye = pose_m ? to_local(pose_m, e, 1) : e;
         *up = pose_m ? to_local(pose_m, vec(p->up), 0) : vec(p->up);
+        break;
+    }
+    case CAM_INNER_CYLINDER: { /* CameraInnerCylinder.cpp (CamTranslatorInnerCylinder: axis normalized, Z when zero;
+                                * angleA, angleB, dist, up.x the side rate), in the zone frame as its calc (the
+                                * inverted zone matrix). The watch point on the ground pos, its height along the
+                                * target's up eased 0.05 a frame from the last one: always, its reset clearing
+                                * mIsNotInitialized as the constructor does (as decompiled), the last one kept from
+                                * its last use. Its part along the side (Y x axis) scaled by up.x; the eye dist along
+                                * the frame (side, axis x side, axis) at the watch point turned about its Y by
+                                * -angleB (side . the ground's out line) and about its X by angleA (up . it); the up
+                                * the zone's Y. Its early returns (calc's nullptr) keep the eye and up */
+        V3 wt_up = world_t->up, wt_pos = world_t->pos;
+        w = ground_watch(t, w);
+        V3 ww = pose_m ? to_world(pose_m, w, 1) : w;
+        float prev = vdot(wt_up, vsub(ic_last, wt_pos)), now = vdot(wt_up, vsub(ww, wt_pos));
+        ww = vadd(wt_pos, vmul(wt_up, now * 0.05f + prev * 0.95f));
+        ic_last = ww;
+        w = pose_m ? to_local(pose_m, ww, 1) : ww;
+        *eye = type_eye;
+        *up = type_up;
+        V3 axis = vec(p->axis), gl = ground_watch(t, t->pos);
+        axis = near_zero(axis) ? v3(0, 0, 1) : vnorm(axis);
+        V3 front = vtangent(vsub(gl, vec(p->wpoint)), axis), side = vcross(Y, axis);
+        if (near_zero(front) || near_zero(side)) break;
+        front = vnorm(front);
+        side = vnorm(side);
+        V3 cu = vcross(axis, side), wd = vsub(w, gl), ws = vmul(side, vdot(side, wd));
+        w = vadd(vadd(vmul(ws, p->up[0]), vsub(wd, ws)), gl);
+        float a = p->angle_a * vdot(cu, front), b = -p->angle_b * vdot(side, front);
+        V3 l = polar(p->dist, -a, b); /* rotY(b) rotX(a) (0, 0, dist) */
+        *eye = vadd(w, vadd(vadd(vmul(side, l.x), vmul(cu, l.y)), vmul(axis, l.z)));
+        *up = Y;
         break;
     }
     case CAM_INWARD_SPHERE: { /* CameraInwardSphere.cpp (CamTranslatorInwardSphere: angleA the least distance, dist
