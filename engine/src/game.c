@@ -46972,7 +46972,7 @@ static void update_arrows(void)
  * step where it has one), the stop SE and a type 2's riddle chime at that step, rumblePadMoving; at isDone
  * rumblePadStop, shakeStopCamera, stopShakingCameraMoving; HeavenlyBeachUnderRock's moving SE on in Done.
  * A SimpleMapObj with a moving SE (stage_se kind S) plays it always (MapObjActor::control: no rail mover, rotator or
- * rail rotator). ponytail: no event camera */
+ * rail rotator). AnmModelSwitchMoveEventCamera: its CameraSetId's actor camera through Move, done at its frames */
 static int obj_start(const Inst *in, const char *clip) /* tryStartAllAnim: the clip, looping as its BCK says */
 {
     if (!in->anim) return 0;
@@ -47047,7 +47047,11 @@ static void update_anmmodels(void)
             if (*st == 1) { /* the first step */
                 stage_edge(in, 0, 0);
                 if (cam >= 0 && stage_cam[cam].in > 0.0f) camera_shake_infinity(in, stage_cam[cam].in, stage_cam[cam].sp);
+                if (in->anmmodel == 5 && row_camset[in->row] != -1) /* AnmModelSwitchMoveEventCamera::startInner: startActorCameraNoTarget */
+                    camera_actor_start(sc->types + 32 * r->type, "", (unsigned short)row_camset[in->row], vnorm(v3(in->m[4], in->m[5], in->m[6])),
+                                       vnorm(v3(in->m[8], in->m[9], in->m[10])), v3(in->m[12], in->m[13], in->m[14]));
             }
+            int cf = in->anmmodel == 5 && row_camset[in->row] != -1 ? camera_actor_frames(sc->types + 32 * r->type, "", (unsigned short)row_camset[in->row]) : 0;
             if (k >= 0) {
                 int steps = stage_se[k].steps, step = *st - 1;
                 if (stage_se[k].mv && (steps <= 0 || step < steps)) in->lv[0] = se_level(stage_se[k].mv, &in->m[12], in->lv[0]);
@@ -47057,7 +47061,8 @@ static void update_anmmodels(void)
                 }
                 if (stage_se[k].pad[1] >= 0) pad_rumble(stage_se[k].pad[1]); /* rumblePadMoving */
             }
-            if (!in->anim || (in->anim->done && !in->anim->loop)) { /* isDone */
+            if (cf > 0 ? *st - 1 >= cf : !in->anim || (in->anim->done && !in->anim->loop)) { /* isDone (EventCamera: its camera's frames) */
+                if (in->anmmodel == 5 && row_camset[in->row] != -1) camera_event_stop(); /* stopInner: endActorCamera */
                 if (cam >= 0) { /* rumblePadStop, shakeStopCamera, stopShakingCameraMoving */
                     float d = vlen(vsub(mario->pos, v3(in->m[12], in->m[13], in->m[14])));
                     if (k >= 0 && stage_se[k].pad[2] >= 0 &&
