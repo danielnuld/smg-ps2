@@ -527,7 +527,7 @@ static MemMark base_mark;
 #define READ_STEP (32 << 10) /* ~4.5 ms of host: read per frame; 3 MB fits a 300-frame flight */
 static struct {
     int active;                        /* a target set is being read */
-    u32 z;                             /* next stage to read */
+    u32 z;                             /* the stage being read (pend_step picks the first without its buf) */
     unsigned char full[64];
     const u8 *buf[64];
     Pack f;           /* f.f != NULL while a pack is being read */
@@ -554,14 +554,35 @@ static void pend_cancel(void)
 #endif
     if (pend.f.f) pack_close(&pend.f);
     if (pend.cur) pk_free(pend.cur);
-    for (u32 z = 0; z < pend.z && z < nzones; z++)
+    for (u32 z = 0; z < nzones; z++)
         if (pend.buf[z] && pend.buf[z] != zone_files[z]) pk_free(pend.buf[z]);
     memset(&pend, 0, sizeof pend);
 }
 
+/* A new target set: the packs already read (or being read) that it still takes are kept, the others let go. A target
+ * that changed mid-read (Mario passing zones in a flight) used to throw the whole read away and start again: on the
+ * console's slow disc the landing's zones then came after him (EggStar 3) */
 static void pend_start(const unsigned char *full)
 {
-    pend_cancel();
+    if (!pend.active) {
+        memset(&pend, 0, sizeof pend);
+    } else {
+        if ((pend.f.f || pend.cur) && pend.full[pend.z] != full[pend.z]) { /* the pack being read: not wanted now */
+#ifdef DISC
+            if (pend.flight) cd_wait(); /* (its read must land, or be broken, before its buffer goes) */
+            pend.flight = 0;
+#endif
+            if (pend.f.f) pack_close(&pend.f);
+            if (pend.cur) pk_free(pend.cur);
+            pend.cur = NULL;
+            pend.off = 0;
+        }
+        for (u32 z = 0; z < nzones; z++)
+            if (pend.buf[z] && pend.full[z] != full[z]) {
+                if (pend.buf[z] != zone_files[z]) pk_free(pend.buf[z]);
+                pend.buf[z] = NULL;
+            }
+    }
     pend.active = 1;
     memcpy(pend.full, full, 64);
 }
@@ -630,11 +651,11 @@ static int pend_evict(void)
 {
     int n = 0;
     for (u32 z = 0; z < nzones; z++)
-        if (zone_files[z] && (z < pend.z ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) n++;
+        if (zone_files[z] && (pend.buf[z] ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) n++;
     if (!n) return 0;
     zones_drop();
     for (u32 z = 0; z < nzones; z++)
-        if (zone_files[z] && (z < pend.z ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) {
+        if (zone_files[z] && (pend.buf[z] ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) {
             pk_free(zone_files[z]);
             zone_files[z] = NULL;
         }
@@ -648,7 +669,7 @@ static int pend_evict_all(void)
     int n = 0;
     if (pend.f.f) pack_close(&pend.f);
     for (u32 z = 0; z < nzones; z++) {
-        if (z < pend.z && pend.buf[z] && pend.buf[z] != zone_files[z]) { pk_free(pend.buf[z]); n++; }
+        if (pend.buf[z] && pend.buf[z] != zone_files[z]) { pk_free(pend.buf[z]); n++; }
         if (zone_files[z]) { pk_free(zone_files[z]); n++; }
         pend.buf[z] = zone_files[z] = NULL;
     }
@@ -667,14 +688,17 @@ static int pend_step(u32 budget)
     char path[160];
     u32 sz;
     const u8 *zn = blob_chunk(scene_blob, "ZONE", &sz);
-    while (pend.z < nzones) {
+    for (;;) {
+        if (!pend.f.f && !pend.cur) { /* the next stage not read: the first without its buffer */
+            for (pend.z = 0; pend.z < nzones; pend.z++) {
+                if (pend.buf[pend.z]) continue; /* (read before the target last changed) */
+                if (!zone_files[pend.z] || pend.full[pend.z] != zone_full[pend.z]) break;
+                pend.buf[pend.z] = zone_files[pend.z]; /* unchanged: kept */
+            }
+            if (pend.z >= nzones) return 1;
+        }
         u32 z = pend.z;
         if (!pend.f.f && !pend.cur) {
-            if (zone_files[z] && pend.full[z] == zone_full[z]) { /* unchanged: keep it */
-                pend.buf[z] = zone_files[z];
-                pend.z++;
-                continue;
-            }
             snprintf(path, sizeof path, "%s/%s%s", scen, (const char *)(zn + 4 + 56 * z),
                      pend.full[z] ? ".bin" : ".low.bin");
             if (!pack_open(&pend.f, path)) {
@@ -722,8 +746,15 @@ static int pend_step(u32 budget)
             pend.f.pos += pend.flight;
             pend.bytes += pend.flight;
             pend.flight = 0;
-            if (!all) budget = 0; /* one read per frame */
-        } else if (budget && !all && pend.off < pend.size) { /* start the next one, poll it later */
+            audio_feed(); /* the music's read first if it wants one (audio.c starts its reads only on an idle drive) */
+        }
+        if (budget && !all && pend.off < pend.size) { /* the next one started at once, not a frame later (that idle
+                                                         * frame halved the background rate: the console's disc then
+                                                         * lagged a flight), polled later; the drive busy (the music's
+                                                         * read): next frame, after 2 s anyway (cd_wait breaks a stuck one) */
+            static u32 busy;
+            if (sceCdSync(1) && ++busy < 120) return 0;
+            busy = 0;
             u32 n = pend.size - pend.off < budget ? pend.size - pend.off : budget;
             if (!cd_read(pend.f.base + pend.off / SECTOR, PACK_ALLOC(n) / SECTOR, pend.cur + pend.off, 0)) {
                 render_fatal("packs: read error" "\n");
@@ -736,7 +767,6 @@ static int pend_step(u32 budget)
             pack_close(&pend.f);
             pend.buf[z] = pend.cur;
             pend.cur = NULL;
-            pend.z++;
             continue;
         }
 #endif
@@ -753,10 +783,8 @@ static int pend_step(u32 budget)
             pack_close(&pend.f);
             pend.buf[z] = pend.cur;
             pend.cur = NULL;
-            pend.z++;
         }
     }
-    return 1;
 }
 
 /* Swap to the pending zone (its packs all read): drop the zone models, textures and chains, parse the packs. */
