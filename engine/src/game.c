@@ -43236,8 +43236,9 @@ static void rbm_group_nerve(int row, int nrv) /* sendMsgToGroupMember ACTMES_GRO
  * round the head's Y 64 off (appearFromGuarder: LaunchFromGuarder), held there until step sOpen 70, then sent at the
  * baby speed (arg1: 16, 8, 4) along their way, LAUNCH_BABY; Close (its clip, SHUTTER_CLOSE level SE), Inter. The hops
  * as JumpBeamer's, the shake level SE in HopStart / HopWait, its babies out killed at HopStart's step 10.
- * ponytail: no Hit clip at a staggering Mario (no such state in the port's Mario), its body's enemy attack on babies
- * not its own, the Green / OnAndOff BRKs, its shadow radius */
+ * Its body attacks the walkers it touches but its babies out (bg_enemy_hit on a Begoman: they bounce off it), its Hit
+ * clip in Wait when one is off the ground. ponytail: no Hit clip at a staggering Mario (no such state in the port's
+ * Mario), the Green / OnAndOff BRKs, its shadow radius */
 static int jg_babies(int row, int *out) /* mBabies: the walkers it hosts (host -2) */
 {
     int n = 0;
@@ -43472,6 +43473,15 @@ static void update_rbeamers(void)
             V3 out = vtangent(vsub(mc, body), mario->up);
             float l = vlen(out), want = br + 35.0f;
             if (vlen(vsub(mc, body)) < br + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
+            for (int w = 0; jg && w < nkuribo; w++) { /* JumpGuarder::attackSensor: sendMsgEnemyAttack on an enemy not among its babies out (isHit) */
+                Kuribo *e = &kuribo[w];
+                int out_now = 0, bego = e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOSPRING || e->kind == WALK_BEGOBABY;
+                for (int a = 0; a < o->nact; a++) out_now |= o->act[a] == w;
+                if (out_now || e->state == KURIBO_DEAD || !row_shown(e->row)) continue;
+                if (vlen(vsub(bego ? bg_body(e) : vadd(e->pos, vmul(e->up, 50.0f)), body)) >= br + (bego ? bg_r(e) * w_scale(e) : 60.0f)) continue;
+                if (bego) bg_enemy_hit(e, body, br); else walker_blow(e, body);
+                if (o->nrv == RB_WAIT && !e->on_ground) { obj_play(in, "Hit", 0, 0); se_start(SE_EM_JGUARDER_HIT, &in->m[12]); } /* its receiver off the ground */
+            }
             continue;
         }
         /* the beamer's own sensors: its head hurts, its body pushes */
