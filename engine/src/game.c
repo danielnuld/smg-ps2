@@ -3313,15 +3313,10 @@ void game_init(const Scene *s, const unsigned char *blob)
     for (u32 i = 0; i < s->nobjs; i++) {
         const Row *r = &s->objs[i];
         int c0 = ic, p0 = ip, s0 = is;
-        if (r->type == t_furplanet && !fur_done++) { fur_map_draws(); fur_map_draws(); }
-        if (r->type == t_tico0 || r->type == t_tico0b) mr_random(); /* Tico::initBase: startAction Wait, setBckFrameAtRandom
-                                                                     * (the engine starts its Wait at 0) */
-        if (r->type == t_follow && nfollows < MAX_FOLLOWS) { /* StarPieceFollowGroup::init: mNumPiecesTotal (arg0, else 6)
-                                                            * new StarPieces, initWithoutIter: a random colour each */
-            int f = nfollows++, n = r->arg[0] != -1 ? r->arg[0] : 6;
+        if (r->type == t_follow && nfollows < MAX_FOLLOWS) { /* StarPieceFollowGroup::init (its colours: place_draws) */
+            int f = nfollows++;
             memset(&follows[f], 0, sizeof follows[0]);
             follows[f].row = (int)i;
-            for (int j = 0; j < n; j++) { int c = mr_random_i(0, PIECE_COLOURS); if (j < FOLLOW_N) follows[f].col[j] = (signed char)c; }
         }
         if (r->type == t_coin || r->type == t_replica) { coins[ic].pos = row_pos(r); coins[ic++].alive = 1; }
         else if (r->type == t_shellcoin) { coins[ic].pos = row_pos(r); coins[ic++].alive = PICK_GONE; } /* update_shellfish shows it */
@@ -3343,8 +3338,6 @@ void game_init(const Scene *s, const unsigned char *blob)
             kuribo[ik].row = i;
             kuribo[ik].up = up_at(kuribo[ik].pos, v3(0, 1, 0));
             kuribo[ik].jc = 1; /* Unizo::appear: mJumpCount sJumpNow */
-            if (kuribo[ik].kind == WALK_BUTTERFLY) kuribo[ik].from = mr_random(); /* Butterfly::init's setBckFrameAtRandom: its
-                                                                                * getRandom now, the frame at its first update */
             kuribo[ik++].state = strcmp(s->types + 32 * r->type, "ChildIceMeramera") ? KURIBO_WALK : KURIBO_DEAD; /* IceMerameraKing::init: its children makeActorDead */
             for (int f = 0, boss = ik - 1; kuribo[boss].kind == WALK_BBEGO && f < BB_FOLLOWERS; f++) { /* BossBegoman::init: its followers, makeActorDead */
                 memset(&kuribo[ik], 0, sizeof(Kuribo));
@@ -3404,11 +3397,11 @@ void game_init(const Scene *s, const unsigned char *blob)
             for (int k = c0; k < ic; k++) coins[k].alive = PICK_WAIT;
             for (int k = p0; k < ip; k++) purple[k].alive = PICK_WAIT;
         }
-        for (int k = s0; k < is; k++) { /* StarPiece::init: arg3 if 0..5, else random; a StarPieceGroup's / StarPieceFlow's
-                                         * pieces (initAndSetFloatingFromGroup / initAndSetRailMoveFromGroup) run it on
-                                         * the group's placement: its arg3 */
+        for (int k = s0; k < is; k++) { /* StarPiece::init: arg3 if 0..5, else random (place_draws); a StarPieceGroup's /
+                                         * StarPieceFlow's pieces (initAndSetFloatingFromGroup / initAndSetRailMoveFromGroup)
+                                         * run it on the group's placement: its arg3 */
             pieces[k].row = i;
-            piece_col[k] = r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : mr_random_i(0, PIECE_COLOURS);
+            piece_col[k] = r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS ? r->arg[3] : 0;
         }
     }
     npurple = ip;
@@ -3601,19 +3594,49 @@ void game_init(const Scene *s, const unsigned char *blob)
             if (plant_first[i] < 0) continue;
             Plant *g = &plants[plant_first[i]];
             int n = plant_count(&s->objs[i]), stone = stone_row(&s->objs[i]), items = stone ? 0 : s->objs[i].arg[1] > 0 ? s->objs[i].arg[1] : 0;
-            for (int k = 0; k < n; k++) g[k].item = k < items;
-            for (int k = 0; k < n && !stone; k++) {
-                int j = mr_random_i(0, (k + 1)), t = g[k].item;
-                g[k].item = g[j].item; g[j].item = t;
-            }
+            for (int k = 0; k < n; k++) g[k].item = k < items; /* (shuffled in place_draws) */
             for (int k = 0; k < n; k++) { g[k].nrv = PL_WAIT; g[k].step = 0; g[k].touch = 3; }
-            pgroups[i].hint_t = stone ? 0 : mr_random_i(3, 10) * 10; /* MR::getRandom(3, 10) * 10 */
+            pgroups[i].hint_t = 0;
             pgroups[i].hint_i = 0;
         }
     }
-    { /* Plant::init (the beanstalk): its PlantStalk's grow speed and time, a draw per leaf (vine_of) */
-        int ty = scene_type(s, "Plant");
-        for (u32 i = 0; ty >= 0 && i < s->nobjs; i++) if ((int)s->objs[i].type == ty) vine_of((int)i);
+    /* StageDataHolder::initPlacement: the rows' init draws in the order the original makes them (the CORD chunk:
+     * tools/placeorder.py; row order in older packs), after Mario's (above). Good Egg 1: StarPiece / StarPieceGroup,
+     * CutBushGroup, Butterfly, StarPieceFollowGroup, Tico (94), FlowerGroup (30), ... DinoPackunBattlePlanet's fur last */
+    u32 ncord = 0;
+    const unsigned short *cord = (const unsigned short *)blob_chunk(blob, "CORD", &ncord);
+    if (cord && (ncord < 4 + 2 * s->nobjs || *(const u32 *)cord != s->nobjs)) cord = NULL; /* (u32 n, n x u16 row) */
+    if (cord) cord += 2;
+    {
+        int t_plant = scene_type(s, "Plant");
+        for (u32 q = 0; q < s->nobjs; q++) {
+            u32 i = cord ? cord[q] : q;
+            const Row *r = &s->objs[i];
+            int t = r->type;
+            if (t == t_furplanet && !fur_done++) { fur_map_draws(); fur_map_draws(); } /* FurPlanetMap::init */
+            if (t == t_tico0 || t == t_tico0b) mr_random(); /* Tico::initBase: startAction Wait, setBckFrameAtRandom (the
+                                                             * engine starts its Wait at 0) */
+            if (t == t_follow) /* StarPieceFollowGroup::init: mNumPiecesTotal (arg0, else 6) new StarPieces, initWithoutIter:
+                                * a random colour each */
+                for (int f = 0; f < nfollows; f++) if (follows[f].row == (int)i)
+                    for (int j = 0, n = r->arg[0] != -1 ? r->arg[0] : 6; j < n; j++) {
+                        int c = mr_random_i(0, PIECE_COLOURS);
+                        if (j < FOLLOW_N) follows[f].col[j] = (signed char)c;
+                    }
+            if (t == t_bfly) /* Butterfly::init's setBckFrameAtRandom: its getRandom now, the frame at its first update */
+                for (int k = 0; k < ik; k++) if (kuribo[k].row == (int)i && kuribo[k].kind == WALK_BUTTERFLY) kuribo[k].from = mr_random();
+            if ((t == t_piece || t == t_spg || t == t_flow) && !(r->arg[3] >= 0 && r->arg[3] < PIECE_COLOURS))
+                for (int k = 0; k < is; k++) if (pieces[k].row == (int)i) piece_col[k] = (signed char)mr_random_i(0, PIECE_COLOURS);
+            if (plant_first[i] >= 0 && !stone_row(r)) { /* PlantGroup::initMember's shuffle, init's mHintTimer */
+                Plant *g = &plants[plant_first[i]];
+                for (int k = 0, n = plant_count(r); k < n; k++) {
+                    int j = mr_random_i(0, (k + 1)), it = g[k].item;
+                    g[k].item = g[j].item; g[j].item = it;
+                }
+                pgroups[i].hint_t = mr_random_i(3, 10) * 10; /* MR::getRandom(3, 10) * 10 */
+            }
+            if (t_plant >= 0 && t == t_plant) vine_of((int)i); /* Plant::init: its PlantStalk's grow speed and time, a draw per leaf */
+        }
     }
     /* MR::createStarPiece (GameScene::init after the placement): StarPieceDirector's 70 pieces, initWithoutIter: a
      * colour drawn each (getDeadStarPiece sets mColorIndex's over it: the engine keeps none) */
@@ -3624,7 +3647,8 @@ void game_init(const Scene *s, const unsigned char *blob)
        * LuigiNPC (LuigiNPC / LuigiEvent: "Wait" or "AfraidWait"). ponytail: the other NPCActors with a _14 (Kinopio,
        * Butler, Rabbit, Rosetta, TicoFat, TrickRabbit, PenguinMaster) not counted yet; the engine starts their Wait at 0 */
         int t_tico = scene_type(s, "Tico"), t_ticob = scene_type(s, "TicoBaby"), t_lnpc = scene_type(s, "LuigiNPC"), t_lev = scene_type(s, "LuigiEvent");
-        for (u32 i = 0; i < s->nobjs; i++) {
+        for (u32 q = 0; q < s->nobjs; q++) {
+            u32 i = cord ? cord[q] : q;
             int t = s->objs[i].type;
             if (plant_first[i] >= 0 && !stone_row(&s->objs[i]))
                 for (int k = 0, n = plant_count(&s->objs[i]); k < n; k++) plants[plant_first[i] + k].rot = mr_random_f(-3.1415927f, 3.1415927f);
