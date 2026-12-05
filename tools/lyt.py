@@ -86,8 +86,11 @@ def parse_brlyt(b):
                 q += 16 * (fl >> 18 & 0x1F) + 4 * (fl >> 23 & 1)
                 # GX_BL_DSTCLR, GX_BL_ZERO multiplies the screen by the colour (PictureBook's PicValley*: the spine's
                 # shadow): add 2 (lyt.c / render.c: Cd x As with the colour's grey as its alpha)
+                # GX_BL_INVSRCALPHA, GX_BL_SRCALPHA: add 3, the frame weighed by the source alpha (CometScreenFilter's
+                # PicWhiteComet: its dark corners)
                 add = 1 if bool(fl >> 24 & 1) and b[q] == 1 and b[q + 2] == 1 else \
-                    2 if bool(fl >> 24 & 1) and b[q] == 1 and b[q + 1] == 2 and b[q + 2] == 0 else 0
+                    2 if bool(fl >> 24 & 1) and b[q] == 1 and b[q + 1] == 2 and b[q + 2] == 0 else \
+                    3 if bool(fl >> 24 & 1) and b[q] == 1 and b[q + 1] == 5 and b[q + 2] == 4 else 0
                 mats.append(dict(name=cstr(b, mo, 20).strip(),
                                  c0=struct.unpack_from(">4h", b, mo + 0x14), c1=struct.unpack_from(">4h", b, mo + 0x1C),
                                  maps=maps, srt=srts[0] if srts else (0, 0, 0, 1, 1), srts=srts, add=add, mask=mask))
@@ -218,6 +221,16 @@ def bti(b):
     return tex.decode(b[off:], fmt, w, h).copy()
 
 
+def lut_texture(rgba):
+    """an intensity image -> PSMT8 whose index is the intensity, its CLUT grey I, alpha I / 2 (CSM1 order): render.c
+    replaces the CLUT by c0 -> c1 lerped at each index (a screen filter's material)"""
+    i = np.arange(256, dtype=np.uint32)
+    clut = (i | i << 8 | i << 16 | (i * 128 + 127) // 255 << 24)[[k ^ ((k >> 3 ^ k >> 4) & 1) * 0x18 for k in range(256)]]
+    h, w = rgba.shape[:2]
+    return dict(w=w, h=h, psm=tex.PSMT8, clamp_s=1, clamp_t=1, alpha=2, pix=rgba[..., 0].astype(np.uint8).tobytes(),
+                clut=clut.astype("<u4").tobytes(), u_scale=1.0, v_scale=1.0)
+
+
 def mask_rects(rgba, inv):
     """a mask texture (its alpha, or its intensity) -> the rectangles where it shows the first map (alpha >= 0.5; inv:
     < 0.5): each texel row's runs, a run the row below repeats merged down; (x0, y0, x1, y1) in 1 / 65535 of its size"""
@@ -258,8 +271,8 @@ def convert(files, name, texts, extra=None, full=False):
     scrolled = moved(lambda t: t[0] == 4 and t[1] == 0)  # its first map's texture SRT moves
     images, img_ix = [], {}
 
-    def image(texname, c0, c1, wrap, mask=None, add=False, a_live=False):
-        key = (texname, c0, c1, wrap, mask, add, a_live)
+    def image(texname, c0, c1, wrap, mask=None, add=False, a_live=False, lut=False):
+        key = (texname, c0, c1, wrap, mask, add, a_live, lut)
         if key not in img_ix:
             f = files.get(texname.lower())
             if f is None:
@@ -267,6 +280,9 @@ def convert(files, name, texts, extra=None, full=False):
             src = padart.picture(texname)  # the control guidance pictures: the pad, not the Wii Remote
             if src is None:
                 src = bti(f) if texname.startswith("@bti:") else tpl(f)
+            if lut:  # a screen filter's intensity at half size. ponytail: 64 x 64 for the 128 x 128 vignette (a smooth
+                h, w = src.shape[:2]  # gradient, filtered bilinear): the full one if banding shows
+                src = src.reshape(h // 2, 2, w // 2, 2, -1).mean((1, 3)).round().astype(np.uint8)
             rgba = (tex.pow2_up(src) if full else src).astype(np.float32) / 255
             if mask and mask.lower() in files:  # a second map as its mask (TitleLogo's PicLogoGalaxy: the space through
                 # the letters): baked at the mask's size, the first one's colour over it, the mask's alpha.
@@ -289,7 +305,7 @@ def convert(files, name, texts, extra=None, full=False):
                 elif mask and mask.lower() != texname.lower() and c0[3] == c1[3]:  # one alpha for both colours: the
                     rgba[..., 3] = ta * a[3]  # mask's shape kept (DPDPointer's PicHand: the gradation in the hand)
             img_ix[key] = len(images)
-            images.append(((rgba * 255 + 0.5).astype(np.uint8), wrap))
+            images.append(((rgba * 255 + 0.5).astype(np.uint8), wrap, lut))
         return img_ix[key]
 
     mrecs, masked, strings = [], {}, []
@@ -306,8 +322,11 @@ def convert(files, name, texts, extra=None, full=False):
             c0 = tuple(max(0, min(255, v)) for v in m["c0"])
             c1 = tuple(max(0, min(255, v)) for v in m["c1"])
             mask = texs[m["maps"][1][0]] if len(m["maps"]) > 1 and m["maps"][1][0] < len(texs) and not two else None
-            texi[k] = image(texs[ti], c0 if bake else None, c1 if bake else None, (ws, wt), mask, m.get("add", False),
-                            a_live=a_live) if ti < len(texs) else -1
+            if name in SCREEN_FILTER:  # one intensity texture for every material, unmirrored (lyt.c folds the pane's
+                bake = a_live = False  # halves onto it), c0 / c1 lerped through its CLUT (render.c: flags bit 3)
+            texi[k] = image(texs[ti], None, None, (0, 0), lut=True) if name in SCREEN_FILTER and ti < len(texs) else \
+                image(texs[ti], c0 if bake else None, c1 if bake else None, (ws, wt), mask, m.get("add", False),
+                      a_live=a_live) if ti < len(texs) else -1
             if mask and ti < len(texs):
                 masked[m["name"]] = (texs[ti], c0 if bake else None, c1 if bake else None, (ws, wt), m.get("add", False))
             wraps[2 * k:2 * k + 2] = [ws, wt]
@@ -322,6 +341,8 @@ def convert(files, name, texts, extra=None, full=False):
             texi[1], nrect = len(strings), len(rects)
             strings += [v for r in rects for v in r]
             baked |= 4
+        if name in SCREEN_FILTER:
+            baked |= 8
         c0 = bytes(max(0, min(255, v)) for v in m["c0"])
         c1 = bytes(max(0, min(255, v)) for v in m["c1"])
         srt = (0, 0, 0, 1, 1) if len(m["maps"]) > 1 and not two else m["srt"]  # a baked mask: its place, not the scroll
@@ -401,8 +422,8 @@ def convert(files, name, texts, extra=None, full=False):
     out += struct.pack(f"<{len(strings)}H", *strings) if strings else b""
     out += b"\0" * (-len(out) % 16)
     tex0 = len(texts)
-    for rgba, (ws, wt) in images:
-        texts.append(tex.to_ps2_full(rgba, ws, wt) if full else tex.to_ps2(rgba, ws, wt, hi=True))
+    for rgba, (ws, wt), lut in images:
+        texts.append(lut_texture(rgba) if lut else tex.to_ps2_full(rgba, ws, wt) if full else tex.to_ps2(rgba, ws, wt, hi=True))
     head = struct.pack("<24sHHHHHHIIII", name.encode()[:24], len(panes), len(mats), len(arecs), len(images), tex0,
                        len(strings), off_panes, off_mats, off_anims, off_str)
     return head + bytes(out)
@@ -426,9 +447,13 @@ COMMON = ("PauseMenu", "SysInfoWindow", "SysInfoWindowMini", "GameOver", "TooBad
           "BombTimer",  # BombTimerLayout
           "RetryButton",  # CometRetryButton
           "InformationWindow",  # StageResultInformer's DisplayInformationForResult (InformationMessage)
-          "SpinGuidanceReplace", "BallGuidanceReplace", "TiltGuidanceReplace")  # PlayerActionGuidance, SurfingGuidance (RMGE01's archives; pictures: padart.py)
-# ponytail: no DPDPointerSub (the 2P pointer) nor DPDPointerNumber (the player number, shown only with two remotes
-# connected): one pad here
+          "SpinGuidanceReplace", "BallGuidanceReplace", "TiltGuidanceReplace",  # PlayerActionGuidance, SurfingGuidance (RMGE01's archives; pictures: padart.py)
+          "CometScreenFilter")  # GalaxyCometScreenFilter (menu.c csf_*)
+# layouts whose materials multiply (GX_BL_DSTCLR, ZERO) or weigh (GX_BL_INVSRCALPHA, SRCALPHA) the frame by a colour
+# lerped c0 -> c1 by an intensity texture: packed as that intensity alone, render.c lerps through its CLUT
+SCREEN_FILTER = ("CometScreenFilter",)
+# ponytail: no DPDPointerSub (the 2P pointer: menu.c draws a second DPDPointer, its textures not packed twice) nor
+# DPDPointerNumber (the player number, shown only with two remotes connected)
 # the dome's galaxy select's (AstroDomeGalaxySelector): dome.bin, loaded in the AstroDome stages only; GalaxyInfo with
 # the galaxies' pictures (GalaxyInfoTexture.arc) as materials named by galaxy (20 characters)
 DOME = ("GalaxySelect", "GalaxyInfo", "GalaxyNamePlate")

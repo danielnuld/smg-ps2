@@ -544,7 +544,9 @@ static void sv_update(void)
  * open System_Result008) the same window with no map; mIconAButton at AButtonPosition (openWithoutMessage in the
  * Display nerves, term on the way out), the information window's at AButtonPosC. ponytail: no effects
  * (ResultStarCounter, ResultPieceCounter), no CS_CLICK_CLOSE (the Wii remote's speaker); the map shows only where
- * its pack is loaded (map.bin: the Observatory, not the domes) */
+ * its pack is loaded (map.bin: the Observatory and the domes) */
+static int apl_ready; /* the Observatory's name plates (menu_astro_plate, below) */
+static void apl_update(void);
 struct Iab; /* IconAButton (below) */
 static void iab_open(struct Iab *b);
 static void iab_term(struct Iab *b);
@@ -1169,7 +1171,7 @@ static void pm_update(void)
  * one asked is set up when it changes (updateMode), none: Base. ponytail: the remote's DPD has no PS2 counterpart:
  * in the screen is the stick pointer pointing (game_cursor: moved, out 300 frames after), its one place a frame the
  * blur's past points, no roll (rotateTest's angle 0) and no rumble going out (the stick pointer idling out is no move
- * of the player's); no 2P (DPDPointerSub, DPDPointerNumber, Transparency), no command stream drawn (SpaceCocoon's aim
+ * of the player's); the 2P pointer sp_ch[1] (no DPDPointerNumber, Transparency), no command stream drawn (SpaceCocoon's aim
  * line; its hand shown), no nozzle (BigBubble), kinds 2 / 5 (no requester), mRadius (each pointing check keeps its
  * own radius), mShootDisabled */
 enum { SPN_WAIT, SPN_ONREACTION, SPN_GRIP, SPN_HOLD, SPN_HOLDTOUCH, SPN_RELEASE, SPN_OUTSCREEN, SPN_HIDE, SPN_HIDEIMM,
@@ -1177,16 +1179,22 @@ enum { SPN_WAIT, SPN_ONREACTION, SPN_GRIP, SPN_HOLD, SPN_HOLDTOUCH, SPN_RELEASE,
 enum { SPK_STAR, SPK_HAND, SPK_CROSS = 3, SPK_FINGER };   /* StarPointerKind (3 HandPointerReactionWithCrossCursor) */
 enum { SPA_NULL = -1, SPA_FINGER, SPA_GUU, SPA_PAA, SPA_STAR }; /* AnimType (0..2: HandType's frame) */
 #define SP_BLUR 20 /* BLUR_POINT_NUM */
-static struct {
+typedef struct {
     LytInst *l;
     Nrv n;
     int kind, anim, mode, appear, appear_time, valid, guide_off, in, out_time, frozen, stream, blur_tex, nhidden;
-    int touch_timer, start_touch, new_touch;
+    int touch_timer, start_touch, new_touch, cs_out; /* cs_out: StarPointerCommandStream's mOffScreenTime */
     const void *touch_id, *new_id;
     u32 req;
     float x, y;
     struct { float x, y; int hidden; } blur[SP_BLUR];
-} sp;
+} SpLayout;
+/* StarPointerDirector's two layouts: [0] the 1P pointer, [1] the 2P one (the second pad's: game_cursor2); `sp` the one
+ * being run (spp: [0] outside sp_update / menu_pointer_draw). ponytail: the 2P one is a second DPDPointer, not
+ * DPDPointerSub (menus.bin has no texture sharing: its textures would come twice), its blur in sColorA[1] */
+static SpLayout sp_ch[2], *spp = sp_ch;
+#define sp (*spp)
+#define SP_2P (spp != sp_ch) /* mPadChannel == WPAD_CHAN1 */
 static void spg_off(void);
 
 void menu_pointer_request(int mode) { sp.req |= 1u << mode; }
@@ -1231,7 +1239,7 @@ static void sp_blur_draw(void)
                 }
             }
         }
-    if (nt) render_mesh2d((const float (*)[2])xy, (const float (*)[2])uv, nv, idx, nt, (u16)sp.blur_tex, 0x80801900, 1);
+    if (nt) render_mesh2d((const float (*)[2])xy, (const float (*)[2])uv, nv, idx, nt, (u16)sp.blur_tex, SP_2P ? 0x80008080 : 0x80801900, 1); /* sColorA[0 / 1] */
 }
 
 static void sp_to_star(void) /* changeToStarPointer */
@@ -1245,8 +1253,8 @@ static void sp_to_hand(void) /* changeToHandPointer */
     sp_blur_hide_all();
     lyt_show_rec(sp.l, "StarPointer", 0);
     lyt_show_rec(sp.l, "HandPointer", 1);
-    lyt_show_rec(sp.l, "PicPlayer1", 1);
-    lyt_show_rec(sp.l, "PicPlayer2", 0);
+    lyt_show_rec(sp.l, "PicPlayer1", !SP_2P);
+    lyt_show_rec(sp.l, "PicPlayer2", SP_2P);
 }
 static void sp_anim_star(const char *a) { sp_to_star(); lyt_start_pane(sp.l, "StarPointer", a, 0); sp.anim = SPA_STAR; }
 static void sp_anim_hand(int a) /* startAnimHandFinger / Guu / Paa */
@@ -1286,7 +1294,13 @@ static void sp_pos(void) /* setPosition: the root at the pointer (608 x 456 layo
     lyt_set_pos(sp.l, sp.x * (608.0f / 640.0f) - 304.0f, 228.0f - sp.y * (456.0f / 448.0f));
 }
 
-static void sp_init(void) /* StarPointerLayout(), initWithPort(0), appear */
+static void sp_init_ch(void);
+static void sp_init(void) /* StarPointerDirector: a layout a pad, initWithPort(0 / 1) */
+{
+    for (int c = 0; c < 2; c++) { spp = &sp_ch[c]; sp_init_ch(); }
+    spp = sp_ch;
+}
+static void sp_init_ch(void) /* StarPointerLayout(), initWithPort, appear */
 {
     memset(&sp, 0, sizeof sp);
     sp.n.next = -1; sp.kind = -1; sp.anim = SPA_PAA; sp.mode = -2; sp.appear = 1; sp.valid = 1;
@@ -1296,7 +1310,7 @@ static void sp_init(void) /* StarPointerLayout(), initWithPort(0), appear */
     sp.n.cur = SPN_HIDEIMM;
     sp_change(SPK_STAR);
     sp_hide_all();
-    sp_set(SPN_WAIT);
+    sp_set(SP_2P ? SPN_HIDEIMM : SPN_WAIT); /* (the second pad mostly out: NotConnected, hidden) */
 }
 
 static void sp_setup(int m) /* StarPointerOnOffController::setup*: show / hide, the kind, validate, the guidance */
@@ -1314,7 +1328,7 @@ static void sp_setup(int m) /* StarPointerOnOffController::setup*: show / hide, 
     sp_change(tab[k].kind);
     sp.valid = tab[k].valid;
     sp.guide_off = !tab[k].guide;
-    if (sp.guide_off) spg_off();
+    if (sp.guide_off && !SP_2P) spg_off();
 }
 
 int menu_pointer_touch(const void *id, int rumble) /* onReaction; the pointing's tryRumblePad when isChanceToRumble */
@@ -1340,6 +1354,10 @@ static void sp_control(void)
     lyt_show_pane(sp.l, "HandArrow", sp.kind == SPK_CROSS && (sp.anim == SPA_GUU || sp.anim == SPA_PAA) &&
                                      c != SPN_HIDE && c != SPN_HIDEIMM && c != SPN_OUTSCREEN);
     if (sp.kind != SPK_HAND && !sp.stream) { if (sp.in) sp_blur_point(sp.x, sp.y, 0); else sp_blur_hide(); } /* updateDecoration */
+    if (sp.kind != SPK_HAND && sp.stream) { /* StarPointerCommandStream::control: off the screen, every 32 frames from the 16th */
+        sp.cs_out = sp.in ? 0 : sp.cs_out + 1;
+        if ((sp.cs_out & 0x10) && !(sp.cs_out & 0xF)) se_start(SE_SY_DPD_DRAG_RANGE_OUT, NULL);
+    }
     sp.new_touch = 0; /* updateTouch (sTouchCount 1) */
     if (sp.start_touch) {
         if (!sp.touch_timer || sp.new_id != sp.touch_id) { sp.new_touch = 1; sp.touch_id = sp.new_id; }
@@ -1368,15 +1386,22 @@ static void sp_control(void)
     sp_pos();
 }
 
-static void sp_update(void) /* each logic step: StarPointerOnOffController::update, the controller, the layout's movement */
+static void sp_update_ch(int m);
+static void sp_update(void) /* each logic step: StarPointerOnOffController::update (its modes set up on both), the
+                            * controllers, the layouts' movement */
+{
+    int m = sp_ch[0].req ? __builtin_ctz(sp_ch[0].req) : -1;
+    sp_ch[0].req = 0;
+    for (int c = 0; c < 2; c++) { spp = &sp_ch[c]; sp_update_ch(m); }
+    spp = sp_ch;
+}
+static void sp_update_ch(int m)
 {
     if (!sp.l) return;
-    int m = sp.req ? __builtin_ctz(sp.req) : -1;
-    sp.req = 0;
     if (m != sp.mode) { sp.mode = m; sp_setup(m); }
-    sp.in = game_cursor(&sp.x, &sp.y); /* isStarPointerInScreen, mPastInfo.mPos */
+    sp.in = SP_2P ? game_cursor2(&sp.x, &sp.y) : game_cursor(&sp.x, &sp.y); /* isStarPointerInScreen, mPastInfo.mPos */
     sp.out_time = sp.in ? 0 : sp.out_time + 1;
-    int a = game_pointer_a(), cur = nrv_begin(&sp.n);
+    int a = SP_2P ? game_pointer2_a() : game_pointer_a(), cur = nrv_begin(&sp.n); /* testCorePadButtonA(mPadChannel) */
     switch (cur) {
     case SPN_WAIT:
         if (FIRST(&sp.n)) {
@@ -1390,7 +1415,9 @@ static void sp_update(void) /* each logic step: StarPointerOnOffController::upda
         break;
     case SPN_GRIP:
         if (FIRST(&sp.n)) {
-            if (sp.kind == SPK_STAR) { if (sp.stream) sp_anim_hand(SPA_GUU); else sp_anim_star("Wait"); }
+            if (SP_2P && sp_appear()) se_start(SE_SY_DPD_B_TRIG, NULL);
+            if (sp.kind == SPK_STAR && SP_2P) sp_anim_star("Grip");
+            else if (sp.kind == SPK_STAR) { if (sp.stream) sp_anim_hand(SPA_GUU); else sp_anim_star("Wait"); }
             else if (sp.kind == SPK_HAND || (sp.kind == SPK_CROSS && sp.anim != SPA_FINGER)) sp_anim_hand(SPA_GUU);
             else if (sp.kind == SPK_FINGER) sp_anim_hand(SPA_FINGER);
             lyt_show_pane(sp.l, "PicNozzle", 0);
@@ -1401,7 +1428,8 @@ static void sp_update(void) /* each logic step: StarPointerOnOffController::upda
     case SPN_HOLD:
     case SPN_HOLDTOUCH:
         if (FIRST(&sp.n)) {
-            if (sp.kind == SPK_STAR) { if (sp.stream) sp_anim_hand(SPA_GUU); else sp_anim_star("Wait"); }
+            if (sp.kind == SPK_STAR && SP_2P) sp_anim_star("Hold");
+            else if (sp.kind == SPK_STAR) { if (sp.stream) sp_anim_hand(SPA_GUU); else sp_anim_star("Wait"); }
             else if (sp.kind == SPK_HAND || (sp.kind == SPK_CROSS && sp.anim != SPA_FINGER)) sp_anim_hand(SPA_GUU);
             else if (sp.kind == SPK_FINGER) sp_anim_hand(SPA_FINGER);
             lyt_show_pane(sp.l, "PicNozzle", 0);
@@ -1415,7 +1443,9 @@ static void sp_update(void) /* each logic step: StarPointerOnOffController::upda
     case SPN_RELEASE:
         if (sp_touch()) { sp_set(SPN_ONREACTION); break; }
         if (FIRST(&sp.n)) {
-            if (sp.kind == SPK_STAR) sp_to_star();
+            if (SP_2P && sp_appear()) se_start(SE_SY_DPD_B_RELEASE, NULL);
+            if (sp.kind == SPK_STAR && SP_2P) sp_anim_star("Release");
+            else if (sp.kind == SPK_STAR) sp_to_star();
             else if (sp.kind == SPK_HAND || sp.kind == SPK_CROSS) sp_anim_hand(SPA_PAA);
             else sp_anim_hand(SPA_FINGER);
             lyt_show_pane(sp.l, "PicNozzle", 0);
@@ -1425,7 +1455,8 @@ static void sp_update(void) /* each logic step: StarPointerOnOffController::upda
         break;
     case SPN_ONREACTION:
         if (FIRST(&sp.n)) {
-            if (sp.kind == SPK_STAR || sp.kind == SPK_HAND) sp_anim_hand(SPA_PAA); /* the 1P star: the open hand */
+            if (sp.kind == SPK_STAR && SP_2P) sp_anim_star("Touch");
+            else if (sp.kind == SPK_STAR || sp.kind == SPK_HAND) sp_anim_hand(SPA_PAA); /* the 1P star: the open hand */
             else sp_anim_hand(SPA_FINGER);
             lyt_show_pane(sp.l, "PicNozzle", 0);
         }
@@ -1455,7 +1486,13 @@ static void sp_update(void) /* each logic step: StarPointerOnOffController::upda
     if (!sp.frozen) lyt_update(sp.l);
 }
 
-void menu_pointer_draw(void) /* StarPointerLayout::draw (drawDecoration: the blur under the star), over the frame */
+static void sp_draw_ch(void);
+void menu_pointer_draw(void) /* StarPointerDirector::draw: the layouts in their pads' order */
+{
+    for (int c = 0; c < 2; c++) { spp = &sp_ch[c]; sp_draw_ch(); }
+    spp = sp_ch;
+}
+static void sp_draw_ch(void) /* StarPointerLayout::draw (drawDecoration: the blur under the star), over the frame */
 {
     if (!sp.l) return;
     if (!sp_appear()) { sp_blur_hide_all(); return; }
@@ -1689,6 +1726,7 @@ void menu_init(const Scene *s)
         if (ret) sr.held = 1; else sr.delay = 60;
     }
     dmu_init();
+    apl_ready = 0;
     mlay_init();
     pms_init();
     oub_init();
@@ -2381,6 +2419,7 @@ int menu_update(void)
     fade_update();
     wipe_update();
     dmu_update();
+    apl_update();
     mlay_update();
     crb_update(); /* (before its PlayerMissLeft: CometRetryButton::control moves it after the nerve) */
     pms_update();
@@ -3218,9 +3257,8 @@ void menu_dome_plate(int i, const char *g, int type, int immediate, float x, flo
     p->last_immediate = (u8)immediate; p->shown = 1; p->type = (u8)type; p->z = z;
 }
 
-static void dmu_plate_movement(int i)
+static void plate_movement(DomePlate *p) /* GalaxyNamePlate's nerves */
 {
-    DomePlate *p = &dmu.plate[i];
     if (!p->alive) return;
     switch (nrv_begin(&p->n)) {
     case NP_APPEARREADY:
@@ -3245,6 +3283,48 @@ static void dmu_plate_movement(int i)
     nrv_end(&p->n);
     p->shown = 0; /* control */
     lyt_update(p->l);
+}
+static void dmu_plate_movement(int i) { plate_movement(&dmu.plate[i]); }
+
+/* the Observatory's name plates (AstroMapObj / AstroSimpleObj::control: AstroMapObjFunction::trySetAndShowNamePlate in
+ * an AstroOverlookArea, game.c astro_plates): GalaxyNamePlate (map.bin) show(msg, 2, upper, true) at setPos3D, drawn
+ * by depth with the game's 2D */
+#define ASTRO_PLATES 10
+static DomePlate apl[ASTRO_PLATES];
+static int apl_ready;
+void menu_astro_plate(int i, const char *label, int upper, float x, float y, float z)
+{
+    if (!apl_ready) {
+        apl_ready = 1;
+        memset(apl, 0, sizeof apl);
+        for (int k = 0; k < ASTRO_PLATES; k++) if ((apl[k].l = lyt_new("GalaxyNamePlate"))) lyt_start(apl[k].l, "OneLine", 2);
+    }
+    if (i < 0 || i >= ASTRO_PLATES || !apl[i].l) return;
+    DomePlate *p = &apl[i];
+    if (!p->alive) { p->alive = 1; p->n.next = -1; nrv_set(&p->n, NP_APPEAR); } /* show(.., true): Appear at once */
+    lyt_show_rec(p->l, upper ? "GalaxyNamePlate" : "GalaxyNamePlateU", 1);
+    lyt_show_rec(p->l, upper ? "GalaxyNamePlateU" : "GalaxyNamePlate", 0);
+    lyt_set_text_rec(p->l, "GalaxyName", msg_get(label));
+    lyt_set_frame(p->l, 2, lyt_text_width(p->l, "TxtGalaxyName")); /* setAnimFrameAndStopAdjustTextWidth (OneLine) */
+    lyt_set_rate(p->l, 2, 0);
+    lyt_start(p->l, "Unknown", 1);
+    lyt_set_frame(p->l, 1, 2.0f); /* show(.., 2, ..): open */
+    lyt_set_rate(p->l, 1, 0);
+    lyt_set_pos(p->l, (x - 320.0f) * (608.0f / 640.0f), (224.0f - y) * (456.0f / 448.0f));
+    p->shown = 1; p->type = 2; p->z = z;
+}
+static void apl_update(void) { for (int k = 0; apl_ready && k < ASTRO_PLATES; k++) plate_movement(&apl[k]); }
+static int apl_any(void) { for (int k = 0; apl_ready && k < ASTRO_PLATES; k++) if (apl[k].alive && apl[k].layout_shown) return 1; return 0; }
+static void apl_draw(void)
+{
+    int ord[ASTRO_PLATES], n = 0;
+    for (int i = 0; apl_ready && i < ASTRO_PLATES; i++) /* GalaxyNamePlateDrawer::draw: by depth, the farthest first */
+        if (apl[i].alive && apl[i].layout_shown) {
+            int k = n++;
+            for (; k > 0 && apl[ord[k - 1]].z < apl[i].z; k--) ord[k] = ord[k - 1];
+            ord[k] = i;
+        }
+    for (int k = 0; k < n; k++) lyt_draw(apl[ord[k]].l);
 }
 
 void menu_dome_open(void)
@@ -5241,15 +5321,14 @@ int menu_test_point_retry(int yes) /* tests: the pointer on its Yes / No button 
  * comet's scenario): its Color animation stopped at the comet's frame (setCometAnimFromId), drawn before the other
  * layouts (DrawType_CometScreenFilter: game.c, under the HUD) while _20 (off at endCometEvent) */
 static struct { LytInst *l; u8 on; } csf;
-/* ponytail: off (#661). The layout is not in the packs: its five materials are light colours over the whole screen
- * with dark ones in the corners (C0 alpha 0, C1 alpha 1 over one mirrored I8 vignette), a filter that multiplies the
- * frame; lyt.c blends by alpha or adds, and drew it as an opaque blob (seen in CosmosGardenGalaxy 4). It needs a
- * multiply blend (the GS: Cd x As a channel at a time under FBMSK) and then the layout in tools/lyt.py COMMON (326 KB
- * as it converts now: one 256 x 256 image a material) */
+/* its materials (Red, Blue, Yellow, Purple: GX_BL_DSTCLR / ZERO, the frame multiplied by lerp(C0, C1) over a mirrored
+ * I8 vignette; White, the Dark comet's: GX_BL_INVSRCALPHA / SRCALPHA, dark corners) go through lyt.c's filter_quad
+ * (lyt.py SCREEN_FILTER packs the vignette alone, render.c lerps the colours) */
 static void csf_init(void) { memset(&csf, 0, sizeof csf); }
 void menu_comet_filter(int id) /* getCometNameIdFromString's id (0 Red, 1 Ghost, 2 Dark, 3 Quick, 4 Purple / Black); -1 off */
 {
     static const float frame[5] = {0.0f, 4.0f, 1.0f, 2.0f, 3.0f}; /* getCometColorAnimFrameFromId */
+    if (!csf.l && id >= 0) csf.l = lyt_new("CometScreenFilter"); /* CometEventKeeper::init (menus.bin packed without it: none) */
     if (!csf.l) return;
     csf.on = id >= 0 && id < 5;
     if (!csf.on) return;
@@ -5941,6 +6020,7 @@ void menu_draw(void)
         if (sr.info && (sr.n.cur == SR_INFO || sr.n.cur == SR_INFOEND)) { lyt_draw(sr.info); iab_draw(sr_ab(1)); }
     }
     if (dmu.on) { render_world_done(); dmu_draw(); }
+    if (apl_any()) { render_world_done(); apl_draw(); }
     mlay_draw();
     if (tl.alive) { render_world_done(); lyt_draw(tl.l); } /* TimeLimitLayout */
     if (rcl.alive) { render_world_done(); lyt_draw(rcl.l); } /* RaceManagerLayout */

@@ -33,6 +33,8 @@ typedef struct {
     u8 cull;             /* 1: GX_CULL_BACK (VU1Tex only: clockwise on screen kept; tools/slice.py, render.c add_cull) */
     u8 vproj;            /* lit 3, header byte 14 = 2: proj is on the view (GX ViewProjmap: the texture on the screen),
                           * columns X, Y, Z of render.c vproj_matrix; projm made per draw */
+    u8 nodither;         /* header byte 14 bit 4: another pass of its material draws over it (tools/slice.py sky_passes):
+                          * not dithered (render.c add_nodither) */
     const u16 *batch;    /* nbatch x {emitted, unique} ({n, 0} for strips) */
     const u8 *data;      /* per batch: s16 pos[unique][4] (x, y, z in steps of Model.qscale, w = 7 * matrix slot),
                           * s16 uv[unique][2] (12 fraction bits) if textured, s8 normal[unique][4] (x 127) if lit,
@@ -136,6 +138,9 @@ typedef struct {
     u32 nbtps;
     const u8 *brkc;     /* BRKC chunk (tools/slice.py brkc_chunk: the BRK C0 tracks of the models with blend 4 groups) after its count */
     u32 nbrkc;
+    const u8 *brks;     /* BRKS chunk (tools/slice.py BRKS_SKINNED: a skinned model's BRKs as BRKV's per-group colour
+                         * scales, by "<model>/<brk>", frames' bit 15 its loop) after its count */
+    u32 nbrks;
     const u8 *font;     /* FONT chunk (tools/msg.py: the talk font's glyphs) of the blob that had one, or NULL */
     u32 font_tex0;      /* that blob's first scene texture */
     const u8 *font2;    /* FNT2 (subs.bin: CinemaFont26, layouts' font 3), its tex indices from font_tex0 too; or NULL */

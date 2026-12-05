@@ -45,6 +45,22 @@ NOT_PLAYED = {
     "SE_OJ_PLANT_MARIO_UP_START": "only stopped (Plant.cpp stopSound), never started",
     "SE_OJ_CRYSTAL_CAGE_S_DAMAGE": "only CrystalCageL takes two hits (_C4 2), and it plays ..._L_DAMAGE",
     "SE_OJ_SANDSTORM_BIND_END": "Sandstorm::exeStormEnd tests the member function's address (always true): ..._S_BIND_END",
+    "SE_EM_LV_BABYBEGO_DASH": "BegomanBaby's pursue passes getSoundNormal (BegomanBaby.cpp:229); sound_baby only feeds an unused getter",
+    "SE_BM_BUTLER_ABSORB": "not in the sound table (Tico.cpp; the table has SE_SM_BUTLER_ABSORB): silent on the Wii too",
+    "SE_BM_D_PAKKUN_LAVER": "not in the sound table (DinoPackunBattleEggVs2.cpp's typo of ..._SLAVER): silent on the Wii too",
+    "SE_SM_LV_KINOMES_GOT_MAIL": "Wii only: the Message Board mail's letter icon (KinopioAstro::control, isDispLetterIcon)",
+    "SE_SY_FILE_SEL_TIPS_OPEN": "Wii only: FileSelector's Manual button is the co-star (2P) manual",
+    "SE_SY_FILE_SEL_TIPS_PAGE": "Wii only: Manual2P's pages",
+    "SE_SY_FILE_SEL_NG": "CopyReject is never set; FileBroken is a corrupted user file in the NAND save (the port's save is "
+                         "one checksummed image: mc.c's NAND_07 before the file select)",
+    "SE_SY_FILE_SEL_MIISEL_SCRL": "Wii only: the Mii list's scroll (the port shows the fellows only)",
+    "SE_SY_GALAMAP_CAPTURE": "Wii only: PowerStarList's capture to the Message Board",
+    "SE_SY_BATTERY_LOW": "Wii only: the Wii Remote's battery", "SE_SY_BATTERY_CRITICAL": "Wii only: the Wii Remote's battery",
+    "SE_SY_CS_CONT_CONNECT": "Wii only: the Wii Remote's connection (controller speaker)",
+    "SE_SY_DPD_B_TRIG": "Wii only: the second player's pointer B (StarPointerLayout, channel 1)",
+    "SE_SY_DPD_B_RELEASE": "Wii only: the second player's pointer B",
+    "SE_SY_2P_ASSIST_ATTACK": "Wii only: the co-star's assist", "SE_SY_2P_ASSIST_JUMP": "Wii only: the co-star's assist",
+    "SE_SY_2P_ASSIST_JUMP_L": "Wii only: the co-star's assist",
 }
 
 
@@ -55,7 +71,10 @@ def mario_keys_in(src):
 
 def port_names():
     src = "".join(p.read_text("utf-8", "ignore") for p in sorted((ROOT / "engine/src").glob("*.c")) + sorted((ROOT / "engine/src").glob("*.inc")))
-    names = set(re.findall(r"\bSE_[A-Z0-9_]+\b", src))
+    # comments dropped (strings kept): a name a comment only mentions is no call
+    code = re.sub(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\*.*?\*/|//[^\n]*',
+                  lambda m: m.group(0) if m.group(0)[0] in "\"'" else " ", src, flags=re.S)
+    names = set(re.findall(r"\bSE_[A-Z0-9_]+\b", code))
     keys = mario_keys_in(src)
     table = re.findall(r'\{"([^"]+)", (SE_[A-Z0-9_]+), \d+, (?:"[^"]*"|NULL)\}',
                        (ROOT / "engine/src/mario_snd.h").read_text("utf-8"))

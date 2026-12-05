@@ -295,7 +295,20 @@ static int green_num(const char *unused) /* GameDataFunction::calcGreenStarNum: 
     (void)unused;
     return gd_flag_is_on("SpecialStarGreen1") + gd_flag_is_on("SpecialStarGreen2") + gd_flag_is_on("SpecialStarGreen3");
 }
+int gd_green_num(void) { return green_num(""); } /* calcCurrentGreenStarNum */
 int gd_green_first_just(void) { return at_start(green_num, "") == 0 && green_num("") == 1; } /* isJustGetGreenStarFirst */
+static int star_num_s(const char *unused) { (void)unused; return gd_star_num(); }
+int gd_cdn_plate_left(void) /* MR::getPowerStarLeftToDisplayCountDownPlate */
+{
+    int max = 0;
+    for (int i = 0; i < nscen; i++) max += gd_power_star_num(scen[i].galaxy); /* getPowerStarNumMax */
+    int target = gd_flag_is_on("ViewNormalEnding") ? max - 1 : gd_stars_to_open("KoopaBattleVs3Galaxy");
+    int left = target - gd_star_num();
+    left = left < 0 ? 0 : left > target ? target : left;
+    if ((gd_star_num() == target && at_start(star_num_s, "") != target) || (gd_flag_is_on_just("SpecialStarGrand5") && left == 0))
+        left++; /* isEqualJustPowerStarNum, isOnJustGameEventFlag(SpecialStarGrand5) */
+    return left;
+}
 int gd_galaxy_appear_just(const char *g) { return gd_galaxy_appear(g) && !at_start(gd_galaxy_appear, g); } /* isOnJustAppearGalaxy */
 static int tico_galaxy_num(const char *unused) /* GameDataFunction::calcTicoGalaxyNum */
 {
@@ -394,7 +407,12 @@ int gd_galaxy_appear(const char *g)
 int gd_player_left(void) { return gd.left > 99 ? 99 : gd.left; }
 void gd_add_player_left(int n) { int v = gd.left + n; gd.left = (u16)(v < 0 ? 0 : v > 99 ? 99 : v); }
 int gd_stocked_star_pieces(void) { return (int)gd.pieces; }
-void gd_add_stocked_star_pieces(int n) { int v = (int)gd.pieces + n; gd.pieces = (u32)(v < 0 ? 0 : v > 9999 ? 9999 : v); }
+void gd_add_stocked_star_pieces(int n) /* GameDataFunction::addStockedStarPiece: 9999 turns StarPieceCounterStop on */
+{
+    int v = (int)gd.pieces + n;
+    gd.pieces = (u32)(v < 0 ? 0 : v > 9999 ? 9999 : v);
+    if (gd.pieces == 9999 && !gd_flag_is_on("StarPieceCounterStop")) gd_flag_try_on("StarPieceCounterStop");
+}
 /* StarPieceAlmsStorage::getValue / addValue (clamped to 0 .. sMaxValueArray) */
 int gd_alms(int i) { return i >= 0 && i < 16 ? gd.alms[i] : 0; }
 void gd_alms_add(int i, int n)

@@ -307,7 +307,8 @@ static void toc_select(void)
             strcmp(e->path, "menus.bin") == 0 || strcmp(e->path, "menus3d.bin") == 0 ||
             ((strcmp(e->path, "title.bin") == 0 || strcmp(e->path, "title3d.bin") == 0) && strncmp(scen, "FileSelect/", 11) == 0) ||
             (strcmp(e->path, "dome.bin") == 0 && strncmp(scen, "AstroDome/", 10) == 0) ||
-            ((strcmp(e->path, "map.bin") == 0 || strcmp(e->path, "mappics.bin") == 0) && strncmp(scen, "AstroGalaxy/", 12) == 0) ||
+            ((strcmp(e->path, "map.bin") == 0 || strcmp(e->path, "mappics.bin") == 0) &&
+             (strncmp(scen, "AstroGalaxy/", 12) == 0 || strncmp(scen, "AstroDome/", 10) == 0)) ||
             (strcmp(e->path, "ending.bin") == 0 && strncmp(scen, "EpilogueDemoStage/", 18) == 0) ||
             (strcmp(e->path, "prologue.bin") == 0 && strncmp(scen, "PeachCastleGardenGalaxy/", 24) == 0) ||
             (strcmp(e->path, "picturebook.bin") == 0 && strncmp(scen, "LibraryRoom/", 12) == 0) ||
@@ -475,8 +476,9 @@ static int mv_done(void)
     if (mv_dst) {
         if (sceCdSync(1)) {
             /* a read that never ends (the console, Neutrino over udpfs: PrologueB froze, the sound looping) is broken
-             * and asked again after 2 s */
-            if (cycles() - mv_t0 < 2u * 294912000u) return 0;
+             * and asked again after 2 s and 1 s more every 256 KB, as cd_wait: a flat 2 s broke a whole chunk's read
+             * (~1 MB, a second of movie) for good whenever the link ran under ~500 KB/s, the movie stopped there (#68) */
+            if ((cycles() - mv_t0) / 294912u < 2000u + mv_n / SECTOR * 8u) return 0;
             printf("cd: movie read %u + %u stuck, again\n", mv_lsn, mv_n / SECTOR);
             sceCdBreak();
             sceCdSync(0);
@@ -527,7 +529,7 @@ static MemMark base_mark;
 #define READ_STEP (32 << 10) /* ~4.5 ms of host: read per frame; 3 MB fits a 300-frame flight */
 static struct {
     int active;                        /* a target set is being read */
-    u32 z;                             /* next stage to read */
+    u32 z;                             /* the stage being read (pend_step picks the first without its buf) */
     unsigned char full[64];
     const u8 *buf[64];
     Pack f;           /* f.f != NULL while a pack is being read */
@@ -554,14 +556,35 @@ static void pend_cancel(void)
 #endif
     if (pend.f.f) pack_close(&pend.f);
     if (pend.cur) pk_free(pend.cur);
-    for (u32 z = 0; z < pend.z && z < nzones; z++)
+    for (u32 z = 0; z < nzones; z++)
         if (pend.buf[z] && pend.buf[z] != zone_files[z]) pk_free(pend.buf[z]);
     memset(&pend, 0, sizeof pend);
 }
 
+/* A new target set: the packs already read (or being read) that it still takes are kept, the others let go. A target
+ * that changed mid-read (Mario passing zones in a flight) used to throw the whole read away and start again: on the
+ * console's slow disc the landing's zones then came after him (EggStar 3) */
 static void pend_start(const unsigned char *full)
 {
-    pend_cancel();
+    if (!pend.active) {
+        memset(&pend, 0, sizeof pend);
+    } else {
+        if ((pend.f.f || pend.cur) && pend.full[pend.z] != full[pend.z]) { /* the pack being read: not wanted now */
+#ifdef DISC
+            if (pend.flight) cd_wait(); /* (its read must land, or be broken, before its buffer goes) */
+            pend.flight = 0;
+#endif
+            if (pend.f.f) pack_close(&pend.f);
+            if (pend.cur) pk_free(pend.cur);
+            pend.cur = NULL;
+            pend.off = 0;
+        }
+        for (u32 z = 0; z < nzones; z++)
+            if (pend.buf[z] && pend.full[z] != full[z]) {
+                if (pend.buf[z] != zone_files[z]) pk_free(pend.buf[z]);
+                pend.buf[z] = NULL;
+            }
+    }
     pend.active = 1;
     memcpy(pend.full, full, 64);
 }
@@ -630,11 +653,11 @@ static int pend_evict(void)
 {
     int n = 0;
     for (u32 z = 0; z < nzones; z++)
-        if (zone_files[z] && (z < pend.z ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) n++;
+        if (zone_files[z] && (pend.buf[z] ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) n++;
     if (!n) return 0;
     zones_drop();
     for (u32 z = 0; z < nzones; z++)
-        if (zone_files[z] && (z < pend.z ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) {
+        if (zone_files[z] && (pend.buf[z] ? pend.buf[z] != zone_files[z] : pend.full[z] != zone_full[z])) {
             pk_free(zone_files[z]);
             zone_files[z] = NULL;
         }
@@ -648,7 +671,7 @@ static int pend_evict_all(void)
     int n = 0;
     if (pend.f.f) pack_close(&pend.f);
     for (u32 z = 0; z < nzones; z++) {
-        if (z < pend.z && pend.buf[z] && pend.buf[z] != zone_files[z]) { pk_free(pend.buf[z]); n++; }
+        if (pend.buf[z] && pend.buf[z] != zone_files[z]) { pk_free(pend.buf[z]); n++; }
         if (zone_files[z]) { pk_free(zone_files[z]); n++; }
         pend.buf[z] = zone_files[z] = NULL;
     }
@@ -667,14 +690,17 @@ static int pend_step(u32 budget)
     char path[160];
     u32 sz;
     const u8 *zn = blob_chunk(scene_blob, "ZONE", &sz);
-    while (pend.z < nzones) {
+    for (;;) {
+        if (!pend.f.f && !pend.cur) { /* the next stage not read: the first without its buffer */
+            for (pend.z = 0; pend.z < nzones; pend.z++) {
+                if (pend.buf[pend.z]) continue; /* (read before the target last changed) */
+                if (!zone_files[pend.z] || pend.full[pend.z] != zone_full[pend.z]) break;
+                pend.buf[pend.z] = zone_files[pend.z]; /* unchanged: kept */
+            }
+            if (pend.z >= nzones) return 1;
+        }
         u32 z = pend.z;
         if (!pend.f.f && !pend.cur) {
-            if (zone_files[z] && pend.full[z] == zone_full[z]) { /* unchanged: keep it */
-                pend.buf[z] = zone_files[z];
-                pend.z++;
-                continue;
-            }
             snprintf(path, sizeof path, "%s/%s%s", scen, (const char *)(zn + 4 + 56 * z),
                      pend.full[z] ? ".bin" : ".low.bin");
             if (!pack_open(&pend.f, path)) {
@@ -722,8 +748,15 @@ static int pend_step(u32 budget)
             pend.f.pos += pend.flight;
             pend.bytes += pend.flight;
             pend.flight = 0;
-            if (!all) budget = 0; /* one read per frame */
-        } else if (budget && !all && pend.off < pend.size) { /* start the next one, poll it later */
+            audio_feed(); /* the music's read first if it wants one (audio.c starts its reads only on an idle drive) */
+        }
+        if (budget && !all && pend.off < pend.size) { /* the next one started at once, not a frame later (that idle
+                                                         * frame halved the background rate: the console's disc then
+                                                         * lagged a flight), polled later; the drive busy (the music's
+                                                         * read): next frame, after 2 s anyway (cd_wait breaks a stuck one) */
+            static u32 busy;
+            if (sceCdSync(1) && ++busy < 120) return 0;
+            busy = 0;
             u32 n = pend.size - pend.off < budget ? pend.size - pend.off : budget;
             if (!cd_read(pend.f.base + pend.off / SECTOR, PACK_ALLOC(n) / SECTOR, pend.cur + pend.off, 0)) {
                 render_fatal("packs: read error" "\n");
@@ -736,7 +769,6 @@ static int pend_step(u32 budget)
             pack_close(&pend.f);
             pend.buf[z] = pend.cur;
             pend.cur = NULL;
-            pend.z++;
             continue;
         }
 #endif
@@ -753,10 +785,8 @@ static int pend_step(u32 budget)
             pack_close(&pend.f);
             pend.buf[z] = pend.cur;
             pend.cur = NULL;
-            pend.z++;
         }
     }
-    return 1;
 }
 
 /* Swap to the pending zone (its packs all read): drop the zone models, textures and chains, parse the packs. */
@@ -866,11 +896,13 @@ static const u8 *load_packs(Scene *s)
         /* layouts / messages, their 3D models; the title and file select's (FileSelect); the dome's (AstroDome); the
          * Observatory's map (AstroGalaxy); the ending's staff roll (EpilogueDemoStage); the new game's opening
          * (PeachCastleGardenGalaxy: PrologueDirector's picture book and letter) */
-        static const char *const mp_names[9] = {"menus.bin", "menus3d.bin", "title.bin", "title3d.bin", "dome.bin", "map.bin", "ending.bin",
-                                                "prologue.bin", "picturebook.bin"};
-        static const char *const mp_scene[9] = {"", "", "FileSelect/", "FileSelect/", "AstroDome/", "AstroGalaxy/", "EpilogueDemoStage/",
-                                                "PeachCastleGardenGalaxy/", "LibraryRoom/"}; /* (the library's picture book) */
-        for (int k = 0; k < 9; k++)
+        /* (map.bin in the domes too: GalaxyMapController is the GameSceneLayoutHolder's in every Astro location, the
+         * result window's ShowGalaxyMap after a star; a dome's packs are under half the Observatory's, #663) */
+        static const char *const mp_names[10] = {"menus.bin", "menus3d.bin", "title.bin", "title3d.bin", "dome.bin", "map.bin", "ending.bin",
+                                                 "prologue.bin", "picturebook.bin", "map.bin"};
+        static const char *const mp_scene[10] = {"", "", "FileSelect/", "FileSelect/", "AstroDome/", "AstroGalaxy/", "EpilogueDemoStage/",
+                                                 "PeachCastleGardenGalaxy/", "LibraryRoom/", "AstroDome/"}; /* (the library's picture book) */
+        for (int k = 0; k < 10; k++)
             if (strncmp(scen, mp_scene[k], strlen(mp_scene[k]))) continue; /* (the empty prefix: every scene) */
             else
             if (pack_open(&mp, mp_names[k])) {
@@ -1308,7 +1340,8 @@ int main(void)
 #if defined(PACKS) && defined(SPIECE_TEST)
         { /* EggStar's star 1 faked (the dome lecture heard): the star return, the result, スターピース解説前半, five star
            * pieces at the Butler, スターピース解説後半 */
-            static int shots;
+            static int shots, hits, again;
+            static u32 passed_f, moved_f;
             pad_force = frame > 600 && frame % 60 < 10 ? PAD_CROSS : 0;
             if (menu_saving()) menu_test_point("BoxRight"); /* the save prompt: Yes */
             if (frame == 200) {
@@ -1324,9 +1357,23 @@ int main(void)
             }
             if (frame > 600 && frame % 90 == 45 && !game_story_busy() && game_test_demo(-1) < 0 && shots < 12) {
                 pad_force = 0;
-                printf("spiece test f %u: shot, hits %d\n", frame, game_test_butler_shoot());
+                int h = game_test_butler_shoot();
+                if (h >= 0) hits = h;
+                printf("spiece test f %u: shot, hits %d\n", frame, h);
                 shots++;
             }
+            /* the lecture over (its five hits): the dome entered again, where スターピース解説 must not come back (it
+             * played at every entry while the shots missed the Butler, b2bc708); the smoke list's pass line */
+            if (!passed_f && gd_story_passed("スターピースレクチャー")) {
+                passed_f = frame; shots = 12;
+                printf("spiece test f %u: lecture passed, hits %d\n", frame, hits);
+            }
+            if (passed_f && !moved_f && frame > passed_f + 300 && !game_story_busy() && game_test_demo(-1) < 0 && !menu_saving()) {
+                moved_f = frame;
+                seq_galaxy_move(SEQ_MOVE, "AstroDome", 1, -1, 0);
+            }
+            if (moved_f && game_test_demo_is("スターピース解説")) again = 1;
+            if (moved_f && frame == moved_f + 1500) printf("spiece test: done, hits %d, lecture again %d\n", hits, again);
             if (frame > 200 && frame % 60 == 0 && frame < 5000)
                 printf("spiece test f %u: busy %d demo %d lecture %d saving %d guidance %d counter %d\n", frame, game_story_busy(),
                        game_test_demo(-1), gd_story_passed("スターピースレクチャー"), menu_saving(), menu_guidance_exists(), game_test_spc());
@@ -1533,7 +1580,13 @@ int main(void)
             }
             if (frame >= 300 && frame < 345) { int r = game_test_dome(0, 1); if (frame == 300) printf("dome test f %u: blue star %d\n", frame, r); }
             if (frame == 345) game_test_dome(0, 0);
-#ifndef DOME_COMET /* (the select left on screen) */
+#ifdef DOME_LEAVE /* XF=-DDOME_LEAVE: the select entered, left by B, entered again (the smoke list's) */
+            if (frame == 600) { pad_force = PAD_CIRCLE; printf("dome test f %u: in, state %d\n", frame, game_test_dome(2, 0)); }
+            if (frame == 900) printf("dome test f %u: left, state %d, free %d\n", frame, game_test_dome(2, 0), game_test_free());
+            if (frame >= 1000 && frame < 1045) game_test_dome(0, 1);
+            if (frame == 1045) game_test_dome(0, 0);
+            if (frame == 1300) { int st = game_test_dome(2, 0); printf("dome test: entered again, gs %d, state %d\n", st / 100, st); }
+#elif !defined(DOME_COMET) /* (the select left on screen) */
             if (frame >= 600 && frame <= 620) { int st = game_test_dome(1, 0); if (frame == 600) printf("dome test f %u: galaxy 0 state %d\n", frame, st); }
             if (frame == 620) pad_force = PAD_CROSS;
             if (frame >= 820 && frame <= 840) { int st = game_test_dome(1, 0); if (frame == 820) printf("dome test f %u: galaxy 0 state %d\n", frame, st); }
@@ -1647,8 +1700,10 @@ int main(void)
         { static int done; if (!done && frame > 120 && game_test_free()) { done = 1; printf("hole test f %u: black hole row %d" "\n", frame, game_test_hole()); } }
 #endif
 #ifdef DOWN_TEST /* (a plain build, XF=-DDOWN_TEST=1: the last life at a needle's prick, EventFireDown; 2: EventDown; 3: EventAbyss; 0: in turn) */
-#ifdef ROUTE_TEST /* (a route build with XF="-DMISS_EVENTS=1 -DDOWN_TEST=0": the route in EggStar 1, this test in the other stages) */
-        if (!game_stage_scenario("EggStarGalaxy", 1))
+#ifdef ROUTE_TEST /* (a route build with XF="-DMISS_EVENTS=1 -DDOWN_TEST=0": the route in EggStar 1-4, this test in the other
+                   * stages: in EggStar 3 it downed Mario by the CocoSambo, read as the route's death) */
+        if (!game_stage_scenario("EggStarGalaxy", 1) && !game_stage_scenario("EggStarGalaxy", 2) &&
+            !game_stage_scenario("EggStarGalaxy", 3) && !game_stage_scenario("EggStarGalaxy", 4))
 #endif
         { extern int game_test_down(int); game_test_down(DOWN_TEST); }
 #endif
@@ -2132,8 +2187,9 @@ int main(void)
 #endif
 #ifdef ROUTE_TEST
         if (frame >= 150) { /* the scenario played through: launch stars to its goal, its action, its star */
-            static int phase, last;
+            static int phase, last, missed;
             int n = scen[strlen(scen) - 1] - '0';
+            if (game_misses() != missed) { missed = game_misses(); if (phase != 10) phase = 0; } /* a miss: from the start again */
             const char *goal = n == 2 ? "TicoFat" : n == 3 ? "OtaKing" : "DinoPackun";
             int st = 0;
             if (n == 2) game_test_fat_nodrop();
@@ -2857,6 +2913,13 @@ int main(void)
 #define LAUNCH_AT 1200
 #endif
         if (frame == LAUNCH_AT) printf("launch test: launch star %d\n", game_test_launch(LAUNCH_N_TEST));
+        { /* his landing: on a full zone's ground (its collision streamed in), held there 120 frames: the smoke list's
+           * EggStar 3 house -> palm planet (XF=-DLAUNCH_N_TEST=7; the console froze there, fffe4ab) */
+            static u32 land_f, ground;
+            if (frame > LAUNCH_AT && !land_f && game_launch_state() < 0) land_f = frame;
+            ground = land_f && game_test_landed() ? ground + 1 : 0;
+            if (ground == 120) printf("launch test f %u: landed, on the ground 120 frames, %u after the flight\n", frame, frame - 120 - land_f);
+        }
         if (frame > LAUNCH_AT && frame <= LAUNCH_AT + 900 && frame % 30 == 0) {
             char d[128];
             game_debug(d, sizeof d);
