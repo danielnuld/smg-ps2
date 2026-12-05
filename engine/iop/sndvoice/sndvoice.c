@@ -1,6 +1,7 @@
 /* sndvoice.irx: SPU2 voices for the EE's sound-effect sequencer (engine/src/se.c), over one SIF RPC server.
  *   function 1, batch: u32 n, then n commands {u16 kind, u16 entry, u32 value}: kind 0 sceSdSetParam, 1
- *     sceSdSetSwitch, 2 sceSdSetAddr, 3 sceSdSetCoreAttr; answers {u32 ENDX core 0, u32 ENDX core 1 (voices that
+ *     sceSdSetSwitch, 2 sceSdSetAddr, 3 sceSdSetCoreAttr, 4 sceSdSetEffectAttr (entry core | mode << 1, value
+ *     depth (L and R) | delay << 16 | feedback << 24); answers {u32 ENDX core 0, u32 ENDX core 1 (voices that
  *     reached a sample end since their key on), u32 voice 0 ENVX, u32 voice 0 NAX}
  *   function 2, upload: u32 SPU address, u32 bytes, then the bytes (a multiple of 64): sceSdVoiceTrans on
  *     transfer channel 0 (audsrv streams on channel 1), waited for
@@ -40,6 +41,13 @@ static void *handler(int fn, void *data, int size)
             case 1: sceSdSetSwitch(c[1], v); break;
             case 2: sceSdSetAddr(c[1], v); break;
             case 3: sceSdSetCoreAttr(c[1], (u16)v); break;
+            case 4: { /* clears the mode's work area (SD_EFFECT_MODE_CLEAR in the mode): DMA on channel 0, waited for */
+                sceSdEffectAttr e;
+                e.core = c[1] & 1; e.mode = c[1] >> 1; e.depth_L = e.depth_R = (short)(v & 0xFFFF);
+                e.delay = (v >> 16) & 0xFF; e.feedback = v >> 24;
+                sceSdSetEffectAttr(e.core, &e);
+                break;
+            }
             }
         }
         p[0] = sceSdGetSwitch(0 | SD_SWITCH_ENDX);

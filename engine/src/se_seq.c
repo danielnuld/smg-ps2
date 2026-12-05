@@ -33,7 +33,7 @@ static float bef(const u8 *p) { union { u32 u; float f; } v = {be32(p)}; return 
 
 /* sound.bin */
 typedef struct { u16 bank, wsys; u32 off; } BankRow;
-typedef struct { u32 id, seq; u8 prio, vol, pad[2]; } SeRow;
+typedef struct { u32 id, seq; u8 prio, vol; u16 sw; } SeRow; /* sw: mSoundSw (older packs: 0) */
 typedef struct { u16 wsys, wid; u32 spu, n, loop; float rate; u8 base, pad[3]; } WaveRow;
 static const u8 *snd, *bsc;
 static const BankRow *banks;
@@ -80,6 +80,7 @@ struct Sound {
     u8 used, has_pos, level_seen, stopping;
     u32 id, handle;
     u8 prio;
+    u16 sw;                              /* the table's mSoundSw (SW_FXMIX, SW_LPF; 0 in older packs) */
     float vol, pitch, acc, pos[3], base; /* base: the table's volume */
     float pan;                           /* not placed: its pan (se_note_params; 0.5 the middle) */
     float fx_dip;                        /* AudSeStrategy::calc's special effect volume: 1 - it (se_special_fx) */
@@ -109,6 +110,28 @@ static const float curves[4][17] = {
 
 /* ---- data ---- */
 static int luigi_voice; /* AudSceneMgr::isPlayerModeLuigi */
+/* The reverb (AudEffector's FX lines: JASDsp's delay lines, which smg-native renders as a Freeverb room of size 0.5,
+ * damping 0.7): core 0's hardware reverb in Hall mode, its work area (libsd EffectSizes: 0xADE0 bytes) under the top
+ * of SPU RAM, on while the pack's waves end under it. A sound's voices go wet while the send (se_fx_send) is on and
+ * its table entry has isUseFxMix (mSoundSw bit 9); the send sets the return level (EVOL; left as it is when the
+ * send goes to 0, so the tails decay).
+ * ponytail: SPU2 sends per voice are on / off, so 0.8 (type 4) scales the return instead; Hall and REV_DEPTH chosen
+ * by ear against smg-native's Freeverb, to tune on the console */
+#define SW_FXMIX 0x200
+#define SW_LPF 0x400
+#define REV_ESA (0x1FFFFFu - (0xADE0u - 2u)) /* libsd sceSdSetEffectAttr: EEA - ((EffectSizes[HALL] << 4) - 2) */
+#define REV_DEPTH 0x1800
+static int rev_ok;
+static float fx_send;
+static u32 fx_mask = ~0u;
+void se_fx_send(float send)
+{
+    fx_send = send;
+    if (rev_ok && send > 0) {
+        se_param(0 | SD_PARAM_EVOLL, (u16)(REV_DEPTH * send));
+        se_param(0 | SD_PARAM_EVOLR, (u16)(REV_DEPTH * send));
+    }
+}
 int se_load(const u8 *b, int luigi)
 {
     if (!b || memcmp(b, "SNDB", 4)) { printf("se: no sound.bin\n"); return -1; }
@@ -133,9 +156,19 @@ int se_load(const u8 *b, int luigi)
     /* the voices (tools/sound.py): Mario's at h[13], Luigi's at h[14], uploaded where Mario's go
      * (AudSceneMgr::loadPlayerResource); older packs: 0, the whole blob */
     luigi_voice = luigi;
+    se_core(0 | SD_CORE_EFFECT_ENABLE, 0); /* the reverb off while waves go up (its work area may hold some) */
+    rev_ok = 0;
+    u32 top = SPU_BASE + (!h[14] ? h[9] : !luigi ? h[14] : h[13] + h[9] - h[14]);
     if (!h[14]) se_upload(SPU_BASE, b + h[8], h[9]);
     else if (!luigi) se_upload(SPU_BASE, b + h[8], h[14]);
     else { se_upload(SPU_BASE, b + h[8], h[13]); se_upload(SPU_BASE + h[13], b + h[8] + h[14], h[9] - h[14]); }
+    if (top <= REV_ESA) { /* the work area cleared, the return at the send's level, then on */
+        u16 depth = fx_send > 0 ? (u16)(REV_DEPTH * fx_send) : 0;
+        se_effect(0 | (SD_EFFECT_MODE_HALL | SD_EFFECT_MODE_CLEAR) << 1, depth);
+        se_core(0 | SD_CORE_EFFECT_ENABLE, 1);
+        rev_ok = 1;
+    } else printf("se: no reverb (waves end at %06x, its area starts at %06x)\n", top, REV_ESA);
+    fx_mask = ~0u;
     for (int v = 0; v < NVOICE; v++) voice_of[v] = -1;
     if (h[0] >= 80 && h[15]) me_set_resource(b + h[15], b + h[16]); /* JaiMe.arc (older packs: none) */
     else me_set_resource(NULL, NULL);
@@ -730,7 +763,7 @@ u32 se_start(u32 id, const float *pos)
         if (!so[i].used) {
             Sound *s = &so[i];
             memset(s, 0, sizeof *s);
-            s->used = 1; s->id = id; s->handle = next_handle++; s->prio = r->prio; s->vol = s->base = r->vol / 255.0f; s->pitch = 1;
+            s->used = 1; s->id = id; s->handle = next_handle++; s->prio = r->prio; s->sw = r->sw; s->vol = s->base = r->vol / 255.0f; s->pitch = 1;
             s->acc = 1.0f; s->pan = 0.5f;
             if (pos) { s->has_pos = 1; s->pos[0] = pos[0]; s->pos[1] = pos[1]; s->pos[2] = pos[2]; }
             s->root = track_new(s, NULL, r->seq);
@@ -914,15 +947,15 @@ void se_silence(void)
 /* AudEffector::mSpecialFx (AudEffectDirector::setAudioEffectParam: 1 for effect type 1, 2 for type 3) and what
  * AudSeStrategy::calc does with it each frame: with 2 the waterfalls and the seagull go to half volume at once
  * (moveVolume(0.5, 0); nothing moves them back); the fountain and the rabbit maze's wind go to half over 5 frames with
- * 1, back to full over 5 without. ponytail: their cutoffs (10 / 20: no filter on the SPU2 voices), and isUseLpf is
- * taken as set for these ids (the sound table's flag is not in sound.bin) */
+ * 1, back to full over 5 without; only for a sound whose table entry has isUseLpf (mSoundSw bit 10). ponytail: their
+ * cutoffs (10 / 20, and type 2's 10 for every isUseLpf sound: no filter on the SPU2 voices) */
 static int special_fx;
 void se_special_fx(int fx) { special_fx = fx; }
 static void special_fx_tick(int steps)
 {
     for (int i = 0; i < MAX_SND; i++) {
         Sound *s = &so[i];
-        if (!s->used) continue;
+        if (!s->used || !(s->sw & SW_LPF)) continue;
         switch (s->id) {
         case SE_AT_LV_WATERFALL_S: case SE_AT_LV_WATERFALL_L: case SE_AT_LV_WATERFALL_UPPER_S: case SE_AT_LV_WATERFALL_UPPER_L:
         case SE_OJ_SEAGULL_CHIRP:
@@ -972,6 +1005,7 @@ void se_update(int steps)
         if (k->age >= 3 && (endx >> v & 1) && k->w->loop == 0xFFFFFFFF) k->alive = 0;
         if (!k->alive) { voice_off(v); k->voice = -1; }
     }
+    u32 wet = 0;
     for (int i = 0; i < MAX_CH; i++) {
         Chan *c = &ch[i];
         if (!c->used) continue;
@@ -1016,7 +1050,13 @@ void se_update(int steps)
             se_param(SD_VOICE(0, c->voice) | SD_VPARAM_VOLL, vl);
             se_param(SD_VOICE(0, c->voice) | SD_VPARAM_VOLR, vr);
         }
+        if (rev_ok && fx_send > 0 && (t->snd->sw & SW_FXMIX)) wet |= 1u << c->voice; /* AudSeStrategy::calc: moveFxMix */
         c->age++;
+    }
+    if (wet != fx_mask) { /* the voices into core 0's reverb */
+        fx_mask = wet;
+        se_switch(0 | SD_SWITCH_VMIXEL, wet);
+        se_switch(0 | SD_SWITCH_VMIXER, wet);
     }
     /* a sound ends once its tracks are done and its channels gone */
     for (int i = 0; i < MAX_SND; i++) {

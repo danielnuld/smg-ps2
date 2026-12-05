@@ -36,13 +36,15 @@ int se_init(void)
     }
     if (!cd.server) { printf("se: no server\n"); return -1; }
     ready = 1;
-    /* core 0's voices dry to its output, its volume full; core 1 mixes core 0 (external), audsrv's PCM (memory
-     * input) and its own voices, dry */
+    /* core 0's voices dry to its output, its volume full, and wet to its reverb (the voices se_seq.c's VMIXE picks:
+     * the sounds with a reverb send; the unit enabled by se_load, its work area ending at the top of SPU RAM);
+     * core 1 mixes core 0 (external), audsrv's PCM (memory input) and its own voices, dry */
     se_switch(0 | SD_SWITCH_VMIXL, 0xFFFFFF);
     se_switch(0 | SD_SWITCH_VMIXR, 0xFFFFFF);
     se_switch(0 | SD_SWITCH_VMIXEL, 0);
     se_switch(0 | SD_SWITCH_VMIXER, 0);
-    se_param(0 | SD_PARAM_MMIX, 0xCC0);
+    se_addr(0 | SD_ADDR_EEA, 0x1FFFFF); /* (libsd's default for core 0, 0x1DFFFF, lies among the waves) */
+    se_param(0 | SD_PARAM_MMIX, 0xFC0);
     se_param(1 | SD_PARAM_MMIX, 0xCCC);
     se_param(0 | SD_PARAM_MVOLL, 0x3FFF);
     se_param(0 | SD_PARAM_MVOLR, 0x3FFF);
@@ -76,6 +78,8 @@ static void push(u16 kind, u16 entry, u32 v)
 void se_param(u16 entry, u16 value) { push(0, entry, value); }
 void se_switch(u16 entry, u32 value) { push(1, entry, value); }
 void se_addr(u16 entry, u32 value) { push(2, entry, value); }
+void se_core(u16 entry, u16 value) { push(3, entry, value); }
+void se_effect(u16 entry, u32 value) { push(4, entry, value); }
 
 void se_flush(void)
 {

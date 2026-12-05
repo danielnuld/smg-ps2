@@ -10,6 +10,8 @@ int se_upload(u32 spu_addr, const void *data, u32 n); /* ADPCM to SPU RAM (block
 void se_param(u16 entry, u16 value);                  /* sceSdSetParam(entry, value), queued */
 void se_switch(u16 entry, u32 value);                 /* sceSdSetSwitch */
 void se_addr(u16 entry, u32 value);                   /* sceSdSetAddr */
+void se_core(u16 entry, u16 value);                   /* sceSdSetCoreAttr */
+void se_effect(u16 entry, u32 value); /* sceSdSetEffectAttr: core | mode << 1, depth | delay << 16 | feedback << 24 */
 void se_flush(void);                                  /* per frame: send the queue (waits for the last one) */
 u32 se_endx(void);                                    /* core 0 voices that reached a sample end (last flush) */
 /* the sequencer (se_seq.c, JAudio2 after Petari) on sound.bin (tools/sound.py pack); ids from se_ids.h */
@@ -23,6 +25,7 @@ void se_port(u32 handle, int port, u16 value);        /* a sequence port (JAISou
 void se_listener(const float eye[3], const float right[3], float fovy); /* fovy under 20: the far camera */
 void se_volpitch(u32 handle, float vol, float pitch); /* scale a playing sound's volume and pitch */
 void se_special_fx(int fx); /* AudEffector::setSpecialFx: 0 none, 1 / 2 (AudSeStrategy's volumes for a few sounds) */
+void se_fx_send(float send); /* AudEffector::setFxSend: the reverb send (0..1) of the sounds whose table asks for it */
 /* a note of bank / program outside any sequence (me.c's channels): adsr 24 bytes of big-endian {mode, time, value}
  * points or NULL, release a direct release (0 none) -> handle, 0 none; it ends once released and faded */
 u32 se_note(int bank, int prog, int key, int vel, const u8 *adsr, u16 release);

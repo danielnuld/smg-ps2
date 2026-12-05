@@ -19,6 +19,7 @@ I_sceSdGetParam
 I_sceSdGetAddr
 I_sceSdSetAddr
 I_sceSdSetCoreAttr
+I_sceSdSetEffectAttr
 I_sceSdVoiceTrans
 I_sceSdVoiceTransStatus
 libsd_IMPORTS_end

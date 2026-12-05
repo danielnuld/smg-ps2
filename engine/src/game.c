@@ -52178,9 +52178,9 @@ static void update_bgm_cubes(void)
  * else for type 0 at priority 0; a request wins when its priority is not under the frame's best so far
  * (setEffectType). When the type changes the stage BGM's volume moves to the type's over 90 frames (not in the
  * scenario's opening camera); type 3 plays SE_AT_LV_WATERFALL_CAVE, type 4 SE_AT_LV_PHNCV_TERESA_ROOM.
- * AudEffector's special effect (types 1 and 3) is se_seq.c's se_special_fx: a few sounds at half volume.
- * ponytail: no reverb send (types 1, 3, 4: the SPU2's effect unit is not set up, and isUseFxMix is not in
- * sound.bin) and no cutoff (type 2: the voices have no filter) */
+ * AudEffector's special effect (types 1 and 3) is se_seq.c's se_special_fx: a few sounds at half volume; its FX
+ * send (types 1 and 3 1.0, type 4 0.8) se_fx_send: core 0's reverb (se_seq.c).
+ * ponytail: no cutoff (type 2: the voices have no filter) */
 /* PlayerActionGuidance::isInVolumePlayer(<cube>, on): Mario in one of those areas; with a SW_A it counts only while
  * the switch is on (on 1: the Tamakoro cubes) or off (0: SpinGuidanceCube), and never with its SW_B on */
 static int guidance_in(const char *cls, int on)
@@ -52209,12 +52209,14 @@ static void action_guidance(void) /* SpinGuidanceArea::init / TamakoroTutorial::
 static void update_audio_effect(void)
 {
     static const float volume[5] = {1.0f, 1.0f, 1.0f, 0.0f, 1.0f}; /* cAudEffectDataList's mVolume */
+    static const float fxsend[5] = {0.0f, 1.0f, 0.0f, 1.0f, 0.8f}; /* its mFxSend */
     static short rows[32];
     static int n, type, set; /* _C, _10 */
     static u32 seq, lv;
     if (seq != scene_seq) {
         int t[3] = {scene_type(sc, "AudioEffectCube"), scene_type(sc, "AudioEffectSphere"), scene_type(sc, "AudioEffectCylinder")};
         seq = scene_seq; n = 0;
+        type = set = 0; se_fx_send(0); se_special_fx(0); /* a new director; AudSceneMgr::startScene: initParams */
         for (u32 i = 0; i < sc->nobjs && n < 32; i++) {
             int ty = (int)sc->objs[i].type;
             if (ty >= 0 && (ty == t[0] || ty == t[1] || ty == t[2])) rows[n++] = (short)i;
@@ -52239,6 +52241,7 @@ static void update_audio_effect(void)
     if (set != type) { /* setAudioEffectParam */
         if (!opening_cam_on) audio_move_volume(volume[type], 90); /* moveVolumeStageBGM */
         se_special_fx(type == 1 ? 1 : type == 3 ? 2 : 0); /* setSpecialFx */
+        se_fx_send(fxsend[type]);                         /* setFxSend */
         set = type;
         printf("audio effect: type %d%c", type, 10);
     }

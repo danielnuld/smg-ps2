@@ -96,13 +96,14 @@ class Baa:
         return out
 
     def se_item(self, sid):
-        """-> (priority, volume 0..1) of SE (0, g, i) (JAUSoundTableSe; JAUStdSoundInfo: volume / 255)"""
+        """-> (priority, volume 0..1, mSoundSw) of SE (0, g, i) (JAUSoundTableSe; JAUStdSoundInfo: volume / 255;
+        AudSoundInfo: sw bit 9 isUseFxMix, 10 isUseLpf)"""
         d, b = self.d, self.bst
         root = b + U32(d, b + 12)
         sec = b + U32(d, root + 4 + 4 * sid[0])
         go = b + U32(d, sec + 4 + 4 * sid[1])
         it = b + (U32(d, go + 8 + 4 * sid[2]) & 0xFFFFFF)
-        return d[it], d[it + 1] / 255
+        return d[it], d[it + 1] / 255, d[it + 4] << 8 | d[it + 5]
 
     def se_seq(self, sid):
         """-> offset of SE (0, g, i)'s sequence in the BSC (JAUSeqCollection::getSeqData(group, index))"""
@@ -806,7 +807,7 @@ def effect(effs, key, vel, vol, pitch):
 def render(baa, name, seconds=6.0, ports=None):
     """-> (float32 mono PCM at the DAC rate, ended) for SE `name`"""
     sid = baa.ids[name]
-    _, vol = baa.se_item(sid)
+    _, vol, _ = baa.se_item(sid)
     root = Track(baa.d[baa.bsc:], baa, baa.se_seq(sid), se_vol=vol)
     for k, v in (ports or {}).items():
         root.ports[k] = v
@@ -1084,7 +1085,7 @@ def me_programs(seq, me_id):
 def pack(fs, out_bin, ids_h, sources, cap=16000, budget=1850000, scene=None):
     """sound.bin for the engine (se.c) and se_ids.h (every SE name -> its JAISoundID):
     'SNDB', then u32 pairs (offset, count / size): BSC bytes, banks {u16 bank, u16 wsys, u32 IBNK offset} (8 B),
-    SEs {u32 id, u32 sequence offset in the BSC, u8 priority, u8 volume (x 255), u16 pad} (12 B, sorted by id),
+    SEs {u32 id, u32 sequence offset in the BSC, u8 priority, u8 volume (x 255), u16 mSoundSw} (12 B, sorted by id),
     waves {u16 wsys, u16 wave id, u32 SPU offset, u32 samples, u32 loop start (0xFFFFFFFF none), f32 rate,
     u8 base key, 3 pad} (24 B, sorted by wsys << 16 | id), the ADPCM blob (uploaded to SPU RAM as one), then
     (offset, count) of the animation sound index {char "<archive>/<clip>"[32], u32 offset, u32 entries} (40 B,
@@ -1159,8 +1160,8 @@ def pack(fs, out_bin, ids_h, sources, cap=16000, budget=1850000, scene=None):
         c = cap if sid[1] in (0, 1, 2) else cap * 11025 // 16000
         for w in A.reached([(bsc, off)], inst)[0]:
             waves[w] = max(waves.get(w, 0), c)
-        pr, vol = baa.se_item(sid)
-        se_rows.append((sid[1] << 16 | sid[2], off, pr, round(vol * 255)))
+        pr, vol, sw = baa.se_item(sid)
+        se_rows.append((sid[1] << 16 | sid[2], off, pr, round(vol * 255), sw))
     # Luigi's voice (AudSystem::switchToLuigi: an SE_PV sound gets port 12 = 20, which moves the voice bank's programs
     # 0-2 to 20-22: wsys 34's waves 0-79 instead of 80-159; AudSceneMgr::loadPlayerResource loads one set or the
     # other). Both sets packed, Luigi's last; the engine uploads one of them at the same SPU offset (se_load).
@@ -1277,7 +1278,7 @@ def pack(fs, out_bin, ids_h, sources, cap=16000, budget=1850000, scene=None):
     out[o_ibnk:o_ibnk + len(ib_blob)] = ib_blob
     se_rows.sort()
     for k, r in enumerate(se_rows):
-        struct.pack_into("<IIBBxx", out, o_se + 12 * k, *r)
+        struct.pack_into("<IIBBH", out, o_se + 12 * k, *r)
     for k, r in enumerate(wrows):
         out[o_wv + 24 * k:o_wv + 24 * k + 24] = r
     out[o_adp:] = blob
