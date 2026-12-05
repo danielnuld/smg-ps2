@@ -50742,9 +50742,7 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
-    int tgt = lock_pick(o, d, &aim, LK_WALKER, LK_TSPOT); /* isMsgLockOnStarPieceShoot: an enemy takes the shot */
-    if (!tgt) tgt = lock_pick(o, d, &aim, LK_TSPOT, LK_N); /* TreasureSpot, PunchingKinoko, RunawayRabbit (ponytail: an
-                                                         * enemy under the pointer wins over a nearer object) */
+    int tgt = lock_pick(o, d, &aim, LK_WALKER, LK_N); /* isMsgLockOnStarPieceShoot: the nearest enemy or object (_90, _94) */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
             shots[i].pos = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
