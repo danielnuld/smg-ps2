@@ -111,9 +111,10 @@ int blob_add(Scene *s, const u8 *blob)
                     vg->uvm = mem_alloc(MEM_RENDER, 64);
                     memset(vg->uvm, 0, 64);
                 }
-                vg->proj = vg->lit == 3 && q[14] ? (const float *)(q + 16) : NULL;
+                vg->proj = vg->lit == 3 && (h14 & 3) ? (const float *)(q + 16) : NULL;
                 vg->projm = NULL;
-                vg->vproj = vg->proj && q[14] == 2;
+                vg->vproj = vg->proj && (h14 & 3) == 2;
+                vg->nodither = h14 >> 4 & 1;
                 md->vproj |= vg->vproj;
                 if (vg->proj) { /* its texgen's 12 floats (tools/slice.py assets, PROJ_AIR) before the tables */
                     q += 48;

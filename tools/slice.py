@@ -35,7 +35,7 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           tints, 6 multiplied by the texture alpha, 7 subtracted: render.c init_blend_states), u8 z_write, u8 alpha, u8 lit
           (1 lit, 2 environment-mapped: f32 env[12] after the header, 3 camera-lit alpha: f32 air[64] after it, air_table),
           u8 strip (strip_batches' formats; 4 VU1RimStrip: f32 rim[4] after the header, rim_fit), u8 share (a layer pass on the strips of the group that many back: per
-          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient, bit 3 then f32 rim[4]: lit_rim_fit), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
+          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient, bit 3 then f32 rim[4]: lit_rim_fit; any: bit 4 not dithered, a sky pass under another), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
           nbatch × {u16 emitted, u16 unique} padded to 16, then per batch (index_batches): s16 pos[unique][4]
           (x, y, z in steps of qscale, w = 7 * matrix slot), s16 uv[unique][2] if textured, s8 normal[unique][4] if
           lit (x 127), u8 rgbi[emitted][4] (colour + unique index), each array padded to 16}}
@@ -316,33 +316,57 @@ def sky_passes(b, bl, mat, texs, over, name, vcs):
     # per RAS h and g by least squares over the textures at 0 / 1 (and all at 0.5), from the channels the TEV's clamps
     # leave alone (RockPlanetOrbitSky's GreenPlanetMat_v: C0 - 0.5 + lerp(K0, TEX, RAS), unclamped, then halved with
     # lerp(K1, RAS, TEX2) and clamped: h < 0 where RAS is white); the sum, clamped, must give every level's TEV
-    lvs = [dict(zip(var, bits)) for bits in itertools.product((0.0, 1.0), repeat=len(var))] + [{c: 0.5 for c in var}]
-    xm = np.array([[1.0] + [lv[c] for c in var] for lv in lvs])
-    h, g = {}, {c: {} for c in var}
-    for r in q:
-        ys = np.array([ev(lv, r)[:3] for lv in lvs], np.float64)
-        co = np.zeros((len(var) + 1, 3))
-        for k in range(3):
-            y = ys[:, k]
-            free = y < 254.5 / 255
-            for _ in range(6):  # the samples the clamps cut left out: 0 where the sum is below, 1 where it is above
-                if np.linalg.matrix_rank(xm[free]) <= len(var):
-                    break
-                co[:, k] = np.linalg.lstsq(xm[free], y[free], rcond=None)[0]
-                pr = xm @ co[:, k]
-                f2 = ~((y < 0.5 / 255) & (pr < -0.5 / 255) | (y > 254.5 / 255) & (pr > 254.5 / 255))
-                if (f2 == free).all():
-                    break
-                free = f2
-            if np.linalg.matrix_rank(xm[free]) <= len(var):  # mostly clamped: its slope at a low level
-                co[0, k] = ys[0, k]
-                for i, c in enumerate(var):
-                    co[i + 1, k] = (ev({**lvs[0], c: 0.125}, r)[k] - ys[0, k]) * 8
-        if np.abs(ys - np.clip(xm @ co, 0, 1)).max() > SKY_LIN:
-            return None
-        h[r] = co[0]
-        for i, c in enumerate(var):
-            g[c][r] = co[i + 1]
+    def fit(var):
+        lvs = [dict(zip(var, bits)) for bits in itertools.product((0.0, 1.0), repeat=len(var))] + [{c: 0.5 for c in var}]
+        xm = np.array([[1.0] + [lv[c] for c in var] for lv in lvs])
+        h, g = {}, {c: {} for c in var}
+        for r in q:
+            ys = np.array([ev(lv, r)[:3] for lv in lvs], np.float64)
+            co = np.zeros((len(var) + 1, 3))
+            for k in range(3):
+                y = ys[:, k]
+                free = y < 254.5 / 255
+                for _ in range(6):  # the samples the clamps cut left out: 0 where the sum is below, 1 where it is above
+                    if np.linalg.matrix_rank(xm[free]) <= len(var):
+                        break
+                    co[:, k] = np.linalg.lstsq(xm[free], y[free], rcond=None)[0]
+                    pr = xm @ co[:, k]
+                    f2 = ~((y < 0.5 / 255) & (pr < -0.5 / 255) | (y > 254.5 / 255) & (pr > 254.5 / 255))
+                    if (f2 == free).all():
+                        break
+                    free = f2
+                if np.linalg.matrix_rank(xm[free]) <= len(var):  # mostly clamped: its slope at a low level
+                    co[0, k] = ys[0, k]
+                    for i, c in enumerate(var):
+                        co[i + 1, k] = (ev({**lvs[0], c: 0.125}, r)[k] - ys[0, k]) * 8
+            if np.abs(ys - np.clip(xm @ co, 0, 1)).max() > SKY_LIN:
+                return None
+            h[r] = co[0]
+            for i, c in enumerate(var):
+                g[c][r] = co[i + 1]
+        return h, g
+
+    # a TEV not linear in its textures (products of textures on coordinates of their own, which the GS cannot multiply:
+    # GreenPlanetOrbitSky's GreenPlanetMat_v lerp(lerp(T0, T2, T1), K, T3), VRSandwichSun's SunFaceMat_v lerp(C0,
+    # 2 K T0, T1)): the fewest textures held at their mean colour, the smoothest on the screen first (texel spread x
+    # the scale of their coordinates), the rest passes. ponytail: the held ones' pattern is lost (the masks' large
+    # blotches, a sun face's slow layer); exact would need a second frame to multiply in
+    def smooth(c):
+        gn = tex.coord_gen(b, m3, mat, c)
+        a = (np.array(tex.projmap(b, m3, mat, gn["slot"], True)) if gn and gn["proj"] is not None else
+             np.array(gn["mtx"]) if gn and gn["mtx"] else np.eye(2, 3))
+        return float(tex.texa(texs[coords[c]])[..., :3].std() / 255 * math.sqrt(abs(np.linalg.det(a[:, :2]))))
+    const0, all_var = dict(const), var
+    for held in [()] + sorted((s for n in range(1, len(all_var)) for s in itertools.combinations(all_var, n)),
+                              key=lambda s: (len(s), sum(map(smooth, s)))):
+        const = {**const0, **{c: tex.texa(texs[coords[c]]).reshape(-1, 4).mean(0) / 255 for c in held}}
+        var = [c for c in all_var if c not in held]
+        hg = fit(var)
+        if hg:
+            break
+    else:
+        return None
+    h, g = hg
     clip = lambda x: tuple(int(min(2.0, max(0.0, v)) * 255 + 0.5) for v in x)
     used = lambda f: f if max(map(max, f)) > 2 else None
     passes = []
@@ -1019,7 +1043,7 @@ def rim_fit(b, bl, mat, texs, over):
         return None
     mn = tex.material_name(b, m3, mat)
     rs = np.arange(AIR_STEPS) / (AIR_STEPS - 1)
-    gs = []
+    gs, top = [], None
     for lv in (0.0, 0.1):
         o = dict(over or {})
         o[mn] = dict(o.get(mn, {}), tex_level=lv, mat=[1.0, 1.0, 1.0, 1.0])  # RAS: rgb 1 (CLR0, vertex_colour), RASA = r
@@ -1030,9 +1054,17 @@ def rim_fit(b, bl, mat, texs, over):
             v = tex.tev(b, m3, mat, bl.get(b"TEX1"), texs, None, o)[:3]
             one = v if one is None else one
             rows.append(v - one)
+            top = None if lv == 0.0 else (top or []) + [float(v.max()) * 255]
         gs.append(np.array(rows[::-1]) * 255)
-    g = gs[0].mean(1)
-    if g.max() < 2 or np.ptp(gs[0], 1).max() > 12:
+    g, tint = gs[0].mean(1), None
+    if np.ptp(gs[0], 1).max() > 12:  # tinted (FruitPeelPlanet kaditu's blue): the strongest channel's curve x a colour, if the rest
+        if not RIM_TINT:            # follow it (rim_tint_group: a second, additive pass)
+            return None
+        g = gs[0].max(1)
+        tint = np.array([max(0.0, float(gs[0][k, c] / g[k])) for c in range(3) for k in [int(np.argmax(g))]])
+        if np.abs(gs[0] - g[:, None] * tint).max() > 4:
+            return None
+    if g.max() < 2:
         return None
     ok = g < 250
     if not ok[:-1].any():
@@ -1040,12 +1072,40 @@ def rim_fit(b, bl, mat, texs, over):
     s = max(float(g[k] / (1 - rs[k])) for k in range(len(rs) - 1) if ok[k])
     cap = float(min(255.0, g.max()))
     fit = np.minimum(s * (1 - rs), cap)
-    unsat = gs[1].mean(1) + 0.1 * 255 < 250
-    if s <= 0 or np.abs(fit - g)[ok].max() > 4 or (unsat.any() and np.abs(gs[1].mean(1) - g)[unsat].max() > 4):
+    g1 = gs[1].mean(1) if tint is None else gs[1].max(1)
+    unsat = np.array(top[::-1]) < 250  # the textures at 0.1 where the TEV's sum is not clamped (the material's own
+    # colour counts: DropOfWaterPlanet / BroadBeanPlanet lambert2_v, 2 (APREV + T C0 lerp), were left out)
+    if s <= 0 or np.abs(fit - g)[ok].max() > 4 or (unsat.any() and np.abs(g1 - g)[unsat].max() > 4):
         return None
     ac = tex.u16(b, e + 0x14)
     amb_a = float(b[off(0x2C) + 4 * ac + 3]) / 255 if ac != 0xFFFF else 0.0
-    return (s, amb_a, -127.0 if dfn == 1 else 0.0, cap, src)
+    return (s, amb_a, -127.0 if dfn == 1 else 0.0, cap, src, tint)
+
+
+# tinted planet rims (rim_fit's tint): off unless SMG_RIM_TINT=1 (with SMG_RIM=1): each such group drawn twice
+RIM_TINT = os.environ.get("SMG_RIM_TINT") == "1"
+RIM_WHITE = None  # rim_tint_group's 8 x 8 white texture (tex.to_ps2), made once
+
+
+def rim_tint_group(group, rim):
+    """A tinted rim's second pass (rim_fit's tint t: the TEV adds t x min(s (1 - R), cap)): its group's grey part, min t,
+    stays the HIGHLIGHT2 add (rim scaled by it) and this pass adds the rest, over the same strips with VU1RimStrip: a
+    white texture modulated by the vertex colour (t - min t) x 255, alpha its curve (s and cap x 0x80 / 255: As = Af),
+    blended Cs As + Cd (render.c blend_state: strip 4 blends by its vertex alpha), the colour normalised ((t - min t) /
+    (1 - min t)) and the curve x (1 - min t). -> (the base's rim, the pass's group,
+    its rim)"""
+    global RIM_WHITE
+    if RIM_WHITE is None:
+        RIM_WHITE = tex.to_ps2(np.full((8, 8, 4), 255, np.uint8), 1, 1)
+    s, amb_a, floor, cap, src, tint = rim
+    lo = float(tint.min())
+    verts, tri, uvs, t, slots, cols, blend, nrm, gain = group
+    col = tuple(int((c - lo) / (1 - lo) * 255 + 0.5) for c in tint)  # x (1 - lo) in its alpha
+    k = 0x80 / 255
+    return ((s * lo, amb_a, floor, cap * lo, src, None),
+            (verts, tri, uvs, dict(RIM_WHITE, u_scale=t["u_scale"], v_scale=t["v_scale"]), slots, [col] * len(nrm),
+             (2, 0, 255), nrm, gain),
+            (s * (1 - lo) * k, amb_a, floor, cap * (1 - lo) * k, src, None))
 
 
 # the lit actors' camera rims (lit_rim_fit, VU1LitRim / VU1SkinLitRim): off unless SMG_RIM_LIT=1 (VU1 ~+12 cycles a
@@ -1378,6 +1438,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             stats.pop("_rim", None)
             stats.pop("_amb", None)
             stats.pop("_lrim", None)
+            stats.pop("_nod", None)
             sky = arc.stem in SKY_ARCS or arc.stem.endswith("Sky")  # 8-bit textures (tex.to_ps2 hi)
             lfiles = {k.lower().rsplit("/", 1)[-1]: v for k, v in files.items()}
             bp = brk or BRK_POSE.get(arc.stem)  # a BRK_ARG variant's (name, frame) first
@@ -1484,7 +1545,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     tri_, n_ = [remap[v] for v in tri], len(used)
                     rep = lambda L: L * n_ if len(L) == 1 else L
                     mn_ = tex.material_name(b, bl[b"MAT3"], mat)
-                    first, todo = not sp["h"], []
+                    first, todo, g0 = not sp["h"], [], len(groups)
                     if sp["h"]:
                         groups.append((verts, tri_, None, None, None, rep(sp["h"]), (0, 1, 255), False, 1))
                         stats.setdefault("_shape", []).append(info["shape"])
@@ -1535,6 +1596,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                                        nrm_, gain_))
                         stats.setdefault("_shape", []).append(info["shape"])
                         first = False
+                    # all but the last pass not dithered (assets: byte 14 bit 4, render.c add_nodither): the 16-bit
+                    # frame's dither, once a pass, would pile up its bias and its columns' stripes
+                    stats.setdefault("_nod", set()).update(range(g0, len(groups) - 1))
                     stats["sky_passes"] = stats.get("sky_passes", 0) + 1
                     continue
                 # an environment-mapped texture (texgen from normals, tex.env_mtx): baked as any, its UVs made on VU1
@@ -1885,6 +1949,12 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     stats.setdefault("_cull", {})[len(groups)] = cm
                 groups.append((verts, [remap[v] for v in tri], uvs, t, slots, cols, blend, nrm, gain))
                 stats.setdefault("_shape", []).append(info["shape"])  # (bvas_entries: its shape's visibility)
+                if rim and rim[5] is not None:  # a tinted rim: its grey part here, the rest a pass after it
+                    r0, tg, r1 = rim_tint_group(groups[-1], rim)
+                    stats["_rim"][len(groups) - 1] = r0[:4]
+                    stats["_rim"][len(groups)] = r1[:4]
+                    groups.append(tg)
+                    stats["_shape"].append(info["shape"])
                 if layer and (t is not None or ind_layer) and layer["tex"] < len(texs):
                     lkey = ("layer", layer["tex"], mat)
                     if lkey not in ps2:
@@ -3051,7 +3121,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             # 255 of its register, w the vertex colours' factor (ambSrc GX_SRC_VTX: GX's ambient is CLR0)
             amb = st.get("_amb", {}).get(gi) if nb and not env and not air and not rim else None
             lrim = st.get("_lrim", {}).get(gi) if amb else None  # bit 3: its camera rim (lit_rim_fit) after the ambient
-            b14 |= (4 if amb else 0) | (8 if lrim else 0)
+            b14 |= (4 if amb else 0) | (8 if lrim else 0) | (16 if gi in st.get("_nod", ()) else 0)  # bit 4: no dither
             vg += struct.pack("<IHHBBBBBBBB", len(tris), ti, nbt, *bl, 0 if rim else 2 if env else 3 if air else 1 if nb else 0,
                               4 if rim else 1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), b14,
                               1 if cull else 0) + \
@@ -3616,7 +3686,8 @@ def se_table():
 
 
 def blob_of(chunks):
-    blob = b"SMGS" + struct.pack("<II4x", 5, len(chunks)) + b"".join(chunks)
+    chunks = [c for c in chunks if c]  # (an optional chunk left out as b"": not counted)
+    blob =b"SMGS" + struct.pack("<II4x", 5, len(chunks)) + b"".join(chunks)
     return blob + b"\0" * (-len(blob) % 16)
 
 
@@ -3704,6 +3775,8 @@ def read_chunks(blob):
     n = struct.unpack_from("<I", blob, 8)[0]
     o, out = 16, {}
     for _ in range(n):
+        if o + 16 > len(blob):  # packs before blob_of left out empty chunks: their count one too many
+            break
         tag, size = blob[o:o + 4], struct.unpack_from("<I", blob, o + 4)[0]
         out[tag] = blob[o + 16:o + 16 + size]
         o += 16 + size

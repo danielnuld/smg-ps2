@@ -50,11 +50,11 @@ static void dbg_finish_wait(int line)
 #define draw_wait_finish() dbg_finish_wait(__LINE__)
 
 /* 16-bit frames: dithering on (the usual 4 x 4 matrix), after each draw_setup_environment (which turns it off) */
+static char dither_dm[16] = {-4, 2, -3, 3, 0, -2, 1, -1, -3, 3, -4, 2, 1, -1, 0, -2};
 static qword_t *env_dither(qword_t *q)
 {
 #ifndef LORES
-    static char dm[16] = {-4, 2, -3, 3, 0, -2, 1, -1, -3, 3, -4, 2, 1, -1, 0, -2};
-    q = draw_dither_matrix(q, dm);
+    q = draw_dither_matrix(q, dither_dm);
     q = draw_dithering(q, 1);
 #endif
     return q;
@@ -906,13 +906,14 @@ static qword_t *blend_states;
 
 static const qword_t *blend_state(const VuGroup *vg)
 {
-    int as = (vg->tex != NO_TEX && tex_scene->tex[vg->tex].e->alpha) || vg->air; /* VU1Air: its alpha per vertex */
+    /* VU1Air: its alpha per vertex; VU1RimStrip: a tinted rim's pass, its curve (tools/slice.py rim_tint_group) */
+    int as = (vg->tex != NO_TEX && tex_scene->tex[vg->tex].e->alpha) || vg->air || vg->strip == 4;
     return blend_states + 4 * ((((vg->blend >= 2 ? vg->blend - 1 : 0) * 2 + !!vg->zwrite) * 2 + as) * 16 + (vg->alpha >> 4));
 }
 
 static void init_blend_states(void)
 {
-    blend_states = mem_alloc(MEM_RENDER, BLEND_STATES * 4 * 16);
+    blend_states = mem_alloc(MEM_RENDER, (BLEND_STATES * 4 + 4) * 16);
     for (int i = 0; i < BLEND_STATES; i++) {
         int kind = i >> 6, zw = i >> 5 & 1, as = i >> 4 & 1, a = (i & 15) * 0x11 >> 1; /* FIX: 0..0x80 */
         /* kind 3 (blend 4): Cd x FIX + Cs, the frame buffer through a tint's mean plus the tint (render_group_tint) */
@@ -932,6 +933,28 @@ static void init_blend_states(void)
         p[3].dw[0] = GS_SET_TEST(kind != 5, ATEST_METHOD_GREATER_EQUAL, 0x01, 0, 0, 0, 1, ZTEST_METHOD_GREATER_EQUAL);
         p[3].dw[1] = GS_REG_TEST;
     }
+    /* after them DIMX: all +3 (a 16-bit frame rounds to the nearest of its 32 levels, no pattern), then env_dither's */
+    for (int k = 0; k < 2; k++) {
+        const char *d = k ? dither_dm : (const char[16]){3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
+        qword_t *p = blend_states + 4 * BLEND_STATES + 2 * k;
+        p[0].dw[0] = GIF_SET_TAG(1, 1, 0, 0, GIF_FLG_PACKED, 1);
+        p[0].dw[1] = GIF_REG_AD;
+        p[1].dw[0] = GS_SET_DIMX(d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13],
+                                 d[14], d[15]);
+        p[1].dw[1] = GS_REG_DIMX;
+    }
+}
+
+/* VuGroup.nodither (a sky pass another pass of its material draws over: tools/slice.py sky_passes): DIMX all +3 before
+ * it, the frame keeps each pass to the nearest of its 32 levels, and the usual matrix after it, so only the last pass
+ * dithers. Dithered every pass, the 4 x 4 matrix's bias (-4 / 255 a pass) and its columns' (-1.5, 0.5, -1.5, 0.5)
+ * pile up: PhantomSky darker by ~15 / 255 with vertical stripes (scratch gs16.py). on: 1 before, 0 after */
+static void add_nodither(packet2_t *pk, int on)
+{
+    packet2_chain_ref(pk, blend_states + 4 * BLEND_STATES + 2 * !on, 2, 0, 0, 0);
+    packet2_vif_flush(pk, 0);
+    packet2_vif_open_direct(pk, 0);
+    packet2_vif_close_direct_manual(pk, 2);
 }
 
 /* a group's texture, then its blend state when its material blends */
@@ -1228,8 +1251,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
     for (u32 g = 0; g < md->vu_ngroups; g++)
         if ((scr || group_mode(&md->vu[g]) >= 2) == xlu) {
             batches += md->vu[g].nbatch;
-            groups++;
-            btks += (md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull + (md->vu[g].amb != NULL);
+            groups += 1 + md->vu[g].nodither; /* (add_nodither: a qword each side) */
+            btks +=(md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull + (md->vu[g].amb != NULL);
         }
     if (!groups)
         return NULL;
@@ -1242,6 +1265,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
         const VuGroup *vg = &md->vu[g];
         int mode = group_mode(vg);
         if ((scr || mode >= 2) != xlu || (gi < md->vu_ngroups) != (!scr || vg->blend == 3)) continue;
+        if (vg->nodither)
+            add_nodither(pk, 1);
         emit_group(pk, vg);
         if (vg->proj)
             add_envm(pk, vg->projm);
@@ -1302,6 +1327,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
             add_uvm(pk, uv_ident);
         if (vg->cull)
             add_cull(pk, 0);
+        if (vg->nodither)
+            add_nodither(pk, 0);
     }
     packet2_chain_ret(pk, 0, 0);
     packet2_vif_nop(pk, 0);
