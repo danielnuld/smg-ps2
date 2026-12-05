@@ -2467,6 +2467,7 @@ static int cam_gravity(V3 p, V3 *g) { return gravity_at(grav, ngrav, (const floa
  * the cylinder's axis, divided by (twice its length over the radius) cubed: a camera at half the radius is pushed
  * out to the radius, nearer the axis farther */
 static int area_obj(const char *cls, V3 p);
+static int cam_vecreg(unsigned reg, V3 *v), cam_mtxreg(unsigned reg, float m[16]); /* (after the bosses, at the end) */
 static int cam_repulsion(V3 pos, V3 *rep)
 {
 #ifdef CAM_REPULSE_TEST /* XF=-DCAM_REPULSE_TEST=<radius>: an endless cylinder of that radius about Mario's up, from
@@ -3724,11 +3725,12 @@ void game_init(const Scene *s, const unsigned char *blob)
         camera_gravity = cam_gravity; camera_map_poly = cam_map_poly; camera_map_ball = cam_map_ball;
         camera_repulsion = cam_repulsion;
         camera_tripod_joint = tb_cam_joint;
+        camera_vecreg = cam_vecreg; camera_mtxreg = cam_mtxreg;
         const CamParam *cp = c ? (const CamParam *)(c + 16) : NULL;
-        if (c && *(const int *)(c + 4) != (int)sizeof(CamParam)) { /* an older blob's 132-byte cameras: no roll */
-            int nc = *(const int *)c;
+        if (c && *(const int *)(c + 4) != (int)sizeof(CamParam)) { /* an older blob's cameras: 132 bytes (no roll), 136 (no reg) */
+            int nc = *(const int *)c, es = *(const int *)(c + 4) ? *(const int *)(c + 4) : 132;
             CamParam *w = mem_alloc(MEM_SCENE, nc * sizeof(CamParam));
-            for (int i = 0; i < nc; i++) { memcpy(&w[i], c + 16 + 132 * i, 132); w[i].roll = 0.0f; }
+            for (int i = 0; i < nc; i++) { memset(&w[i], 0, sizeof w[i]); memcpy(&w[i], c + 16 + es * i, es < (int)sizeof w[i] ? es : (int)sizeof w[i]); }
             cp = w;
         }
         camera_init(cp, c ? *(const int *)c : 0, ca, na, (const float (*)[16])zm, &t);
@@ -66114,3 +66116,41 @@ void game_test_atk(unsigned frame)
     row = e->row; nrv = e->nrv;
 }
 #endif
+
+/* camera.h camera_vecreg / camera_mtxreg: CameraRegisterHolder::getVec / getMtx over the registers the placed actors
+ * declare (MR::declareCameraRegisterVec / Mtx(this, id, ...): createRegisterName "<NameObj name>-<id>", the class's
+ * Japanese name (ObjNameTable); RunawayRabbitCollect names its rabbits 球面逃げウサギ), the id their arg7 (-1: none)
+ * but KoopaParts' and Dodoryu's (0) */
+static int cam_reg_is(unsigned reg, const char *name, int id)
+{
+    char b[64];
+    if (id < 0) return 0;
+    snprintf(b, sizeof b, "%s-%d", name, id);
+    return camera_class_hash(b) == reg;
+}
+static int cam_vecreg(unsigned reg, V3 *v)
+{
+    static const char *const koopa[4] = {"", "クッパ大王（ＶＳ１）", "クッパ大王（ＶＳ２）", "クッパ大王（ＶＳ３）"};
+    if (kp.row >= 0 && kp.vs >= 1 && kp.vs <= 3 && cam_reg_is(reg, koopa[kp.vs], 0)) { *v = kp.b.pos; return 1; } /* KoopaParts: mPosition */
+    if (dd.row >= 0 && cam_reg_is(reg, "ドドリュウ", 0)) { *v = vsub(dd.pos, vmul(dd.grav, 150.0f)); return 1; } /* setMtx: _BC (_C8 is never set) */
+    if (bsb.row >= 0 && cam_reg_is(reg, "ボスカメムシ", sc->objs[bsb.row].arg[7])) { *v = bsb.pos; return 1; } /* updateCamera: _F8 */
+    if (pol.row >= 0 && cam_reg_is(reg, "ポルタ", sc->objs[pol.row].arg[7])) { *v = pol.pos; return 1; }
+    /* DinoPackun::updateCameraInfo: mCameraVec 300 up its base. ponytail: not blended to the tail's end (_108 by _104) */
+    if (dino.row >= 0 && cam_reg_is(reg, dino.vs == 2 ? "ディノパックンVs2" : "ディノパックン", sc->objs[dino.row].arg[7])) {
+        *v = vadd(dino.pos, vmul(dino.up, 300.0f));
+        return 1;
+    }
+    for (int i = 0; i < nkuribo; i++)
+        if (kuribo[i].kind == WALK_KCHIEF && cam_reg_is(reg, "クリボーチーフ", sc->objs[kuribo[i].row].arg[7])) { *v = kuribo[i].pos; return 1; }
+    for (int i = 0; i < gw.nrr; i++)
+        if (cam_reg_is(reg, "球面逃げウサギ", sc->objs[gw.rr[i].k.row].arg[7])) { *v = gw.rr[i].k.pos; return 1; }
+    return 0;
+}
+static int cam_mtxreg(unsigned reg, float m[16]) /* BossStinkBug: _9C, its quat _DC (up, front) at its place */
+{
+    if (bsb.row < 0 || !cam_reg_is(reg, "ボスカメムシ", sc->objs[bsb.row].arg[7])) return 0;
+    V3 x = vcross(bsb.U, bsb.F);
+    const float r[16] = {x.x, x.y, x.z, 0, bsb.U.x, bsb.U.y, bsb.U.z, 0, bsb.F.x, bsb.F.y, bsb.F.z, 0, bsb.pos.x, bsb.pos.y, bsb.pos.z, 1};
+    memcpy(m, r, sizeof r);
+    return 1;
+}

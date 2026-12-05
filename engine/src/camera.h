@@ -27,7 +27,8 @@ typedef struct {
     int evfrm;          /* an event camera's frames (getEventCameraFrames), -1 for good */
     unsigned evclass;   /* an event camera's class (camera.py class_hash), 0 otherwise; num = CameraSetId << 4 | NN */
     float roll;         /* mExParam.mRoll (radians): the view turned about its own axis (pi: the underside of a planet) */
-} CamParam; /* 136 bytes (older blobs: 132, no roll; game.c widens them) */
+    unsigned reg;       /* mGeneralParam.mString: the camera register it reads, camera_class_hash of its UTF-8 (0 none) */
+} CamParam; /* 140 bytes (older blobs: 132 no roll, 136 no reg; game.c widens them) */
 
 enum { CAM_XZ_PARA, CAM_TOWER, CAM_FOLLOW, CAM_WONDER_PLANET, CAM_EYEPOS_FIX, CAM_POINT_FIX, CAM_EYEPOS_FIX_THERE,
        CAM_CHARMED_FIX, CAM_TOWER_POS, CAM_FRONT_AND_BACK, CAM_TRUNDLE, CAM_CUBE_PLANET, CAM_OBJ_PARALLEL,
@@ -67,6 +68,12 @@ extern int (*camera_repulsion)(V3 pos, V3 *rep);
  * joint's matrix in the world (column-major, translation m[12..14]); 0: no boss or no such joint */
 extern int (*camera_tripod_joint)(int id, float *m);
 extern int camera_reset_held; /* the pad's C (L2) held (CameraLocalUtil::tryCameraReset: testCameraPadButtonReset) */
+/* given by game.c: CameraRegisterHolder::getVec / getMtx, the register a placed actor declared (MR::declareCameraRegister
+ * Vec / Mtx) under "<its Japanese name>-<id>" (createRegisterName), by camera_class_hash of that name (CamParam reg): its
+ * vector or matrix (column-major, rotation only read) in the world; 0 if none (the dummy register: zero / identity) */
+extern int (*camera_vecreg)(unsigned reg, V3 *v);
+extern int (*camera_mtxreg)(unsigned reg, float m[16]);
+extern int (*camera_braking)(void); /* MR::isPlayerNeedBrakingCamera (MarioAccess::isNeedBrakingCamera), NULL: no */
 
 /* Areas are in world space (tools/slice.py to_world); camera parameters are zone-local, so each camera computes in
  * its zone's frame (Petari Camera::setZoneMtx): zones = world matrix per zone (column-major), NULL = all identity. */

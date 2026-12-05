@@ -22,11 +22,13 @@ Cameras (`camera/cameraparam.bcam`, a JMap table; field names CameraParamChunk.c
 DotCamParams.cpp:62-66). Kept: game cameras "c:%04x" (areas), "s:%04x" (start), "o:" (named defaults); event cameras
 ("e:") and ground-triangle cameras ("g:") are not used yet. Missing fields take CameraParamChunk.hpp:12-55 defaults.
 angleA / angleB are radians as stored (each type converts them its own way).
-CAMS: u32 n, u32 entry size (136; 0 in older blobs: 132 B entries without roll), 8 pad; n x {u16 zone, u8 kind ('c', 's', 'o'), u8 type (TYPES index, 255 = other: the engine uses
+CAMS: u32 n, u32 entry size (140; 136 in older blobs: no reg; 0: 132 B entries without roll), 8 pad; n x {u16 zone, u8 kind ('c', 's', 'o'), u8 type (TYPES index, 255 = other: the engine uses
 XZ_PARA like CameraHolder's default), u16 num (hex id, 0 for "o:"), u16 flags (bit i = flag.<FLAGS[i]>), f32 dist,
 angleA, angleB, wpoint[3], axis[3], up[3], woffset[3], loffset, loffsetv, fovy, upper, lower, uplay, lplay,
 s32 camint, num1, num2, vpanuse, f32 vpanaxis[3], s32 evfrm, u32 evclass, f32 roll (radians: CameraParamChunk's
-mExParam.mRoll, the view turned about its axis, CameraDirector::calcViewMtxFromPoseParam)}.
+mExParam.mRoll, the view turned about its axis, CameraDirector::calcViewMtxFromPoseParam), u32 reg (the hash of the
+"string" field, CameraGeneralParam::mString: the camera register "<actor's Japanese name>-<id>" the register cameras read,
+actor_hash of it; 0 none)}.
 """
 import re
 import struct
@@ -101,8 +103,9 @@ INTS = (("camint", 120), ("num1", 0), ("num2", 0), ("vpanuse", 1))
 
 def cameras(bcams, float_column, int_column, jp2en=None, rails=None):
     """bcams: [(zone, bcam bytes)] -> (CAMS entries as bytes, {(zone, kind, num): index}, Counter of types used).
-    rails: {(zone, path_arg0): l_id} of the zones' "Camera" rails (CameraRailHolder): a CAM_TYPE_RAIL_FOLLOW's num1
-    (its rail id, CamTranslatorRailFollow::setParam) is stored as that rail's l_id (its PATH entry), -1 if none."""
+    rails: {(zone, path_arg0): l_id} of the zones' "Camera" rails (CameraRailHolder): a CAM_TYPE_RAIL_FOLLOW's or
+    CAM_TYPE_RAIL_WATCH's num1 (its rail id, CamTranslatorRailFollow / RailWatch::setParam) is stored as that rail's
+    l_id (its PATH entry), -1 if none."""
     from collections import Counter
     out, index, used = [], {}, Counter()
     for zone, bc in bcams:
@@ -111,6 +114,7 @@ def cameras(bcams, float_column, int_column, jp2en=None, rails=None):
         if not n:
             continue
         types = B.bcsv_column(bc, "camtype")
+        strings = B.bcsv_column(bc, "string")
         col = {}
         def get(name, default):
             if name not in col:
@@ -153,7 +157,7 @@ def cameras(bcams, float_column, int_column, jp2en=None, rails=None):
             if t == "CAM_TYPE_PLANET" and get("angleA", 0) is None:
                 fl[1] = 30.0
             ints = [int(get(name, d)[i]) if get(name, d) else d for name, d in INTS]
-            if t == "CAM_TYPE_RAIL_FOLLOW":
+            if t in ("CAM_TYPE_RAIL_FOLLOW", "CAM_TYPE_RAIL_WATCH"):
                 ints[1] = (rails or {}).get((zone, ints[1]), -1)
             pan = [get(f"vpanaxis.{a}", 0)[i] if get(f"vpanaxis.{a}", 0) else (0, 1, 0)[k] for k, a in enumerate("XYZ")]
             flags = sum((1 << k) for k, f in enumerate(FLAGS) if get(f"flag.{f}", 0) and get(f"flag.{f}", 0)[i])
@@ -166,9 +170,10 @@ def cameras(bcams, float_column, int_column, jp2en=None, rails=None):
             evfrm = evfrm - 2**32 if evfrm >= 2**31 else evfrm
             roll = get("roll", 0.0)
             roll = float(roll[i]) if roll else 0.0
+            reg = actor_hash(strings[i], "", "") if i < len(strings) and strings[i] else 0
             index[(zone, kind[0], num)] = len(out)
-            out.append(struct.pack("<HBBHH22f4i3fiIf", zone, ord(kind[0]), TYPES.index(t) if t in TYPES else 255, num & 0xFFFF,
-                                   flags, *fl, *ints, *pan, evfrm, evclass, roll))
+            out.append(struct.pack("<HBBHH22f4i3fiIfI", zone, ord(kind[0]), TYPES.index(t) if t in TYPES else 255, num & 0xFFFF,
+                                   flags, *fl, *ints, *pan, evfrm, evclass, roll, reg))
     return out, index, used
 
 
