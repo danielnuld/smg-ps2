@@ -53506,7 +53506,40 @@ static int astro_cast_hook(int row)
 /* AstroMapObj::exeWait's machine SE (isPlayMachineSE: not in 状況説明[絵本表示], グランドスター帰還[２回目以降], パワースター帰還)
  * and AstroOverlookObj::control (the default game layout off while Mario is in an AstroOverlookArea).
  * ponytail: the Dead / Alive / Revival poses (Revival BCK / BTK frame 0 or end; its BRK's colours: astro_tint), the
- * Open BRK (StarLightMat's glow on an open door), the GalaxyNamePlates (AstroCountDownPlate's digits: cdn_draw) */
+ * Open BRK (StarLightMat's glow on an open door) (the GalaxyNamePlates: astro_plates; AstroCountDownPlate's digits: cdn_draw) */
+/* AstroMapObj / AstroSimpleObj::control: AstroMapObjFunction::trySetAndShowNamePlate. In an AstroOverlookArea (arg0 k)
+ * the entrances and the library once open (isAlreadyOpen), AstroChildRoom / AstroParking / TridentPlanet once alive
+ * (isAlreadyRevival), each a GalaxyNamePlate (menu.c menu_astro_plate) OffsetY<k> over its place, UpperFlag<k>
+ * (AstroNamePlateData.bcsv, below), the dome's scenario name / AstroName_LibraryRoom / ChildRoom / ParkingLot / Trident */
+static void astro_plates(int area)
+{
+    static const struct { const char *m; short y[2]; u8 up[2]; } t[10] = {
+        {"AstroDomeEntranceObservatory", {350, 250}, {1, 1}}, {"AstroDomeEntranceWell", {430, 668}, {1, 1}},
+        {"AstroDomeEntranceKitchen", {380, 380}, {1, 1}}, {"AstroDomeEntranceBedRoom", {770, 460}, {0, 0}},
+        {"AstroDomeEntranceMachine", {900, 565}, {1, 0}}, {"AstroDomeEntranceTower", {350, 615}, {1, 0}},
+        {"AstroLibrary", {0, 0}, {1, 1}}, {"AstroChildRoom", {850, 170}, {0, 0}}, {"AstroParking", {460, 350}, {1, 1}},
+        {"TridentPlanet", {0, 40}, {1, 0}}};
+    int k = sc->objs[area].arg[0];
+    if (k < 0 || k > 1) return; /* (the table's OffsetY0 / 1) */
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        const char *c = sc->types + 32 * sc->objs[in->row].type;
+        int j = 0;
+        while (j < 10 && strcmp(t[j].m, c)) j++;
+        if (j == 10 || !row_shown(in->row)) continue;
+        int door = !strncmp(c, "AstroDomeEntrance", 17) || !strcmp(c, "AstroLibrary"); /* checkStrings */
+        if (door ? !astro_door_open(in) : j < 9 && atint_dead(in->row)) continue; /* isAlreadyOpen / isAlreadyRevival */
+        char lab[40];
+        if (!strncmp(c, "AstroDomeEntrance", 17)) snprintf(lab, sizeof lab, "ScenarioName_AstroDome%d", sc->objs[in->row].arg[0]);
+        else snprintf(lab, sizeof lab, "AstroName_%s", j == 6 ? "LibraryRoom" : j == 7 ? "ChildRoom" : j == 8 ? "ParkingLot" : "Trident");
+        V3 p = v3(in->m[12], in->m[13] + t[j].y[k], in->m[14]);
+        float x, y;
+        if (!screen_pos(p, &x, &y)) continue;
+        V3 e, w, u; float f;
+        camera_pose(&e, &w, &u, &f);
+        menu_astro_plate(j, lab, t[j].up[k], x, y, vdot(vsub(p, e), vnorm(vsub(w, e)))); /* setPos3D: its depth */
+    }
+}
 int game_test_put_at(const char *cls, float up) /* tests: Mario `up` over the first row of class cls; its row, -1 none */
 {
     int t = scene_type(sc, cls);
@@ -53748,7 +53781,7 @@ static void update_astro_objs(void)
             if (in) fx_named("AstroCountDownPlate", "Light", in->m, NULL, in); /* emitEffect Light (Alive / Revival) */
             break;
         }
-    astro_overlook = t_over >= 0 && area_obj("AstroOverlookAreaCylinder", mario->pos) >= 0;
+    { int a = t_over >= 0 ? area_obj("AstroOverlookAreaCylinder", mario->pos) : -1; astro_overlook = a >= 0; if (a >= 0) astro_plates(a); }
     int machine = !(dx.on && ((!strcmp(demos[dx.cur].h->name, "ロゼッタ状況説明デモ") && dx.part == 6) /* 状況説明[絵本表示] */ ||
                               !strcmp(demos[dx.cur].h->name, "グランドスター帰還[２回目以降]") || !strcmp(demos[dx.cur].h->name, "パワースター帰還")));
     for (int i = 0; machine && i < ninsts; i++) {
