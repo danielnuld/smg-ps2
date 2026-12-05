@@ -43713,7 +43713,7 @@ static void update_sbeamers(void)
         case SB_OPEN:
             if (st == 0) { obj_play(in, "Open", 0, 0); se_start(SE_EM_SEARCHBEAMER_PRE_BEAM, &pos.x); }
             sbm_bow(k, pos);
-            if (st >= 60) sbm_set(k, SB_PREPARE); /* isBckStopped(Open) */
+            if (st > 0 && (!in->anim || in->anim->done)) sbm_set(k, SB_PREPARE); /* isBckStopped(Open) */
             break;
         case SB_PREPARE:
             if (st == 0) obj_play(in, "Attack", 1, 0);
@@ -43727,6 +43727,7 @@ static void update_sbeamers(void)
             sbm_line(pos, o->f, reach, &to);
             float t = st / 15.0f; /* calcNerveRate(15) */
             o->bend = vadd(core, vmul(vsub(to, core), t > 1 ? 1 : t));
+            fx_named("SearchBeamer", st > 15 ? "BeamEnd" : "BeamEndAir", in->m, in->anim ? (const float (*)[16])in->anim->world : NULL, &sbms[k]); /* updateBeamEffect(isGreaterStep 15) */
             if (st == 1) sbm_set(k, SB_BAIM);
             break;
         }
@@ -43750,12 +43751,12 @@ static void update_sbeamers(void)
             sbm_reform(k, 0);
             if (st < 5) o->bstart = vadd(core, vmul(vsub(o->bend, core), st / 5.0f));
             if (st == 5) o->bstart = o->bend = core; /* initBeamPos */
-            if (st >= 30) sbm_set(k, SB_WAITNEAR);
+            if (st > 0 && (!in->anim || in->anim->done)) sbm_set(k, SB_WAITNEAR); /* isBckStopped(Close) */
             break;
         case SB_STOPSTART:
             if (st == 0) { obj_play(in, "Close", 0, 0); o->bstart = o->bend = core; }
             sbm_reform(k, 1);
-            if (st >= 30) sbm_set(k, SB_STOP);
+            if (st > 0 && (!in->anim || in->anim->done)) sbm_set(k, SB_STOP); /* isBckStopped(Close) */
             break;
         case SB_STOP:
             if (st == 0) obj_play(in, "Stop", 1, 0);
@@ -43783,7 +43784,7 @@ static void update_sbeamers(void)
         }
         V3 body = vsub(pos, vmul(o->up, 80.0f)), out = vtangent(vsub(mc, body), mario->up);
         float l = vlen(out), want = 60.0f + 35.0f;
-        if (vlen(vsub(mc, body)) < 60.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
+        if (o->nrv != SB_NONACTIVE && vlen(vsub(mc, body)) < 60.0f + HIT_BODY_R && l > 1e-3f && l < want) mario->pos = vadd(mario->pos, vmul(out, (want - l) / l));
     }
 }
 /* its joint controllers after the clip's pose: the propeller turned about its local Y, BeamStart / BeamEnd moved to
