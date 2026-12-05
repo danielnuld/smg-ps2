@@ -11097,10 +11097,12 @@ static int jbranch_update(Player *m)
  * pitch 1 + t x t, volume 0.7 + 0.3 t x t, AudSoundObject::modifySe_Kawamura), updateHang's DRAG3 at 500 off / DRAG2
  * from 100, SE_PV_JUMP_JOY and SE_OJ_SPACE_COCOON_LAUNCH at BindAttack's first step, SE_OJ_SPACE_COCOON_BOUND at a
  * pointer touch. coc.phase 1 wait, 2 aim, 3 flight; coc.wait the FreeInvalid inst. ponytail: no stalk drawn (the cocoon
- * model only, tilted along it), no CocoonWait / Stretch / Fly animations, no breakables hit at the end
+ * model only, tilted along it; Mario's Cocoon* clips are his).
+ * tryAttackMap: past step 20, faces that all take its Attack sensor's enemy attack (WoodBox, PunchBox, CrystalCage
+ * S / M: enemy_attack_breaks) break and it flies on (BindAttackSuccess: stopScene(8) at its step 1, then BindAttack
+ * from its first step); any other face ends the flight
  * Its multi-actor cameras: ウェイト on the catch and back from a short aim, 狙い中 while aiming, 攻撃中 in the flight
- * (no target: its base), all ended at the release; AirRotation for Mario when mAttackTime runs out. ponytail: the
- * BindAttackSuccess stopScene(8) belongs to the breakables it would hit (not ported) */
+ * (no target: its base), all ended at the release; AirRotation for Mario when mAttackTime runs out */
 static void cocoon_cam(const Inst *in, const char *event) /* start(Multi)ActorCamera: its set, its base as the target */
 {
     camera_event_stop();
@@ -11190,6 +11192,7 @@ static void cocoon_release(Player *m, V3 v)
 }
 
 /* returns 1 while Mario hangs on or flies */
+static int enemy_attack_breaks(int i, int dry);
 static int cocoon_update(Player *m)
 {
     Inst *in = &insts[coc.inst];
@@ -11199,10 +11202,30 @@ static int cocoon_update(Player *m)
     if (coc.phase == 3) { /* BindAttack: Mario flies, the cocoon springs back */
         int time = r->arg[0] > 0 ? r->arg[0] : 60;
         if (coc.t >= time - 90) coc.vel = vmul(coc.vel, 0.98f);
-        V3 c = vadd(m->pos, coc.vel);
+        if (coc.t == -1) scene_stop = 8; /* exeBindAttackSuccess: stopScene(sStepStopScene 8) at sStepToStopScene 1 */
+        if (coc.t == 0) { /* then BindAttack again: its first step */
+            if (mario_anim) mario_play("cocoonfly", 1.0f, 1);
+            mario_se(SE_PV_JUMP_JOY); se_start(SE_OJ_SPACE_COCOON_LAUNCH, &in->head.x);
+        }
+        V3 c = vadd(m->pos, coc.vel), c0 = c;
         int wall = 0;
         V3 gn, wn;
         int hit = collide_n(&c, m->up, 50.0f, &gn, &wn, &wall) || wall;
+        if (hit && coc.t > 20) { /* tryAttackMap (not before sBindAttackInvalidTime 20): every face bound takes its Attack
+                                  * sensor's sendMsgEnemyAttack (or answers IS_BROKEN): BindAttackSuccess, it flies on */
+            Hit h[8];
+            int n = kcl_query(c0, 50.0f, h, 8), ok = n > 0;
+            for (int k = 0; k < n && ok; k++) ok = h[k].inst >= 0 && enemy_attack_breaks(h[k].inst, 1);
+            if (ok) {
+                for (int k = 0; k < n; k++) enemy_attack_breaks(h[k].inst, 0);
+                printf("space cocoon row %d: broke through at %d" "\n", in->row, coc.t);
+                game_rebind();
+                m->pos = c0;
+                coc.t = -2;
+                m->hvel = v3(0, 0, 0); m->vup = 0; m->grounded = 0;
+                return 1;
+            }
+        }
         m->pos = c;
         m->up = up_at(m->pos, m->up);
         if ((hit && coc.t > 20) || coc.t >= time) {
@@ -40330,6 +40353,19 @@ static int explosion_breaks(V3 at, float rad)
         return 1;
     }
     return 0;
+}
+/* a plain sendMsgEnemyAttack to the sensor of insts[i]'s collision (SpaceCocoon::tryAttackMap): taken by a WoodBox /
+ * PunchBox (receiveMsgEnemyAttack: any) and a CrystalCage S / M in Wait; KoopaStatue takes explosions only. dry: 1 it
+ * would be taken (or the thing is broken already: IS_BROKEN), nothing done */
+static int enemy_attack_breaks(int i, int dry)
+{
+    if (i < 0 || i >= ninsts) return 0;
+    const Inst *in = &insts[i];
+    if (row_dead[in->row]) return 1;
+    const char *cls = sc->types + 32 * sc->objs[in->row].type;
+    if (in->breaks != 1 || (strcmp(cls, "WoodBox") && strcmp(cls, "PunchBox") && (strncmp(cls, "CrystalCage", 11) || cls[11] == 'L'))) return 0;
+    if (!dry) break_inst(in, 1);
+    return 1;
 }
 static int explosion_breaks_inst(int i)
 {
