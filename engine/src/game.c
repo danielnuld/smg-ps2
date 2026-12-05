@@ -1108,6 +1108,7 @@ static void kp_init(const Scene *s, const unsigned char *blob), kp_rebind(const 
 static int kp_blow(V3 c, float r, V3 *at); /* koopa.inc: a blow (sendMsgToEnemyAttackBlow) on Koopa's sensors */
 static int kp_demo(void);
 static int kp_shot(V3 p); /* koopa.inc: a star piece on its push sensors (tryKoopaReflectStarPiece) */
+static int bk_shot(V3 p);
 static int bk_demo(void);
 enum { TN_WAITPLAYER, TN_GATEOPEN, TN_COCOON, TN_COCOONBREAK, TN_1STSTART, TN_1STJUMP, TN_ACTION1ST, TN_1STEND, TN_2NDSTART,
        TN_ACTION2ND, TN_DEATH, TN_WAITDEMO, TN_END };
@@ -50810,6 +50811,7 @@ static void update_shots(void)
         if (!hit && biri_shot(s->pos)) hit = 2; /* Birikyu: isMsgStarPieceReflect */
         if (!hit && shell_shot(s->pos)) hit = 1; /* KoopaJrShipCannonShell: isMsgStarPieceAttack */
         if (!hit && kp_shot(s->pos)) hit = 2; /* Koopa: tryKoopaReflectStarPiece */
+        if (!hit && bk_shot(s->pos)) hit = 2; /* BossKameck: isMsgStarPieceReflect */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
@@ -61159,6 +61161,13 @@ static void bk_barrier(int on) /* BossKameckBarrier appear / kill */
 static void bk_start_move(void) { bk_bset(bk.vs2 ? BKB_HIDESTART : BKB_MOVE); }
 static int bk_enable(void) { int n = bk.bn; return n == BKB_WAIT || n == BKB_MOVE || n == BKB_HIDESTART || n == BKB_HIDEEND || n == BKB_SUMMONWAIT || n == BKB_SUMMON || n == BKB_ATTACKWAIT || n == BKB_ATTACK; } /* isEnableDamage / isEnableGuard */
 static void bk_drop_beam(void) { if (bk.beam >= 0) kmb_kill(bk.beam); bk.beam = -1; }
+/* BossKameckStateBattle::receiveMsgPlayerAttack (the sequencer's battle levels): a star piece on its body (300) is
+ * reflected (isMsgStarPieceReflect); not while it is hidden (Move: its sensors off) */
+static int bk_shot(V3 p)
+{
+    int battle = bk.seq >= BKQ_LV1 && bk.seq <= BKQ_LV4 && bk.seq != BKQ_POWERUP;
+    return bk.row >= 0 && !bk.dead && battle && !bk.hidden && vlen(vsub(p, bk.pos)) <= 300.0f + 30.0f;
+}
 static int bk_jet_hit(V3 p) /* receiveMsgPlayerAttack isMsgJetTurtleAttack: requestDamage (body 300) */
 {
     if (bk.row < 0 || bk.dead || bk.bn == BKB_DEAD || !bk_enable() || vlen(vsub(p, bk.pos)) > 300.0f + 60.0f) return 0;
