@@ -570,6 +570,7 @@ static const Model *m_wing; /* MarioActor::_9E8 (BeeMarioWing) */
 static const Model *m_face;
 static Anim *face_anim;
 static float face_bind[ANIM_MAX_JOINTS][16], face_w[16]; /* its joints' bind pose; Mario's Face0 this frame */
+static V3 mario_face_pos; /* calcPlayerJointMtx(Face0)'s place (world), as last drawn */
 #define JOINT_PARTSCONTROL 29
 /* MarioActor::initHand / updateHand / drawHand: Mario's HandL0 / HandR0 hidden on his models (not Hopper's), his hands
  * the hand models at his HandL / HandR, PartsControl's translation y (left) / z (right) / 10 picking which of their 8
@@ -55064,7 +55065,102 @@ int game_test_queen(int frame) /* tests: Mario into her SwitchCylinder (switch 0
  * Outside demos her own talk (NPCActor's mMsgCtrl: <zone>_Rosetta<id>, onStartOnlyFront, setDistanceToTalk 200, its
  * balloon at her Chin; branchFunc false, eventFunc rosetta_event): setMoveTalkNoTurnAction WaitA / TalkA (no turn), at
  * each talk's start getRandom(0, 3) TalkA / TalkB / TalkC.
- * ponytail: no TurnJointCtrl (her head and waist to Mario), endDemoWithInterpole as endDemo */
+ * Her TurnJointCtrl (ros_look_*): init(40, 0, 5), addFace Head 0.6 (vertical Z, horizontal Y, front X), addWaist
+ * Spine2 0.4 (Z, X, Y); control: setStarePos(calcPlayerFaceStarePos at her Head) unless Mario is over 0.95 along her
+ * up, the stare blended 0.04 a step, its rate in over 60 within 1000 / out over 60 beyond; off in a demo, back over 60
+ * after it. ponytail: endDemoWithInterpole as endDemo; the Reaction nerve does not freeze the stare */
+static struct { float rate; int t4, t8, tc, set; V3 stare; } rlk;
+static void rlk_start(int t) { rlk.t8 = t; rlk.tc = -1; rlk.t4 = t; rlk.rate = 0.0f; } /* JointCtrlRate::startCtrl */
+static void rlk_end(int t) { rlk.tc = t; rlk.t8 = -1; rlk.t4 = t; rlk.rate = 1.0f; }   /* endCtrl */
+static void rlk_update(void)                                                           /* update */
+{
+    if (rlk.t8 >= 0) { if (--rlk.t4 < 0) { rlk.t8 = -1; rlk.rate = 1.0f; } else rlk.rate = (float)(rlk.t8 - rlk.t4) / rlk.t8; }
+    else if (rlk.tc >= 0) { if (--rlk.t4 < 0) { rlk.tc = -1; rlk.rate = 0.0f; } else rlk.rate = (float)rlk.t4 / rlk.tc; }
+}
+static V3 rlk_rot(V3 v, V3 axis, float rad)
+{
+    float c = cosf(rad), sn = sinf(rad);
+    return vadd(vadd(vmul(v, c), vmul(vcross(axis, v), sn)), vmul(axis, vdot(axis, v) * (1.0f - c)));
+}
+static V3 rlk_blend(V3 a, V3 b, float t) /* vecBlendSphere on unit vectors */
+{
+    float d = vdot(a, b);
+    V3 ax = vcross(a, b);
+    if (vlen(ax) < 1e-5f) return vnorm(vadd(vmul(a, 1.0f - t), vmul(b, t)));
+    return rlk_rot(a, vnorm(ax), acosf(d < -1.0f ? -1.0f : d > 1.0f ? 1.0f : d) * t);
+}
+static void ros_look_step(Inst *in) /* Rosetta::control's stare, TurnJointCtrl::update (a logic step) */
+{
+    V3 pos = v3(in->m[12], in->m[13], in->m[14]), up = vnorm(v3(in->m[4], in->m[5], in->m[6])), fr = vnorm(v3(in->m[8], in->m[9], in->m[10]));
+    static const Scene *rs;
+    if (rs != sc) { rs = sc; rlk.set = 0; }
+    if (!rlk.set) { rlk.set = 1; rlk.stare = vadd(pos, fr); rlk.tc = -1; rlk.t8 = -1; rlk.rate = 1.0f; } /* the ctor: in front; validate */
+    V3 dir = vsub(mario->pos, pos);
+    if (vlen(dir) > 1e-4f && in->anim && in->anim->skin->njoints > 17 && vdot(vnorm(dir), up) <= 0.95f) { /* canUpdateStarePos */
+        float hw[16];
+        mat_mul(hw, in->m, in->anim->world[17]); /* calcPlayerFaceStarePos(Head, its base) */
+        V3 hp = v3(hw[12], hw[13], hw[14]), d = vsub(mario_face_pos, hp);
+        if (vdot(fr, d) < 0.0f) d = vsub(d, vmul(fr, 2.0f * vdot(d, fr))); /* behind her: mirrored to her front */
+        V3 sp = vadd(hp, d);
+        if (vlen(vsub(pos, sp)) < 1000.0f) { if (rlk.rate == 0.0f && rlk.t8 < 0) rlk_start(60); } /* setStarePos: _5C 1000 */
+        else if (rlk.rate == 1.0f && rlk.tc < 0) rlk_end(60);
+        V3 a = vsub(rlk.stare, pos), b = vsub(sp, pos);
+        float la = vlen(a), lb = vlen(b);
+        if (la > 1e-4f && lb > 1e-4f) rlk.stare = vadd(pos, vmul(rlk_blend(vmul(a, 1.0f / la), vmul(b, 1.0f / lb), 0.04f), la + (lb - la) * 0.04f));
+    }
+    rlk_update();
+}
+/* TurnJointCtrl::updateJointMtxCallBack on joint j (its world wm x a->world[j]): turned about its place, its descendants
+ * with it (their matrices are made from the callback's) */
+static void ros_look_joint(Anim *a, const float wm[16], int j, int vert, int hor, int front, float blend)
+{
+    float w[16];
+    mat_mul(w, wm, a->world[j]);
+    V3 p = v3(w[12], w[13], w[14]), ax[3];
+    for (int k = 0; k < 3; k++) ax[k] = vnorm(v3(w[4 * k], w[4 * k + 1], w[4 * k + 2]));
+    V3 d = vsub(rlk.stare, p);
+    if (vlen(d) < 1e-4f) return;
+    d = vnorm(d);
+    V3 R[3] = {v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1)}; /* the turn (world columns) */
+    for (int pass = 0; pass < 2; pass++) { /* the vertical turn, then the horizontal one */
+        V3 axis = ax[pass ? hor : vert], pr = vtangent(d, axis);
+        if (vlen(pr) < 1e-4f) continue;
+        V3 f = ax[front];
+        float lim = pass ? 40.0f : vdot(vnorm(vcross(d, f)), axis) > 0.0f ? 0.0f : 5.0f; /* horizontal / positive / negative max */
+        pr = rlk_blend(f, vnorm(pr), blend);
+        V3 c = vcross(pr, f);
+        if (vlen(c) < 1e-6f) continue;
+        float dt = vdot(pr, f), ang = -fminf(acosf(dt < -1.0f ? -1.0f : dt > 1.0f ? 1.0f : dt), lim * rlk.rate * 0.017453293f);
+        c = vnorm(c);
+        for (int k = 0; k < 3; k++) R[k] = rlk_rot(R[k], c, ang); /* PSMTXConcat(rotation, result) */
+    }
+    const Skin *sk = a->skin;
+    float s2 = wm[0] * wm[0] + wm[1] * wm[1] + wm[2] * wm[2]; /* wm: rotation x uniform scale */
+    if (s2 < 1e-8f) return;
+    for (int k = j; k < (int)sk->njoints; k++) {
+        int anc = k;
+        while (anc > j) anc = sk->joints[anc].parent; /* (parents before their children) */
+        if (anc != j) continue;
+        float *m = a->world[k], o[16];
+        mat_mul(o, wm, m);
+        for (int c = 0; c < 4; c++) {
+            V3 v = v3(o[4 * c], o[4 * c + 1], o[4 * c + 2]);
+            if (c == 3) v = vsub(v, p);
+            V3 r = vadd(vadd(vmul(R[0], v.x), vmul(R[1], v.y)), vmul(R[2], v.z));
+            if (c == 3) r = vsub(vadd(r, p), v3(wm[12], wm[13], wm[14]));
+            m[4 * c] = vdot(r, v3(wm[0], wm[1], wm[2])) / s2;
+            m[4 * c + 1] = vdot(r, v3(wm[4], wm[5], wm[6])) / s2;
+            m[4 * c + 2] = vdot(r, v3(wm[8], wm[9], wm[10])) / s2;
+        }
+    }
+}
+static void ros_look_apply(const Inst *in, const float m[16]) /* setCallBackFunction: once per pose, the waist then the face */
+{
+    Anim *a = in->anim;
+    if (!a || !a->skin_stale || a->skin->njoints <= 17 || ros_demo || rlk.rate <= 0.0f) return;
+    ros_look_joint(a, m, 16, 2, 0, 1, 0.4f); /* addWaist Spine2 (Z, X, Y) */
+    ros_look_joint(a, m, 17, 2, 1, 0, 0.6f); /* addFace Head (Z, Y, X) */
+}
 static void rosetta_update(Inst *in)
 {
     if (dx.on && ros_demo) { /* the demos' executors (RosettaDemoAstroDome*): not her model's, with or without its pose */
@@ -55078,7 +55174,8 @@ static void rosetta_update(Inst *in)
         return;
     }
     if (!in->anim) { ros_demo = 0; ros_book = 0; return; }
-    if (ros_demo) { ros_demo = 0; ros_book = 0; anim_start(in->anim, "rosetta/waita", 0); } /* endDemo: startBckNoInterpole WaitA */
+    if (ros_demo) { ros_demo = 0; ros_book = 0; anim_start(in->anim, "rosetta/waita", 0); rlk_start(60); } /* endDemo: startBckNoInterpole WaitA; endDemoWithInterpole: startCtrl(60) */
+    ros_look_step(in);
     static const char *wait = "waita", *talk = "talka";
     static int was_talking;
     int k = ros_talk_k; /* (update_talkers: her talk) */
@@ -65079,7 +65176,7 @@ static void inst_draw(const Inst *in, const Model *md, const float m[16])
     }
     sy_bva(in, &bva_key, &bva_frame); /* Syati's eyes (startBva Open / Blink) */
     tsuki_bva(in, &bva_key, &bva_frame); /* Tsukidashikun's faces */
-    if (md->skin) { if (in->anim && md == in->md) { draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); if (in->talkcls == 3) kino_goods_draw(in, m); } }
+    if (md->skin) { if (in->anim && md == in->md) { if (in->dnpc == 3) ros_look_apply(in, m); draw_skin(md, m, in->anim); if (in->talkcls == 11) shop_goods_draw(in, m); if (in->talkcls == 3) kino_goods_draw(in, m); } }
     else render_model(md, m, 0x70, 0xB0, 0x60);
 }
 
@@ -66433,6 +66530,7 @@ mario_model:
                 face_at = game_frame;
             }
             mat_mul(facem, m, face_w);
+            mario_face_pos = v3(facem[12], facem[13], facem[14]);
         }
         if (md == m_mario_skin || !mario_anim->skin) draw_skin(m_mario_skin, m, mario_anim);
         else { /* MarioActor::changeDisplayMode: the mode's model on Mario's pose */
