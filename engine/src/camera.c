@@ -1416,7 +1416,7 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
     case CAM_FOO_FIGHTER: { /* CameraFooFighter.cpp (CamTranslatorFooFighter: axis.y / axis.x the least / most distance,
                              * dist the turn rate behind the target): flying Mario; its own pose from the camera man's */
         if (fresh) { ff_count = 0; ff_dir = v3(0, 0, 0); ow_watch = type_watch; }
-        V3 gu = t->up, s = vcross(t->up, t->front), wf = vsub(w, type_eye);
+        V3 gu = t->up, s = t_side(t), wf = vsub(w, type_eye);
         float d = vlen(wf);
         if (near_zero(wf)) wf = vcross(s, gu);
         else d = clampf(d, p->axis[1], p->axis[0]);
@@ -1458,7 +1458,7 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
             ow_watch = type_watch;
             if (!near_zero(f0) && !near_zero(nf)) { u = rotate_between(vnorm(f0), vnorm(nf), u); ow_watch = w; }
         }
-        V3 s = vcross(t->up, t->front), f = vsub(ow_watch, pos), f2 = vcross(s, t->up);
+        V3 s = t_side(t), f = vsub(ow_watch, pos), f2 = vcross(s, t->up);
         *watch = ow_watch; *eye = pos; *up = u;
         if (near_zero(f) || near_zero(f2)) break;
         f = vnorm(f); f2 = vnorm(f2);
