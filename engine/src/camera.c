@@ -858,6 +858,23 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *up = rotate_between(vf, vnorm(nf), vup);
         break;
     }
+    case CAM_CHARMED_VECREG: { /* CameraCharmedVecReg.cpp (CamTranslatorCharmedVecReg: the register, dist (300 at least),
+                                * axis.x the pitch, axis.y / axis.z the most / least yaw off the line from the register
+                                * through the target, angleA the watch base's share of the register, angleB the clamp's
+                                * rate): the eye beyond the target from the register */
+        V3 reg = reg_vec(p), u = t->up, f = vtangent(vsub(t->pos, reg), u), s = vcross(u, vnorm(f));
+        V3 cd = vtangent(vsub(type_eye, t->pos), u);
+        if (near_zero(f) || near_zero(s) || near_zero(cd)) { *eye = type_eye; *up = type_up; break; } /* null */
+        f = vnorm(f); s = vnorm(s); cd = vnorm(cd);
+        float diff = vangle(cd, f), a = diff < p->axis[2] ? p->axis[2] : diff > p->axis[1] ? p->axis[1] : diff;
+        if (vdot(vcross(f, cd), u) < 0.0f) { a = -a; diff = -diff; }
+        a = diff * (1.0f - p->angle_b) + a * p->angle_b;
+        /* (side, up, front) x rotY(a) x rotX(-axis.x) on (0, 0, dist) */
+        *eye = vadd(t->pos, basis(s, u, f, polar(p->dist < 300.0f ? 300.0f : p->dist, p->axis[0], a)));
+        *watch = vadd(vadd(vmul(t->pos, 1.0f - p->angle_a), vmul(reg, p->angle_a)), vsub(w, t->pos));
+        *up = u;
+        break;
+    }
     case CAM_CHARMED_VECREG_TOWER: { /* CameraCharmedVecRegTower.cpp (CamTranslatorCharmedVecRegTower: the register, wpoint
                                       * and axis (unit, zero: Y) the tower, angleA the pitch, angleB the most yaw towards
                                       * the register, dist, num1: arrangeDistanceByFovy keeps the register 200 in view) */
