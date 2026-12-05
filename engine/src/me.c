@@ -645,7 +645,7 @@ static u32 channelStart(MeTrack *t, ChanMgr *m, u32 pitch, u32 vel)
 {
     u32 h = se_note(t->info.bank, t->info.prog, (int)pitch, (int)vel, t->osc_over ? t->adsr : NULL, t->info.release);
     if (!h) return 0;
-    se_note_params(h, m->vol, m->pitch, m->pan, m->bend); /* setParams */
+    se_note_params(h, m->vol, m->pitch, m->pan, m->bend, m->fxmix); /* setParams */
     return h;
 }
 static int noteOn(MeTrack *t, u32 n, u32 pitch, u32 vel)
@@ -693,7 +693,7 @@ static void updateChannelParams(MeTrack *t)
     for (int i = 0; i < 8; i++) /* channelUpdateCallback CB_PLAY: the channels follow; CB_STOP: an ended one dropped */
         if (m->chan[i]) {
             if (!se_note_alive(m->chan[i])) m->chan[i] = 0;
-            else se_note_params(m->chan[i], m->vol, m->pitch, m->pan, m->bend);
+            else se_note_params(m->chan[i], m->vol, m->pitch, m->pan, m->bend, m->fxmix);
         }
 }
 

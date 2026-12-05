@@ -1183,7 +1183,7 @@ static struct {
     LytInst *l;
     Nrv n;
     int kind, anim, mode, appear, appear_time, valid, guide_off, in, out_time, frozen, stream, blur_tex, nhidden;
-    int touch_timer, start_touch, new_touch;
+    int touch_timer, start_touch, new_touch, cs_out; /* cs_out: StarPointerCommandStream's mOffScreenTime */
     const void *touch_id, *new_id;
     u32 req;
     float x, y;
@@ -1342,6 +1342,10 @@ static void sp_control(void)
     lyt_show_pane(sp.l, "HandArrow", sp.kind == SPK_CROSS && (sp.anim == SPA_GUU || sp.anim == SPA_PAA) &&
                                      c != SPN_HIDE && c != SPN_HIDEIMM && c != SPN_OUTSCREEN);
     if (sp.kind != SPK_HAND && !sp.stream) { if (sp.in) sp_blur_point(sp.x, sp.y, 0); else sp_blur_hide(); } /* updateDecoration */
+    if (sp.kind != SPK_HAND && sp.stream) { /* StarPointerCommandStream::control: off the screen, every 32 frames from the 16th */
+        sp.cs_out = sp.in ? 0 : sp.cs_out + 1;
+        if ((sp.cs_out & 0x10) && !(sp.cs_out & 0xF)) se_start(SE_SY_DPD_DRAG_RANGE_OUT, NULL);
+    }
     sp.new_touch = 0; /* updateTouch (sTouchCount 1) */
     if (sp.start_touch) {
         if (!sp.touch_timer || sp.new_id != sp.touch_id) { sp.new_touch = 1; sp.touch_id = sp.new_id; }

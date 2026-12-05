@@ -1872,14 +1872,13 @@ static ERShadow *ershadows;
 static int nershadows;
 /* RockCreator / Rock (Petari RockCreator.cpp, Rock.cpp; WanwanRolling(Mini / Gold) are RockCreators too): see
  * update_rocks
- * Its sounds as Rock.cpp:539-628 / 696-935 (rock_roll_se, rock_rumble). ponytail: SE_OJ_LV_ROCK_MOVE_MUD
- * (isBindedGroundBrake: the binder keeps no floor code), a WanwanRollingMini's break effect / SE also when clipped
+ * Its sounds as Rock.cpp:539-628 / 696-935 (rock_roll_se, rock_rumble). ponytail: a WanwanRollingMini's break effect / SE also when clipped
  * (isInClippingRange not checked) */
 typedef struct { int row, type, nrocks, first, timer, valid, active, delay; float speed; const unsigned char *rail;
                  const float *pts; u32 np; int closed; float len; } RockC;
 typedef struct { int c, alive, nrv, step, railpt, on_ground, on_wall, bind, air, normalgrav, invbind, slow, ftime,
                  unfreeze, bt; float coord, rotx, gravrate, rad, rotspeed; V3 pos, prev, vel, fall, front, grav, gn, wn,
-                 fpos, bpos, bup, bfront; u32 lv[2]; int vtimer; } Rock; /* lv: its roll / glitter level sounds, vtimer mWanwanVoiceTimer */
+                 fpos, bpos, bup, bfront; u32 lv[3]; int vtimer; } Rock; /* lv: its roll / glitter / mud level sounds, vtimer mWanwanVoiceTimer */
 /* IronCannonLauncherPoint / IronCannonLauncher (Petari IronCannonShell.cpp, KoopaJrShipCannonShell.cpp): every arg0
  * frames (default 300) a shell leaves 75 (the launcher: 100) along its z at arg1 a frame (default 30), at most 3 out;
  * SW_A, when set, must be on (the Point); its appear switch shows it. A shell flies straight for 360 frames and
@@ -35672,7 +35671,14 @@ static void strspider_update(Kuribo *k)
             if (vdot(v, k->vel) < 0) v = vmul(v, -1.0f);
             if (vlen(v) > 1e-6f) k->vel = vadd(k->vel, vmul(vnorm(v), 0.3f * inv));
         }
-        /* SE_EM_LV_STRSPIDER_SPIN: not in the sound table (se_ids.h) */
+        { /* hSpinSe*: levelA 40..100 as the nerve runs out, played from 51; levelB 5..24 (modifySe_Takezawa: volume
+           * levelA / 100, port 13 levelB) */
+            float a = liner(inv, 0.0f, 1.0f, 40.0f, 100.0f), b = liner(rate, 0.0f, 1.0f, 5.0f, 24.0f);
+            if (a >= 51.0f) {
+                se_level_vp(&k->lv2[1], SE_EM_LV_STRSPIDER_SPIN, &k->pos.x, (int)a / 100.0f, 1.0f);
+                if (k->lv2[1]) se_port(k->lv2[1], 13, (u16)(int)b);
+            }
+        }
         k->qz = vnorm(rot_axis(k->qz, k->qy, -0.6f * inv)); /* _A0 x the turn about its Y */
         ss_posture(k, 0.25f, 0);
         if (st > 480) w_nrv(k, SR_SEARCH);
@@ -50205,6 +50211,10 @@ static void rock_roll_se(Rock *o, const RockC *c) /* startRollLevelSound(true) (
 {
     o->lv[0] = se_level(c->type == 0 ? SE_OJ_LV_ROCK_MOVE : c->type == 2 ? SE_EM_LV_WANWANROLLMINI_MOVE : SE_EM_LV_WANWANROLL_MOVE, &o->pos.x, o->lv[0]);
     if (c->type == 3) o->lv[1] = se_level(SE_EM_LV_WANWANROLLGOLD_GLITTER, &o->pos.x, o->lv[1]);
+    V3 hp, n; /* isBindedGroundBrake: the face under it (its radius and 20 more along its gravity) has floor code Brake */
+    int pi;
+    if (o->on_ground && map_line(o->pos, vmul(o->grav, o->rad + 20.0f), &hp, &n, &pi) && (map_line_attr & 0x3F) == 32)
+        o->lv[2] = se_level(SE_OJ_LV_ROCK_MOVE_MUD, &o->pos.x, o->lv[2]);
     if (c->type == 0) return;
     if (o->vtimer < 120) { o->vtimer++; return; }                 /* cSeWanwanVoiceInterval */
     if (vlen(vsub(mario->pos, o->pos)) <= 600.0f) {               /* cSeWanwanVoiceDistance */
@@ -52754,9 +52764,9 @@ static void update_bgm_cubes(void)
  * else for type 0 at priority 0; a request wins when its priority is not under the frame's best so far
  * (setEffectType). When the type changes the stage BGM's volume moves to the type's over 90 frames (not in the
  * scenario's opening camera); type 3 plays SE_AT_LV_WATERFALL_CAVE, type 4 SE_AT_LV_PHNCV_TERESA_ROOM.
- * AudEffector's special effect (types 1 and 3) is se_seq.c's se_special_fx: a few sounds at half volume.
- * ponytail: no reverb send (types 1, 3, 4: the SPU2's effect unit is not set up, and isUseFxMix is not in
- * sound.bin) and no cutoff (type 2: the voices have no filter) */
+ * AudEffector's special effect (types 1 and 3) is se_seq.c's se_special_fx: a few sounds at half volume; its FX
+ * send (types 1 and 3 1.0, type 4 0.8) se_fx_send: core 0's reverb (se_seq.c).
+ * ponytail: no cutoff (type 2: the voices have no filter) */
 /* PlayerActionGuidance::isInVolumePlayer(<cube>, on): Mario in one of those areas; with a SW_A it counts only while
  * the switch is on (on 1: the Tamakoro cubes) or off (0: SpinGuidanceCube), and never with its SW_B on */
 static int guidance_in(const char *cls, int on)
@@ -52785,12 +52795,14 @@ static void action_guidance(void) /* SpinGuidanceArea::init / TamakoroTutorial::
 static void update_audio_effect(void)
 {
     static const float volume[5] = {1.0f, 1.0f, 1.0f, 0.0f, 1.0f}; /* cAudEffectDataList's mVolume */
+    static const float fxsend[5] = {0.0f, 1.0f, 0.0f, 1.0f, 0.8f}; /* its mFxSend */
     static short rows[32];
     static int n, type, set; /* _C, _10 */
     static u32 seq, lv;
     if (seq != scene_seq) {
         int t[3] = {scene_type(sc, "AudioEffectCube"), scene_type(sc, "AudioEffectSphere"), scene_type(sc, "AudioEffectCylinder")};
         seq = scene_seq; n = 0;
+        type = set = 0; se_fx_send(0); se_special_fx(0); /* a new director; AudSceneMgr::startScene: initParams */
         for (u32 i = 0; i < sc->nobjs && n < 32; i++) {
             int ty = (int)sc->objs[i].type;
             if (ty >= 0 && (ty == t[0] || ty == t[1] || ty == t[2])) rows[n++] = (short)i;
@@ -52815,6 +52827,7 @@ static void update_audio_effect(void)
     if (set != type) { /* setAudioEffectParam */
         if (!opening_cam_on) audio_move_volume(volume[type], 90); /* moveVolumeStageBGM */
         se_special_fx(type == 1 ? 1 : type == 3 ? 2 : 0); /* setSpecialFx */
+        se_fx_send(fxsend[type]);                         /* setFxSend */
         set = type;
         printf("audio effect: type %d%c", type, 10);
     }
