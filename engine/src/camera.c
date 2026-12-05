@@ -937,6 +937,17 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         *eye = pos; *up = u;
         break;
     }
+    case CAM_MTXREG_PARALLEL: { /* CameraMtxRegParallel.cpp (CamTranslatorMtxRegParallel: the register, dist (300 at
+                                 * least), angleB the pitch, angleA the yaw (less pi / 2), wpoint the watch offset), in
+                                 * the register matrix's frame */
+        float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        if (camera_mtxreg) camera_mtxreg(p->reg, m);
+        V3 x = w2l(vec(m), 0), y = w2l(vec(m + 4), 0), z = w2l(vec(m + 8), 0);
+        *eye = vadd(w, basis(x, y, z, polar(p->dist < 300.0f ? 300.0f : p->dist, p->angle_b, p->angle_a - PI / 2)));
+        *watch = vadd(w, basis(x, y, z, vec(p->wpoint)));
+        *up = y;
+        break;
+    }
     default: /* CAM_XZ_PARA, CameraParallel.cpp:61-87, CamTranslatorParallel.cpp:12 */
         if (p->num1 == 1) { /* calcRound (mIsEnableValid) */
             if (pa_rounding) {
