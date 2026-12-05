@@ -9,8 +9,8 @@
 ;                 local -> clip, then its light matrix (3 columns, x: light 0, y: light 1, of the light directions in
 ;                 the local space x 1 / 127; lit batches only)
 ; VU mem 8..10  : UV matrix, columns s, t, 1 (identity; a BTK group's own around its batches, anim_btk)
-; VU mem 11..14 : light 0 colour, light 1 colour, ambient (x 2 / 255: the channel's 0..1 doubled), (2, 2, 2, 255)
-;                 (render_light)
+; VU mem 11..14 : light 0 colour, light 1 colour, ambient (x 2 / 255: the channel's 0..1 doubled; w the vertex colour's
+;                 factor, ambSrc GX_SRC_VTX), (2, 2, 2, 255) (render_light; 13 a lit group's own: render.c send_amb)
 ; VU mem 16..   : the double buffers (496 qwords each)
 ; batch at TOP  : +0 int x = emitted vertex count ne, int y = 7 * matrix count m, int z = absolute matrix base (0: the
 ;                 m matrices that follow in the batch; 1: the static instance matrix at VU mem 1, then m = 0),
@@ -24,7 +24,8 @@
 ;                 is put back here)
 ; output        : right after the colours: GIF tag, then ST (s/w, t/w, 1/w), RGBAQ, XYZ2 per vertex, XGKICKed.
 ;                 ST comes before RGBAQ so the GS takes Q from it (ps2sdk draw3d.h, DRAW_STQ2_REGLIST note).
-; Lit batches start at VU1Lit (render.c): GX's lit channel, colour x clamp(ambient + sum max(0, n . l) colour) x 2
+; Lit batches start at VU1Lit (render.c): GX's lit channel, colour x clamp(ambient + colour x 13w + sum max(0, n . l)
+; colour) x 2
 ; (the colours are stored x gain / 2: tools/slice.py vu_groups).
 ; Environment-mapped batches start at VU1Env (render.c): laid out as lit ones (their UVs unused), unlit; each normal
 ; through the clip matrix's columns, then the group's texgen matrix (VU mem 8..10 columns, 15 its constant: render_env)
@@ -205,7 +206,8 @@ litLoop:
         mulax         ACC,VF10,VF09x        NOP
         madday        ACC,VF11,VF09y        NOP
         maddw         VF09,VF12,VF00w       NOP
-        mulaw.xyz     ACC,VF18,VF00w        NOP
+        mulaw.xyz     ACC,VF22,VF18w        NOP
+        maddaw.xyz    ACC,VF18,VF00w        NOP
         maddax.xyz    ACC,VF19,VF17x        NOP
         maddy.xyz     VF21,VF20,VF17y       NOP
         clipw.xyz     VF07xyz,VF07w         div           Q,VF00w,VF07w
@@ -890,7 +892,8 @@ skLoop:
         mulax         ACC,VF10,VF17x        NOP
         madday        ACC,VF11,VF17y        fcand         VI01,16777152
         maddw         VF17,VF12,VF00w       iadd          VI01,VI01,VI12
-        mulaw.xyz     ACC,VF18,VF00w        ior           VI10,VI10,VI01
+        mulaw.xyz     ACC,VF04,VF18w        ior           VI10,VI10,VI01
+        maddaw.xyz    ACC,VF18,VF00w        NOP
         maddax.xyz    ACC,VF19,VF03x        fcand         VI01,262143
         maddy.xyz     VF03,VF20,VF03y       iadd          VI01,VI01,VI12
         ftoi4.xyz     VF01,VF01             ior           VI15,VI15,VI01
@@ -908,7 +911,8 @@ skLoop:
         miniw.xyz     VF04,VF04,VF23w       NOP
         mulaw.xyz     ACC,VF05,VF00w        NOP
         madd.xyz      VF16,VF16,VF05        NOP
-        mulaw.xyz     ACC,VF18,VF00w        NOP
+        mulaw.xyz     ACC,VF22,VF18w        NOP
+        maddaw.xyz    ACC,VF18,VF00w        NOP
         maddax.xyz    ACC,VF19,VF21x        NOP
         maddy.xyz     VF21,VF20,VF21y       NOP
         ftoi0.xyz     VF04,VF04             sq            VF17,3(VI06)

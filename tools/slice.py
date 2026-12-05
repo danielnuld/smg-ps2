@@ -35,7 +35,7 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           tints, 6 multiplied by the texture alpha, 7 subtracted: render.c init_blend_states), u8 z_write, u8 alpha, u8 lit
           (1 lit, 2 environment-mapped: f32 env[12] after the header, 3 camera-lit alpha: f32 air[64] after it, air_table),
           u8 strip (strip_batches' formats; 4 VU1RimStrip: f32 rim[4] after the header, rim_fit), u8 share (a layer pass on the strips of the group that many back: per
-          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k GX_LIGHTk out of its light mask), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
+          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
           nbatch × {u16 emitted, u16 unique} padded to 16, then per batch (index_batches): s16 pos[unique][4]
           (x, y, z in steps of qscale, w = 7 * matrix slot), s16 uv[unique][2] if textured, s8 normal[unique][4] if
           lit (x 127), u8 rgbi[emitted][4] (colour + unique index), each array padded to 16}}
@@ -291,6 +291,9 @@ MORPH_ARCS = {"MorphItemNeoHopper": ("HopperMario", "HopperLuigi"), "MorphItemNe
 # the player's power-up models: skinned, posed by Mario's own clips (the same 30 joints; game.c mode_draw)
 MORPH_SKIN = ("BoneMario", "BoneLuigi", "HopperMario", "HopperLuigi", "BeeMario", "BeeLuigi", "IceMario", "IceLuigi", "InvincibleMario", "InvincibleLuigi",
               "IceMarioHandL", "IceMarioHandR", "InvincibleMarioHandL", "InvincibleMarioHandR")  # (initHand's, both players')
+# the player's models (body, face, hands, power-up forms): MarioActor::updateLightDL (calcFogLighting, every frame) puts
+# the area light's ambient back after their materials' (setDynamicDL: J3DModelX's draw calls it after the material's)
+PLAYER_AMB = set(SKINNED) | set(MORPH_SKIN) | {"Luigi", "LuigiFace", "TeresaMario", "TeresaLuigi"}
 
 
 # the mushroom a class makes at run time (createKinokoOneUp / createKinokoSuper / new BenefitItem*: game.c bitem_pop,
@@ -1124,6 +1127,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             stats.pop("_cull", None)
             stats.pop("_loff", None)
             stats.pop("_rim", None)
+            stats.pop("_amb", None)
             sky = arc.stem in SKY_ARCS or arc.stem.endswith("Sky")  # 8-bit textures (tex.to_ps2 hi)
             lfiles = {k.lower().rsplit("/", 1)[-1]: v for k, v in files.items()}
             bp = brk or BRK_POSE.get(arc.stem)  # a BRK_ARG variant's (name, frame) first
@@ -1595,6 +1599,16 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     t = dict(t, tfx=3)  # TEX0 TFX HIGHLIGHT2 (its own TEXT entry)
                     gain = 2  # colours stored x 1 as unlit (vu_groups)
                 lm = tex.light_mask(b, bl[b"MAT3"], mat) if mat is not None and nrm is not False else 3
+                am = (tex.chan_ambient(b, bl[b"MAT3"], mat) if mat is not None and nrm is not False and
+                      arc.stem not in PLAYER_AMB else None)
+                if am == "vtx":  # ambSrc GX_SRC_VTX: CLR0, from the stored vertex colours (vu_groups: CLR0 x gain / 2, x
+                    # 0x80 / 255 if textured or skinned) x w: 2 CLR0 (VU mem 13's units)
+                    am = ((0.0, 0.0, 0.0, 4 / ((0x80 if t is not None or slots is not None else 255) * gain))
+                          if tex.mat_vertex(b, bl[b"MAT3"], mat) else None)
+                elif am:  # the register's (r, g, b) x 2 / 255 (VU mem 13 as send_light's: the channel's 0..1 doubled)
+                    am = tuple(2 * c / 255 for c in am) + (0.0,)
+                if am:  # the material's ambient (its MDL3 loads it over the area's): header byte 14 bit 2, assets
+                    stats.setdefault("_amb", {})[len(groups)] = am
                 if lm & 3 != 3:  # GX_LIGHT0 / 1 out of its light mask (RockBreak, SignBoard: light 0 only): header byte 14
                     stats.setdefault("_loff", {})[len(groups)] = ~lm & 3
                 cm = tex.cull_mode(b, bl[b"MAT3"], mat) if mat is not None else 0
@@ -2747,9 +2761,14 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             pjc = [pj[r * 4 + j] * (qs if j < 3 else 1.0) for j in range(4) for r in range(3)] if pj else []
             # byte 14 of a lit 1 group: the lights (bit k: GX_LIGHTk) out of its channel's light mask (_loff)
             b14 = (1 if pj else 0) if air else st.get("_loff", {}).get(gi, 0) if nb and not env else 0
+            # bit 2: the material's ambient, VU mem 13 for VU1Lit / VU1SkinLit (render.c send_amb, add_qw): (r, g, b) x 2 /
+            # 255 of its register, w the vertex colours' factor (ambSrc GX_SRC_VTX: GX's ambient is CLR0)
+            amb = st.get("_amb", {}).get(gi) if nb and not env and not air and not rim else None
+            b14 |= 4 if amb else 0
             vg += struct.pack("<IHHBBBBBBBB", len(tris), ti, nbt, *bl, 0 if rim else 2 if env else 3 if air else 1 if nb else 0,
                               4 if rim else 1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), b14,
                               1 if cull else 0) + \
+                (struct.pack("<4f", *amb) if amb else b"") + \
                 (struct.pack("<12f", *env) if env else b"") + (struct.pack("<4f", rim[1], rim[3], rim[2], rim[0]) if rim else b"") + \
                 struct.pack(f"<{len(pjc)}f", *pjc) + \
                 (struct.pack(f"<{len(air)}f", *air) if air else b"") + body

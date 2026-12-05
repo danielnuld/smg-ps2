@@ -45,6 +45,8 @@ typedef struct {
     const float *proj;   /* lit 3 with header byte 14 (VU1AirProj, ProjectionMapAir): the texgen's columns x, y, z (in
                           * position steps) and its constant, 3 floats each: s, t, q of the projected texture */
     float *projm;        /* with proj: those through the BTK's UV matrix (render_proj), VU mem 8..10 and 15 */
+    const float *amb;    /* lit 1 with header byte 14 bit 2: its material's ambient (tools/slice.py: x 2 / 255, w the vertex
+                          * colour's factor for ambSrc GX_SRC_VTX), VU mem 13 (render.c send_amb) */
     const float *rim;    /* strip 4 (VU1RimStrip, a camera rim: tools/slice.py rim_fit): (ambient alpha, cap, ., s), VU mem 15 */
     u16 swap[8];         /* its swappable textures (SWAP chunk; [0] its own), scene indices */
     u8 nswap, swap_kind; /* how many; 0 Mario's eyelids (the blink), 1 his ColorChange body / cap (calcAnim) */
