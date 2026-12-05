@@ -217,6 +217,11 @@ def sky_sea(b, mat3, m):
     c1 = tuple(max(0, min(255, v)) for v in struct.unpack_from(">3h", b, off(0x50) + 8 * tex.u16(b, e + 0xDC + 2)))
     return None, bt, slot, c1, k(1)
 
+
+# VU1Air's table for a projected sky layer (VU1AirProj taken for its per-pixel s, t, q divide only): colour and alpha
+# x 1 at every R (air_table's layout: 14 rows, the CLAMP floor, cull off)
+AIR_FLAT = [1.0, 1.0, 1.0, 128.0] * 14 + [0.0, 13.0, 12.999, 255.0, 0.0, 1.0, 0.0, 0.0]
+
 # second models a class draws besides its own (FireBar.cpp: FireBarBall around the FireBarCore)
 # extra models a class draws: a name of its own, or "#<BCK>": the class's archive with that animation's visibility
 # ("<archive>#<BVA>": another archive with that BVA's last-frame visibility: the cracked egg shell)
@@ -1192,30 +1197,15 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                         if e:
                             stats.setdefault("_btk", []).append(e)
                 elif (mt and mt["projected"] and arc.stem in SKY_ARCS and mt["tex"] < len(texs) and
-                      tex.material_name(b, bl[b"MAT3"], mat) in SKY_SEA and get0 is not None):
-                    # the orbit skies' sea (EarthNightMat_v floor, EarthFar_v wall): base + CLR0 x Cloud01k on the Wii's
-                    # Projmap UVs (tex.projmap, camera at the sky's origin): the base a group of its own, the clouds
-                    # this one, added (blend 2), coloured by CLR0. ponytail: EarthKsMM (CLR0 x its corner glow) left
-                    # out, uv = st / q per vertex (the wall's q changes across a triangle)
+                      tex.material_name(b, bl[b"MAT3"], mat) in SKY_SEA and get0 is not None and ras_mean):
+                    # the orbit skies' sea (EarthNightMat_v floor, EarthFar_v wall): its base a group of its own, then
+                    # per Projmap stage (EarthKsMM's glow, Cloud01k's clouds: camera at the sky's origin) CLR0 x TEX
+                    # added (blend 2), each through VU1AirProj: s, t, q from the position per vertex and STQ = (s, t, q)
+                    # / w, so the GS divides per pixel as GX does (st / q per vertex smeared the wall's clouds into
+                    # streaks: its q changes 14 times from top to bottom), its table flat (AIR_FLAT). The last such
+                    # stage is this group, the others appended here
+                    mn_ = tex.material_name(b, bl[b"MAT3"], mat)
                     sea = sky_sea(b, bl[b"MAT3"], mat)
-                    pm = tex.projmap(b, bl[b"MAT3"], mat, mt["slot"])
-                    x = texs[mt["tex"]]
-                    key = ("sea", mt["tex"])
-                    if key not in ps2:
-                        ps2[key] = tex.to_ps2(x["rgba"], x["wrap_s"], x["wrap_t"], sky)
-                    t = ps2[key]
-                    uvs = []
-                    for p in verts:
-                        s_, t_, q_ = pm @ np.array([p[0], p[1], p[2], 1.0])
-                        q_ = q_ if abs(q_) > 1e-6 else 1e-6
-                        uvs.append((s_ / q_ * t["u_scale"], t_ / q_ * t["v_scale"]))
-                    ras_mean, sea_add = None, True
-                    if anim_tex:  # VROrbit.btk: the clouds' SRT; its translation scrolls them (anim_btk)
-                        e = btk_entry(anim_tex, tex.material_name(b, bl[b"MAT3"], mat),
-                                      dict(mt, mtx=tex.projmap(b, bl[b"MAT3"], mat, mt["slot"], True)), t,
-                                      len(groups) + 1)  # after its base group
-                        if e:
-                            stats.setdefault("_btk", []).append(e)
                     if sea[1] is None:  # the floor: K0 flat
                         groups.append((verts, [remap[v] for v in tri], None, None, None, sea[0], (0, 1, 255), False, 1))
                         stats.setdefault("_shape", []).append(info["shape"])
@@ -1240,6 +1230,27 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                             buv.append((su * bt2["u_scale"], sv * bt2["v_scale"]))
                         groups.append((verts, [remap[v] for v in tri], buv, bt2, None, None, (0, 1, 255), False, 1))
                         stats.setdefault("_shape", []).append(info["shape"])
+                    sc_ = [(c, x, tex.coord_gen(b, bl[b"MAT3"], mat, c)) for c, x in tex.stage_coords(b, bl[b"MAT3"], mat)]
+                    sc_ = [(c, x, g) for c, x, g in sc_ if g and g["proj"] is not None and x < len(texs)]
+                    n_ = len(used)
+                    for i, (c, x, g) in enumerate(sc_):
+                        key = ("sea", x)
+                        if key not in ps2:  # the clouds 8-bit as before; the glow (an I4 ramp) 4-bit, 8 KB of VRAM
+                            ps2[key] = tex.to_ps2(texs[x]["rgba"], texs[x]["wrap_s"], texs[x]["wrap_t"], x == mt["tex"])
+                        t = ps2[key]
+                        t = dict(t, proj=[float(v) for v in (np.diag([t["u_scale"], t["v_scale"], 1.0]) @ g["proj"]).reshape(-1)])
+                        if anim_tex:  # VROrbit.btk: the clouds' SRT; its translation scrolls them (anim_btk, render_proj)
+                            e = btk_entry(anim_tex, mn_, dict(slot=g["slot"], maya=g["maya"],
+                                                              mtx=tex.projmap(b, bl[b"MAT3"], mat, g["slot"], True)), t, len(groups))
+                            if e:
+                                stats.setdefault("_btk", []).append(e)
+                        if i < len(sc_) - 1:
+                            stats.setdefault("_air", {})[len(groups)] = AIR_FLAT
+                            groups.append((verts, [remap[v] for v in tri], [(0.0, 0.0)] * n_, t, None,
+                                           [tuple(c_[:3]) for c_ in vc], (2, 0, 255), [(0.0, 1.0, 0.0, 1.0)] * n_, 2))
+                            stats.setdefault("_shape", []).append(info["shape"])
+                    uvs, air_rows, vfac = [(0.0, 0.0)] * n_, AIR_FLAT, [1.0] * n_
+                    ras_mean, sea_add = None, True
                 elif mt and mt["projected"] and arc.stem in SKY_ARCS and mt["tex"] < len(texs):
                     # ponytail: a sky's texture projected from vertex positions (texgen POS + texture matrix) gets
                     # spherical UVs from each vertex's direction instead (the stars tile SKY_TILES times around)
@@ -1388,6 +1399,8 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                            for v in used]
                     if mats:
                         nrm = [tuple(float(x) for x in skin.unit(m[:3, :3] @ n)) for m, n in zip(mats, nrm)]
+                if vfac and nrm is None and air_rows is AIR_FLAT:  # a normal-less sky layer: its table is flat
+                    nrm = [(0.0, 1.0, 0.0)] * len(vfac)
                 if vfac and nrm:  # VU1AirProj: the vertex's alpha factor in its normal's w
                     nrm = [tuple(n_[:3]) + (f_,) for n_, f_ in zip(nrm, vfac)]
                 if ras_mean and isinstance(cols, list) and split:  # per vertex the TEV's factor at its CLR0 (ras_colour)
@@ -3155,6 +3168,9 @@ def selftest():
         nm = tex.names(b, m3 + tex.u32(b, m3 + 0x14))
         assert sky_sea(b, m3, nm.index("EarthNightMat_v")) == ((0, 25, 52), None)
         assert sky_sea(b, m3, nm.index("EarthFar_v")) == (None, 7, 1, (0, 25, 52), (0, 151, 230))
+        st = {}  # the sea's two Projmap layers each (EarthKsMM, Cloud01k) through VU1AirProj
+        g = model_groups(vr, 1.0, st)[0]
+        assert sum(1 for i, x in enumerate(g) if x[3] and x[3].get("proj") and st["_air"].get(i) is AIR_FLAT) == 4
     pg = fp.with_name("PeachCastleGardenPlanet.arc")
     if pg.exists():  # its pond's ripples: white K, alpha TEXA x RAS x TEXA of an I8 (tex.texa, tex.bake)
         b = next(v for k, v in B.rarc_files(pg.read_bytes()) if k.lower().endswith((".bdl", ".bmd")))
