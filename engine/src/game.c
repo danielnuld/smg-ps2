@@ -13499,6 +13499,24 @@ static V3 sambo_head_pos(int k, const Inst *in)
 {
     return sambos[k].hnrv == CH_CONNECTED ? sambo_joint(k, in, 3, v3(60.0f * sambos[k].s, 0, 0)) : vadd(sambos[k].hpos, vmul(sambos[k].up, 60.0f * sambos[k].s));
 }
+/* CocoSambo / CocoSamboHead::receiveMsgPlayerAttack: a star piece (30) on its spines (80 x scale) or its head (100 x
+ * scale; its sensors off from HideWait / RecoverWait to the next Appear) is reflected unless it is dying (PressY, Blow:
+ * tryStarPieceReflect, isMsgStarPieceReflect): 1 reflected. ponytail: its AnimScaleController's hit reaction left out
+ * (no scale controller here) */
+static int sambo_shot(V3 p)
+{
+    for (int k = 0; k < nsambos; k++) {
+        const Inst *in = row_inst(sambos[k].row);
+        if (!in || !row_shown(sambos[k].row) || sambos[k].nrv == CS_DEAD || sambo_dying(k)) continue;
+        int head = sambos[k].nrv != CS_HIDEWAIT && sambos[k].nrv != CS_RECOVERWAIT && sambos[k].nrv != CS_RECOVER;
+        for (int j = 0; j < 4; j++) {
+            if (j == 3 && !head) continue;
+            V3 sp = j < 3 ? sambo_joint(k, in, j, v3(40.0f * sambos[k].s, 0, 0)) : sambo_head_pos(k, in);
+            if (vlen(vsub(p, sp)) <= (j < 3 ? 80.0f : 100.0f) * sambos[k].s + 30.0f) return 1;
+        }
+    }
+    return 0;
+}
 static void sambo_head_mtx(int k, const Inst *in, float m[16]) /* CocoSamboHead's base matrix */
 {
     if (sambos[k].hnrv == CH_CONNECTED && in->anim) { /* initFixedPosition on Head, rotated (0, -90, -90) */
@@ -50769,6 +50787,7 @@ static void update_shots(void)
         if (!hit && killer_shot(s->pos)) hit = 2; /* HomingKiller: isMsgStarPieceReflect */
         if (!hit && biri_shot(s->pos)) hit = 2; /* Birikyu: isMsgStarPieceReflect */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
+        if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && gap_shot(s->pos)) hit = 1;          /* #143's classes (update_gaps) */          /* Hanachan's parts */         /* Butler: isMsgStarPieceAttack */
         for (int k = 0; k < ninsts && !hit; k++) { /* ItemBubble: isMsgStarPieceAttack bursts it */
             Inst *in = &insts[k];
