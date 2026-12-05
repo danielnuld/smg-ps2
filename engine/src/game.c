@@ -953,9 +953,9 @@ static void bgb_init(void);
 static int bgb_hold(Player *m);
 static int bgb_enemy_attack(V3 a, V3 b, float r, int atk);
 static int sls_try(Player *m), sls_hold(Player *m);
-typedef struct { V3 pos, vel, a8, b4, tp; int t, col, tgt; } Shot; /* star pieces shot at the pointer (update_shots); col:
- * piece_col; tgt: the sensor locked on (lock_sensor's kind << 16 | index), a8 / b4 / tp: throwToTarget's start, goal
- * and the sensor's last place */
+typedef struct { V3 pos, vel, a8, b4, tp; int t, col, tgt, rf; } Shot; /* star pieces shot at the pointer (update_shots);
+ * col: piece_col; tgt: the sensor locked on (lock_sensor's kind << 16 | index), a8 / b4 / tp: throwToTarget's start,
+ * goal and the sensor's last place; rf: the step + 1 in FallAfterReflect, 0 thrown */
 enum { LK_WALKER = 1, LK_SHELL, LK_FBUB, LK_OTABUB, LK_FIREBALL, LK_KMF, LK_BSB, LK_DINO, LK_POLROCK, LK_SBP, /* enemies */
        LK_TSPOT, LK_PUNCH, LK_RABBIT, LK_N }; /* map objects: TreasureSpot / CoinFlower, PunchingKinoko, RunawayRabbit */
 #define MAX_SHOTS 8
@@ -50840,6 +50840,26 @@ static void update_shots(void)
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &shots[i];
         if (!s->t) continue;
+        if (s->rf) { /* FallAfterReflect (exeFall): mGravity x 1 (in water 0.1) after x 0.97, rebound off the map
+                      * (reboundVelocityFromCollision 0.99: the HIT sound, at least 20 / 10 in water), killed past step 9 */
+            if (s->rf++ > 10) { s->t = s->rf = 0; piece_break(s->pos); continue; }
+            V3 up = up_at(s->pos, mario->up), c, gn = up, wn = up;
+            float d;
+            int w = in_water(s->pos, up, &d), wall = 0, ground;
+            s->vel = vsub(vmul(s->vel, 0.97f), vmul(up, w ? 0.1f : 1.0f));
+            c = vadd(s->pos, s->vel);
+            ground = collide_n(&c, up, 40.0f, &gn, &wn, &wall);
+            s->pos = c;
+            V3 n = ground ? gn : wn;
+            float into = vdot(s->vel, n), lo = w ? 10.0f : 20.0f;
+            if ((ground || wall) && into < 0) {
+                s->vel = vsub(s->vel, vmul(n, 1.99f * into));
+                if (ground && !wall) s->vel = vmul(up, vdot(up, s->vel));
+                se_start(w ? SE_OJ_STAR_PIECE_HIT_W : SE_OJ_STAR_PIECE_HIT, &s->pos.x);
+                if (vdot(s->vel, s->vel) < lo * lo) s->vel = vmul(vlen(s->vel) > 1e-3f ? vnorm(s->vel) : up, lo);
+            }
+            continue;
+        }
         if (++s->t > (s->tgt ? 94 : 60)) { s->t = s->tgt = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
         V3 tc;
         if (s->tgt && lock_target(s->tgt, &tc)) s->tp = tc; /* mTargetSensor's place (a gone one stays where it was) */
@@ -51030,8 +51050,24 @@ static void update_shots(void)
         if (bound && hipsw_shot(h[0].inst)) hit = 1; /* sendMsgToBindedSensor: HipDropSwitch / HipDropTimerSwitch take it */
         if (hit || bound) { /* StarPiece::exeThrow: setReflect (hit 2), else kill */
             float d;
-            if (hit == 2) se_start(in_water(s->pos, up_at(s->pos, mario->up), &d) ? SE_OJ_STAR_PIECE_REFLECT_W : SE_OJ_STAR_PIECE_REFLECT, &s->pos.x);
-            else { if (hit) se_start(SE_OJ_STAR_PIECE_HIT_ENEMY, &s->pos.x); piece_break(s->pos); }
+            if (hit == 2) { /* setReflect: calcReflectionVector(0.5, 0) on the bound face's normal or the sensors' (ponytail:
+                             * the receiver's centre is not known here: the shot's way back stands for it), then
+                             * mGravity x -35, InvalidHitMark beyond 200 of the camera, FallAfterReflect */
+                V3 n = bound ? h[0].n : vmul(vnorm(s->vel), -1.0f), at = bound ? h[0].pos : s->pos;
+                float dn = vdot(n, s->vel), m[16];
+                if (dn < 0) s->vel = vsub(s->vel, vmul(n, 1.5f * dn));
+                s->vel = vadd(s->vel, vmul(up_at(s->pos, mario->up), 35.0f));
+                if (vlen(vsub(cam_pos, s->pos)) > 200.0f) {
+                    mat_identity(m);
+                    m[12] = at.x; m[13] = at.y; m[14] = at.z;
+                    fx_named("StarPiece", "InvalidHitMark", m, NULL, NULL);
+                }
+                se_start(in_water(s->pos, up_at(s->pos, mario->up), &d) ? SE_OJ_STAR_PIECE_REFLECT_W : SE_OJ_STAR_PIECE_REFLECT, &s->pos.x);
+                s->rf = 1; s->tgt = 0;
+                continue;
+            }
+            if (hit) se_start(SE_OJ_STAR_PIECE_HIT_ENEMY, &s->pos.x);
+            piece_break(s->pos);
             s->t = s->tgt = 0;
         }
     }
