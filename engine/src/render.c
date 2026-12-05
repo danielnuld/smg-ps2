@@ -83,7 +83,9 @@ extern u32 VU1Air_Start __attribute__((section(".vudata")));
 #define AIR_PROGRAM ((u32)((u8 *)&VU1Air_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* camera-lit alpha batches (lit 3) */
 extern u32 VU1AirProj_Start __attribute__((section(".vudata")));
 #define AIRPROJ_PROGRAM ((u32)((u8 *)&VU1AirProj_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* the same, projected texture */
-#define PROGRAM(vg) ((vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? SKINLIT_PROGRAM : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? LIT_PROGRAM : 0)
+extern u32 VU1RimStrip_Start __attribute__((section(".vudata")));
+#define RIMSTRIP_PROGRAM ((u32)((u8 *)&VU1RimStrip_Start - (u8 *)&VU1Tex_CodeStart) / 8) /* static strips, camera rim */
+#define PROGRAM(vg) ((vg)->strip == 4 ? RIMSTRIP_PROGRAM : (vg)->strip == 3 ? ENVSTRIP_PROGRAM : (vg)->strip == 2 ? SKINLIT_PROGRAM : (vg)->strip ? STRIP_PROGRAM :                      (vg)->lit == 3 ? ((vg)->proj ? AIRPROJ_PROGRAM : AIR_PROGRAM) : (vg)->lit == 2 ? ENV_PROGRAM : (vg)->lit ? LIT_PROGRAM : 0)
 
 #define SCREEN_W 640
 /* 640 x 224 buffers shown in FRAME mode (each field reads every line): the picture is the same on both fields, so it
@@ -659,9 +661,10 @@ static int tex_need(u32 t)
     for (int i = b; i < b + n; i++)
         block_tex[i] = t;
     qword_t *p = tex_packets + TEXP * t;
-    p[1].dw[0] = T32(e) ? GS_SET_TEX0(b, TBW(e), GS_PSM_32, e->tw, e->th, 1, 0, 0, 0, 0, 0, 0)
-               : T8(e) ? GS_SET_TEX0(b + 4, TBW(e), GS_PSM_8, e->tw, e->th, 1, 0, b, GS_PSM_32, 0, 0, 1)
-                       : GS_SET_TEX0(b, 2, GS_PSM_4, e->tw, e->th, 1, 0, b + n - 1, GS_PSM_32, 0, 0, 1);
+    /* TFX: 0 MODULATE, 3 HIGHLIGHT2 (a camera rim's group: Cv = Ct Cf + Af, VU1RimStrip) */
+    p[1].dw[0] = T32(e) ? GS_SET_TEX0(b, TBW(e), GS_PSM_32, e->tw, e->th, 1, e->tfx, 0, 0, 0, 0, 0)
+               : T8(e) ? GS_SET_TEX0(b + 4, TBW(e), GS_PSM_8, e->tw, e->th, 1, e->tfx, b, GS_PSM_32, 0, 0, 1)
+                       : GS_SET_TEX0(b, 2, GS_PSM_4, e->tw, e->th, 1, e->tfx, b + n - 1, GS_PSM_32, 0, 0, 1);
     if (!T8(e) && e->nmip) { /* MIPTBP1: levels 1-3 after the base, rows of 128 (TBW 2) */
         u64 b1 = b + lvl_blocks(e, 0), b2 = b1 + lvl_blocks(e, 1), b3 = b2 + lvl_blocks(e, 2);
         p[7].dw[0] = b1 | 2ULL << 14 | b2 << 20 | 2ULL << 34 | b3 << 40 | 2ULL << 54;
@@ -955,6 +958,16 @@ static void add_airt(packet2_t *pk, const float *t)
     packet2_utils_vu_add_unpack_data(pk, 1008, (void *)t, 16, 0);
 }
 
+/* a camera rim group's (ambient alpha, cap, ., s) (tools/slice.py rim_fit) to VU mem 15: FLUSHE first */
+static void add_rim(packet2_t *pk, const float *r)
+{
+    packet2_chain_open_cnt(pk, 0, 0, 0);
+    packet2_vif_flushe(pk, 0);
+    packet2_vif_nop(pk, 0);
+    packet2_chain_close_tag(pk);
+    packet2_utils_vu_add_unpack_data(pk, 15, (void *)r, 1, 0);
+}
+
 /* an environment-mapped group's matrix (render_env): columns to VU mem 8..10, its constant to 15 */
 static void add_envm(packet2_t *pk, const float *m)
 {
@@ -1038,18 +1051,22 @@ void render_light(const RenderLight *l) { light = l; }
 
 /* the light matrix of a matrix `w` (local -> world) at m[16..27]: per light the direction from the instance to the
  * light (world), into w's local space (w^T d, normalised: w is a rotation times a scale), x 1 / 127 (the normals'
- * scale); columns x, y, z of (light 0, light 1). ponytail: one direction per instance, not per vertex */
+ * scale); columns x, y, z of (light 0, light 1). `off`: bit k, GX_LIGHTk out of the channel's light mask (Model.lit
+ * bits 2, 3: its column left 0, so VU1's max(0, n . l) adds nothing). ponytail: one direction per instance, not per
+ * vertex */
 /* the light matrix cleared by stores (memset's call costs more for 12 floats) */
 static inline void zero12(float *m)
 {
     m[0] = m[1] = m[2] = m[3] = m[4] = m[5] = m[6] = m[7] = m[8] = m[9] = m[10] = m[11] = 0.0f;
 }
-static void light_matrix(float *m, const float w[16], const float at[3])
+static void light_matrix(float *m, const float w[16], const float at[3], int off)
 {
     zero12(m + 16);
     if (!light)
         return;
     for (int k = 0; k < 2; k++) {
+        if (off >> k & 1)
+            continue;
         float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]}, v[3];
         for (int i = 0; i < 3; i++)
             v[i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
@@ -1063,12 +1080,12 @@ static void light_matrix(float *m, const float w[16], const float at[3])
 }
 /* light_matrix of world x drw for the draw matrices of one skinned draw: (world drw)^T d = drw^T (world^T d), so the
  * lights' directions go into world's frame once (dl) and each draw matrix (affine) takes them on from there */
-static void light_dirs(float dl[2][3], const float w[16], const float at[3])
+static void light_dirs(float dl[2][3], const float w[16], const float at[3], int off)
 {
     for (int k = 0; k < 2; k++) {
         float d[3] = {light->pos[k][0] - at[0], light->pos[k][1] - at[1], light->pos[k][2] - at[2]};
         for (int i = 0; i < 3; i++)
-            dl[k][i] = w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
+            dl[k][i] = off >> k & 1 ? 0.0f : w[4 * i] * d[0] + w[4 * i + 1] * d[1] + w[4 * i + 2] * d[2];
     }
 }
 static void light_matrix_drw(float *m, const float drw[16], const float dl[2][3])
@@ -1103,13 +1120,14 @@ static void air_matrix(float *m, const float w[16], float qs)
     m[18] = ((d * h - e * g) * x + (b * g - a * h) * y + (a * e - b * d) * z) * inv;
     m[20] = light ? light->amb_a : 0.5f;
     m[21] = (light ? light->alpha2 : 0.5f) / 127.0f;
+    m[22] = 1.0f / 127.0f; /* VU1RimStrip: the normals' w (the material alpha x 127) to 0..1 */
 }
 /* the light matrix of a static instance: lit groups' or (bit 1) camera-lit ones'. ponytail: a model with both kinds
  * gets the camera's (none has) */
 static void model_light_matrix(const Model *md, float *m, const float w[16])
 {
     if (md->lit & 2) air_matrix(m, w, md->qscale);
-    else light_matrix(m, w, w + 12);
+    else light_matrix(m, w, w + 12, md->lit >> 2);
 }
 
 /* whether a model has a group showing the screen behind it (blend 3: slice.py's IndDummy, the frame buffer through a
@@ -1144,7 +1162,7 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
         if ((scr || group_mode(&md->vu[g]) >= 2) == xlu) {
             batches += md->vu[g].nbatch;
             groups++;
-            btks += (md->vu[g].uvm != NULL || md->vu[g].air) + md->vu[g].cull;
+            btks += (md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull;
         }
     if (!groups)
         return NULL;
@@ -1165,6 +1183,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
             add_uvm(pk, vg->uvm);
         if (vg->air)
             add_airt(pk, vg->air);
+        if (vg->rim)
+            add_rim(pk, vg->rim);
         if (vg->cull)
             add_cull(pk, 1);
         const u8 *d = vg->data;
@@ -1181,6 +1201,16 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
                 if (sg->tex != NO_TEX) sd += (4 * ne + 15) & ~15u;
                 unpack_narrow_to(pk, sd, 4 * ne, 162, ne, P2_UNPACK_V4_8, 1);
                 sd += (4 * ne + 15) & ~15u;
+            } else if (vg->strip == 4) { /* VU1RimStrip: positions, UVs, normals, colours at 2, 62, 122, 182 */
+                add_header(pk, HSTRIP(mode, ne), 0);
+                unpack_narrow_to(pk, d, 8 * ne, 2, ne, P2_UNPACK_V4_16, 0);
+                d += (8 * ne + 15) & ~15u;
+                unpack_narrow_to(pk, d, 4 * ne, 62, ne, P2_UNPACK_V2_16, 0);
+                d += (4 * ne + 15) & ~15u;
+                unpack_narrow_to(pk, d, 4 * ne, 122, ne, P2_UNPACK_V4_8, 0);
+                d += (4 * ne + 15) & ~15u;
+                unpack_narrow_to(pk, d, 4 * ne, 182, ne, P2_UNPACK_V4_8, 1);
+                d += (4 * ne + 15) & ~15u;
             } else if (vg->strip == 3) { /* VU1EnvStrip: positions, normals where VU1Strip has UVs, colours */
                 add_header(pk, HSTRIP(mode, ne), 0);
                 unpack_narrow_to(pk, d, 8 * ne, 2, ne, P2_UNPACK_V4_16, 0);
@@ -1473,7 +1503,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         u32 g = gi % md->vu_ngroups;
         const VuGroup *vg = &md->vu[g];
         if ((gi < md->vu_ngroups) != (!scr || vg->blend == 3)) continue;
-        if (vg->strip == 1 || vg->strip == 3) continue; /* static strip groups: their model's prebuilt chain only */
+        if (vg->strip == 1 || vg->strip >= 3) continue; /* static strip groups: their model's prebuilt chain only */
         if (drw && vg->hide) continue; /* a BVA's hidden shape */
         if (drw) {
             const SkGroup *sg = &md->skin->groups[g];
@@ -1486,7 +1516,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
                 if (md->lit) {
                     if (!light) zero12(gm[i] + 16);
                     else {
-                        if (!have_dl) { light_dirs(dl, world, world + 12); have_dl = 1; }
+                        if (!have_dl) { light_dirs(dl, world, world + 12, md->lit >> 2); have_dl = 1; }
                         light_matrix_drw(gm[i], drw[di], (const float (*)[3])dl);
                     }
                 }

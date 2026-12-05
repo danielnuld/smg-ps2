@@ -778,6 +778,8 @@ def tev(b, mat3, m, tex1, texs, base=None, over=None, max_stages=16, ras_k=1.0):
             konst[k] = np.array(v, np.float32)
     mc = u16(b, e + 8)
     ras = col(0x20, mc, False) if mc != 0xFFFF and not vertex_colour(b, mat3, m) else np.ones(4, np.float32)
+    if mat_vertex(b, mat3, m):  # lit, material colour CLR0 (GX_SRC_VTX): the register unused, CLR0 in the vertex colours
+        ras[:3] = 1.0
     if "mat" in ov:  # MR::initDLMakerMatColor0: the actor's material colour 0
         ras = np.array(ov["mat"], np.float32)
     ras = ras * np.array([ras_k, ras_k, ras_k, 1.0], np.float32)  # a lit channel's light level (bake)
@@ -906,6 +908,24 @@ def vertex_colour(b, mat3, m):
     e = off(0x0C) + u16(b, off(0x10) + 2 * m) * 0x14C
     ci = u16(b, e + 0x0C)
     return ci != 0xFFFF and b[off(0x28) + 8 * ci] == 0 and b[off(0x28) + 8 * ci + 1] == 1
+
+
+def mat_vertex(b, mat3, m):
+    """True when material m's colour channel 0 is lit and takes CLR0 as its material colour (GXSetChanCtrl matSrc
+    GX_SRC_VTX: GX = CLR0 x clamp(ambient + lights); every lit material of Good Egg): the converter puts CLR0 in the
+    vertex colours, which VU1 multiplies by the light, and the TEV is baked with RAS's colour read as 1."""
+    off = lambda k: mat3 + u32(b, mat3 + k)
+    e = off(0x0C) + u16(b, off(0x10) + 2 * m) * 0x14C
+    ci = u16(b, e + 0x0C)
+    return ci != 0xFFFF and b[off(0x28) + 8 * ci] != 0 and b[off(0x28) + 8 * ci + 1] == 1
+
+
+def light_mask(b, mat3, m):
+    """Material m's colour channel 0 light mask (GXSetChanCtrl: bit k GX_LIGHTk), 0 if unlit."""
+    off = lambda k: mat3 + u32(b, mat3 + k)
+    e = off(0x0C) + u16(b, off(0x10) + 2 * m) * 0x14C
+    ci = u16(b, e + 0x0C)
+    return b[off(0x28) + 8 * ci + 2] if ci != 0xFFFF and b[off(0x28) + 8 * ci] else 0
 
 
 def camera_alpha(b, mat3, m):
