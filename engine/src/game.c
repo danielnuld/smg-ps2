@@ -1878,7 +1878,8 @@ typedef struct { int c, alive, nrv, step, railpt, on_ground, on_wall, bind, air,
  * rebound) and misfires at 45 (a weak shake / rumble, MisFire, SE_EM_KILLER_MISS_FIRE). IronCannonShell: base scale 1.3 (binder
  * 75, attack 60 x it). ponytail: no launcher Shot clip (drawn static) */
 #define SHELLS_PER 3
-typedef struct { V3 pos, vel, dir; int row, t, state, smoke; u32 lv; } Shell; /* state 0 none, 1 flying, 2 stomped; smoke: LocusSmoke on */
+typedef struct { V3 pos, vel, dir; int row, t, state, smoke, coin; u32 lv; } Shell; /* state 0 none, 1 flying, 2 stomped; smoke: LocusSmoke on;
+                                                                               * coin: its declareCoin(1) given */
 static Shell *shells;
 static int nshells;
 static const Model *m_shell;
@@ -3197,6 +3198,9 @@ void game_init(const Scene *s, const unsigned char *blob)
     int ntspots = count_type("TreasureSpot", 0) + count_type("CoinFlower", 0); /* a coin each when shot */
     for (u32 i = 0, tb = scene_type(s, "ItemBubble"); i < s->nobjs; i++) /* ItemBubble's coins (arg0 0, arg1 of them) */
         if (s->objs[i].type == (int)tb && s->objs[i].arg[0] <= 0) ntspots += s->objs[i].arg[1] > 1 ? s->objs[i].arg[1] : 1;
+    int nshell_coins = SHELLS_PER * (count_type("IronCannonLauncherPoint", 0) + count_type("IronCannonLauncher", 0)); /* KoopaJrShipCannonShell: declareCoin 1 */
+    box_coins += nshell_coins;
+    ncoins += nshell_coins;
     box_coins += nkuribo + ntspots + count_type("CoinBox", 0) + 20 * count_type("Polta", 0); /* (Polta: declareCoin 20) */ /* each drops a coin (appearCoinPop; CoinBox: declareCoin 1) */
     ncoins += count_type("CoinBox", 0);
     ncoins += nkuribo + ntspots + 20 * count_type("Polta", 0);
@@ -48817,6 +48821,19 @@ static void shell_explode(Shell *o) /* explosion() */
     se_start(SE_EM_KILLER_EXPLOSION, &o->pos.x);
     o->state = 0;
 }
+/* KoopaJrShipCannonShell::receiveMsgPlayerAttack: a star piece on its body (75) flying or down: appearCoinPop (its one
+ * declared coin), explosion (isMsgStarPieceAttack): 1 taken */
+static int shell_shot(V3 p)
+{
+    for (int i = 0; i < nshells; i++) {
+        Shell *o = &shells[i];
+        if (!o->state || vlen(vsub(p, o->pos)) > 75.0f + 30.0f) continue;
+        if (!o->coin) { pop_coins(o->pos, up_at(o->pos, mario->up), 1); o->coin = 1; }
+        shell_explode(o);
+        return 1;
+    }
+    return 0;
+}
 static void shell_misfire(Shell *o) /* misfire() */
 {
     camera_shake(SHAKE_WEAK); pad_rumble(RUMBLE_WEAK);
@@ -50630,7 +50647,7 @@ static void update_cursor(void)
  * are left */
 static void butler_lock_on(V3 o, V3 d, V3 *aim);
 static int walker_lock_on(V3 o, V3 d, V3 *aim);
-static V3 walker_lock_sensor(const Kuribo *e, float *r);
+static int lock_target(int tgt, V3 *c);
 static void shoot_piece(void)
 {
     if (got_pieces <= 0) { se_start(SE_SY_CS_NO_PIECE, NULL); return; } /* CS_NO_SPIECE's fallback */
@@ -50676,12 +50693,9 @@ static void update_shots(void)
         Shot *s = &shots[i];
         if (!s->t) continue;
         if (++s->t > 60) { s->t = s->tgt = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
-        if (s->tgt) { /* throwToTarget: drawn to the locked-on sensor (exeThrow's mTargetSensor) */
-            const Kuribo *e = &kuribo[s->tgt - 1];
-            float r;
-            if (e->state == KURIBO_DEAD || !row_shown(e->row) || (e->kind == WALK_MOGU && e->bshow != 2)) s->tgt = 0; /* (its stone gone) */
-            else s->vel = vmul(vnorm(vsub(walker_lock_sensor(e, &r), s->pos)), 40.0f);
-        }
+        V3 tc;
+        if (s->tgt && !lock_target(s->tgt, &tc)) s->tgt = 0; /* (gone) */
+        if (s->tgt) s->vel = vmul(vnorm(vsub(tc, s->pos)), 40.0f); /* throwToTarget: drawn to the locked-on sensor (exeThrow's mTargetSensor) */
         s->pos = vadd(s->pos, s->vel);
         int hit = 0;
         for (int k = 0; k < nkuribo && !hit; k++) {
@@ -50793,6 +50807,7 @@ static void update_shots(void)
         if (!hit && sbp_shot(s->pos)) hit = 2; /* StinkBugParent: isMsgStarPieceReflect on its body */
         if (!hit && killer_shot(s->pos)) hit = 2; /* HomingKiller: isMsgStarPieceReflect */
         if (!hit && biri_shot(s->pos)) hit = 2; /* Birikyu: isMsgStarPieceReflect */
+        if (!hit && shell_shot(s->pos)) hit = 1; /* KoopaJrShipCannonShell: isMsgStarPieceAttack */
         if (!hit && mhills && mhill_shot(s->pos)) hit = 1; /* MogucchiHillPiece: isMsgStarPieceAttack */
         if (!hit && sambo_shot(s->pos)) hit = 2; /* CocoSambo: isMsgStarPieceReflect */
         if (!hit && bbd_bomb_shot(s->pos)) hit = 2; /* BombBirdBomb: isMsgStarPieceReflect */
@@ -61502,8 +61517,19 @@ static V3 walker_lock_sensor(const Kuribo *e, float *r)
     *r = 90.0f;
     return vadd(e->pos, vmul(e->up, 50.0f));
 }
-/* the pointer's search sensor (5) on a walker's sensor: the nearest along the pointer's ray takes the shot, aimed at
- * its sensor (shoot: throwToTarget). Returns its kuribo index + 1, 0 none. ponytail: the ray against the sensor
+/* the locked-on sensor's place now (tgt: a walker's index + 1, a cannon shell's -(index + 1)): 0 gone */
+static int lock_target(int tgt, V3 *c)
+{
+    float r;
+    if (tgt < 0) { const Shell *o = &shells[-tgt - 1]; *c = o->pos; return o->state != 0; }
+    const Kuribo *e = &kuribo[tgt - 1];
+    if (e->state == KURIBO_DEAD || !row_shown(e->row) || (e->kind == WALK_MOGU && e->bshow != 2)) return 0; /* (its stone gone) */
+    *c = walker_lock_sensor(e, &r);
+    return 1;
+}
+/* the pointer's search sensor (5) on a walker's sensor or a KoopaJrShipCannonShell's body (75: it takes the lock-on in
+ * any nerve): the nearest along the pointer's ray takes the shot, aimed at its sensor (shoot: throwToTarget). Returns
+ * its target (lock_target), 0 none. ponytail: the ray against the sensor
  * sphere stands for the pointer's depth point (calcShootGoalUsingPointingDepth), nearest along it for the nearest */
 static int walker_lock_on(V3 o, V3 d, V3 *aim)
 {
@@ -61516,6 +61542,13 @@ static int walker_lock_on(V3 o, V3 d, V3 *aim)
         V3 c = walker_lock_sensor(e, &r), to = vsub(c, o);
         float t = vdot(to, d);
         if (t > 0 && t < bt && t - r <= lim && vlen(vsub(to, vmul(d, t))) <= r + 5.0f) { bt = t; best = k + 1; *aim = c; }
+    }
+    for (int i = 0; i < nshells; i++) {
+        const Shell *sh = &shells[i];
+        if (!sh->state) continue;
+        V3 to = vsub(sh->pos, o);
+        float t = vdot(to, d);
+        if (t > 0 && t < bt && t - 75.0f <= lim && vlen(vsub(to, vmul(d, t))) <= 75.0f + 5.0f) { bt = t; best = -(i + 1); *aim = sh->pos; }
     }
     return best;
 }
