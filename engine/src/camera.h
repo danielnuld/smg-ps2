@@ -62,6 +62,10 @@ extern int (*camera_map_poly)(V3 a, V3 d, V3 *hp);
 extern int (*camera_map_ball)(V3 c, float r, V3 *n, float *depth, int max);
 /* the CameraRepulsiveArea holding pos and its push on a camera there (CameraRepulsiveArea::getRepulsion); 0 none */
 extern int (*camera_repulsion)(V3 pos, V3 *rep);
+/* given by game.c: MR::isCreatedTripodBoss and getTripodBossJointMatrix (a JMap bone ID: convertBoneIDToIndex), the
+ * joint's matrix in the world (column-major, translation m[12..14]); 0: no boss or no such joint */
+extern int (*camera_tripod_joint)(int id, float *m);
+extern int camera_reset_held; /* the pad's C (L2) held (CameraLocalUtil::tryCameraReset: testCameraPadButtonReset) */
 
 /* Areas are in world space (tools/slice.py to_world); camera parameters are zone-local, so each camera computes in
  * its zone's frame (Petari Camera::setZoneMtx): zones = world matrix per zone (column-major), NULL = all identity. */

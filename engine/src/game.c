@@ -512,6 +512,7 @@ enum { ITEM_STAR = 1, ITEM_ONEUP, ITEM_LIFEUP, ITEM_QCOIN, ITEM_CHIP, ITEM_KEY, 
 static V3 firebar_ball(const Inst *in, int j, int k);
 static V3 star_pos(const Inst *in, int *state);
 static V3 tb_unfollow(const Row *r, V3 p); /* TripodBoss (tripod_boss.inc): an area following its joints */
+static int tb_cam_joint(int id, float *m); /* camera.h camera_tripod_joint */
 static int tb_hidden(int row), tb_demo(void);
 static void tb_init(const Scene *s, const unsigned char *blob), update_tb(void), tb_draw(void);
 static void fol_init(const Scene *s, const unsigned char *blob); /* BaseMatrixFollower: gravities / areas on a moving actor */
@@ -3722,6 +3723,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         camera_rail = cam_rail;
         camera_gravity = cam_gravity; camera_map_poly = cam_map_poly; camera_map_ball = cam_map_ball;
         camera_repulsion = cam_repulsion;
+        camera_tripod_joint = tb_cam_joint;
         const CamParam *cp = c ? (const CamParam *)(c + 16) : NULL;
         if (c && *(const int *)(c + 4) != (int)sizeof(CamParam)) { /* an older blob's 132-byte cameras: no roll */
             int nc = *(const int *)c;
@@ -63584,6 +63586,7 @@ void game_update(void)
         int se = fp_on ? (pad_pressed(PAD_LEFT) || pad_pressed(PAD_RIGHT) ? CAMIN_NG : 0) /* the subjective camera's */
                        : camera_input(!dx_busy() && pad_pressed(PAD_LEFT), !dx_busy() && pad_pressed(PAD_RIGHT), pad_pressed(PAD_L2));
         if (pad_pressed(PAD_DOWN) && !fp_on) se |= CAMIN_NG;
+        camera_reset_held = pad_held(PAD_L2);
         if (se & CAMIN_RESET) se_start(SE_SY_CAMERA_RESET, NULL);
         if (se & CAMIN_MOVE) se_start(SE_SY_CAMERA_MOVE, NULL);
         if (se & CAMIN_NG) se_start(SE_SY_CAMERA_NG, NULL);

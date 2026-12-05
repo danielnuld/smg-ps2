@@ -13,6 +13,8 @@ int (*camera_gravity)(V3 p, V3 *g);
 int (*camera_map_poly)(V3 a, V3 d, V3 *hp);
 int (*camera_map_ball)(V3 c, float r, V3 *n, float *depth, int max);
 int (*camera_repulsion)(V3 pos, V3 *rep);
+int (*camera_tripod_joint)(int id, float *m);
+int camera_reset_held;
 static int inside(const CamArea *a, V3 p)
 {
     if (a->shape == 3 && !camera_big_bubble) return 0; /* BigBubbleCameraArea::isInVolume: a box while he is in a bubble */
@@ -410,6 +412,8 @@ static float rl_nearest(const float *r, int n, int cl, V3 q) /* calcNearestPos *
 }
 static float rf_coord, rf_speed; /* CameraRailFollow::mRailCoord, mRailSpeed */
 static V3 is_pos, is_vel;        /* CameraInwardSphere::mPos, mVelocity (world) */
+static int bj_rounding;          /* CameraTripodBossJoint::mIsRounding, mRoundTarget, mRoundAngle */
+static float bj_target, bj_angle;
 
 static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V3 *watch, V3 *up)
 {
@@ -757,6 +761,48 @@ static void type_pose(const CamParam *p, const CamTarget *t, V3 move, V3 *eye, V
         V3 e = vadd(upos, vmul(g, nd)), u = vsub(vmul(pup, 0.9f), vmul(g, 0.1f));
         if (vdot(u, u) > 1e-12f) u = vnorm(u);
         *eye = pose_m ? to_local(pose_m, e, 1) : e;
+        *up = pose_m ? to_local(pose_m, u, 0) : u;
+        break;
+    }
+    case CAM_TRIPOD_BOSS_JOINT: { /* CameraTripodBossJoint.cpp calcIdealPose (CamTranslatorTripodBossJoint: angleB /
+                                   * angleA in degrees its mAngleX / mAngleY, dist (at least sDistance 300), num1 the joint,
+                                   * axis the watch offset in the joint's frame); the joint in the world. reset: the
+                                   * round cleared (its calcIdealPose there is overwritten by calc's) */
+        if (fresh) { bj_rounding = 0; bj_target = bj_angle = 0.0f; }
+        float dist = p->dist < 300.0f ? 300.0f : p->dist, iv = PI / 4.0f; /* toRadian(360 / sRoundDiv 8) */
+        if (bj_rounding) { /* sRoundAddition 0.08 a frame */
+            if (bj_target > bj_angle) {
+                bj_angle += 0.08f;
+                if (bj_angle >= bj_target) { bj_angle = bj_target; bj_rounding = 0; }
+            } else {
+                bj_angle -= 0.08f;
+                if (bj_angle <= bj_target) { bj_angle = bj_target; bj_rounding = 0; }
+            }
+        } else if (camera_reset_held) { /* tryCameraReset: sAtternuation 0.7 a frame while held */
+            bj_angle *= 0.7f;
+            bj_target = bj_angle;
+        } else if (in_left) {
+            int n = (bj_angle < 0.0f ? -1 : 1) * (int)((iv / 2 + fabsf(bj_angle)) / iv) - 1;
+            if (n < -4) { n += 8; bj_angle += 2 * PI; }
+            bj_target = n * iv; bj_rounding = 1;
+        } else if (in_right) {
+            int n = (bj_angle < 0.0f ? -1 : 1) * (int)((iv / 2 + fabsf(bj_angle)) / iv) + 1;
+            if (n > 4) { n -= 8; bj_angle -= 2 * PI; }
+            bj_target = n * iv; bj_rounding = 1;
+        }
+        /* polarToCrossDegree(dist, mAngleX, mAngleY - 90 + mRoundAngle): the round's radians added to the degrees,
+         * as the original does (the class matches) */
+        V3 o = polar(dist, p->angle_b, p->angle_a - PI * 0.5f + bj_angle * (PI / 180.0f)), u = Y;
+        V3 ww = pose_m ? to_world(pose_m, w, 1) : w;
+        float m[16];
+        if (camera_tripod_joint && camera_tripod_joint(p->num1, m)) {
+            o = to_world(m, o, 0);
+            u = vec(m + 4);
+            ww = vadd(ww, to_world(m, vec(p->axis), 0));
+        }
+        V3 e = vadd(o, ww);
+        *eye = pose_m ? to_local(pose_m, e, 1) : e;
+        *watch = pose_m ? to_local(pose_m, ww, 1) : ww;
         *up = pose_m ? to_local(pose_m, u, 0) : u;
         break;
     }
@@ -1172,10 +1218,12 @@ int camera_input(int left, int right, int reset)
     if (type == CAM_FOLLOW) { el = fl_valid_l; er = fl_valid_r; ereset = 1; }
     else if (type == CAM_TOWER) { el = tw_n > -tw_max; er = tw_n < tw_max; ereset = 1; }
     else if (type == CAM_XZ_PARA) el = er = ereset = p->num1 == 1;
+    else if (type == CAM_TRIPOD_BOSS_JOINT) ereset = 1; /* isEnableToReset (no isEnableToRoundLeft / Right) */
     int se = 0;
     if (left) { se |= el ? CAMIN_MOVE : CAMIN_NG; in_left = el; }
     if (right) { se |= er ? CAMIN_MOVE : CAMIN_NG; in_right = er; }
     if (reset) { se |= ereset ? CAMIN_RESET | CAMIN_MOVE : CAMIN_NG; in_reset = ereset; }
+    if (type == CAM_TRIPOD_BOSS_JOINT) { in_left = left; in_right = right; } /* reads the triggers itself (the sound NG) */
     return se;
 }
 

@@ -24,6 +24,24 @@ static int sp_ball(V3 c, float r, V3 *n, float *depth, int max)
     *n = vmul(c, -1.0f / l); *depth = l + r - SP_R;
     return 1;
 }
+/* TripodBoss joint 5: turned 90 degrees about X (its Y the world's Z), at the origin; no other joint */
+static int tb_joint(int id, float *m)
+{
+    static const float r[16] = {1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1};
+    if (id != 5) return 0;
+    memcpy(m, r, sizeof r);
+    return 1;
+}
+static int near_v(V3 a, V3 b, float tol) { return vlen(vsub(a, b)) < tol; }
+/* one camera (flags 12: the watch offsets at once, no smoothing) over an area covering everything, n frames at t */
+static void cam_run(CamParam *c, CamTarget *t, int init, int n, V3 *e, V3 *w, V3 *u)
+{
+    static CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+    float fov;
+    if (init) { camera_reset(); camera_init(c, 1, &all, 1, NULL, t); }
+    for (int f = 0; f < n; f++) camera_update(t);
+    camera_pose(e, w, u, &fov);
+}
 
 int main(void)
 {
@@ -110,6 +128,32 @@ int main(void)
         }
         camera_gravity = NULL; camera_map_poly = NULL; camera_map_ball = NULL;
     }
+    camera_tripod_joint = tb_joint;
+    { /* CAM_TRIPOD_BOSS_JOINT: the eye polar(dist, angleB, angleA - 90 degrees) turned by the joint, the watch point
+       * Mario + the axis turned by it, its Y the up; a round left: the round's radians added to the degrees; C held:
+       * the round fades back */
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = CAM_TRIPOD_BOSS_JOINT; c.dist = 1000; c.angle_a = 0.5f; c.angle_b = 0.3f; c.num1 = 5; c.flags = 12;
+        c.axis[1] = 100; c.fovy = 45;
+        CamTarget t = {v3(100, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        V3 e, w, u, R[3] = {v3(1, 0, 0), v3(0, 0, 1), v3(0, -1, 0)};
+#define TB_R(v) vadd(vadd(vmul(R[0], (v).x), vmul(R[1], (v).y)), vmul(R[2], (v).z))
+#define TB_P(yaw) v3(1000 * cosf(0.3f) * sinf(yaw), 1000 * sinf(0.3f), 1000 * cosf(0.3f) * cosf(yaw))
+        cam_run(&c, &t, 1, 3, &e, &w, &u);
+        /* (the view's up: the joint's Y square to the view) */
+        assert(near_v(w, v3(100, 0, 100), 0.5f) && near_v(u, vnorm(vtangent(v3(0, 0, 1), vnorm(vsub(w, e)))), 1e-3f));
+        assert(near_v(e, vadd(w, TB_R(TB_P(0.5f - 1.5707963f))), 0.5f));
+        assert(camera_input(1, 0, 0) == CAMIN_NG && camera_input(0, 0, 1) == (CAMIN_RESET | CAMIN_MOVE));
+        camera_input(1, 0, 0);
+        cam_run(&c, &t, 0, 15, &e, &w, &u);
+        assert(near_v(e, vadd(w, TB_R(TB_P(0.5f - 1.5707963f - 0.78539816f * 3.14159265f / 180.0f))), 0.5f));
+        camera_reset_held = 1;
+        cam_run(&c, &t, 0, 40, &e, &w, &u);
+        camera_reset_held = 0;
+        assert(near_v(e, vadd(w, TB_R(TB_P(0.5f - 1.5707963f))), 0.5f));
+    }
+    camera_tripod_joint = NULL;
     printf("test_camera ok\n");
     return 0;
 }
