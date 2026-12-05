@@ -953,8 +953,11 @@ static void bgb_init(void);
 static int bgb_hold(Player *m);
 static int bgb_enemy_attack(V3 a, V3 b, float r, int atk);
 static int sls_try(Player *m), sls_hold(Player *m);
-typedef struct { V3 pos, vel; int t, col, tgt; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col;
-                                                     * tgt: the sensor locked on (lock_sensor's kind << 16 | index) */
+typedef struct { V3 pos, vel, a8, b4, tp; int t, col, tgt; } Shot; /* star pieces shot at the pointer (update_shots); col:
+ * piece_col; tgt: the sensor locked on (lock_sensor's kind << 16 | index), a8 / b4 / tp: throwToTarget's start, goal
+ * and the sensor's last place */
+enum { LK_WALKER = 1, LK_SHELL, LK_FBUB, LK_OTABUB, LK_FIREBALL, LK_KMF, LK_BSB, LK_DINO, LK_POLROCK, LK_SBP, /* enemies */
+       LK_TSPOT, LK_PUNCH, LK_RABBIT, LK_N }; /* map objects: TreasureSpot / CoinFlower, PunchingKinoko, RunawayRabbit */
 #define MAX_SHOTS 8
 static Shot shots[MAX_SHOTS];
 static int test_l1; /* test builds: L1 pressed this frame */
@@ -50728,32 +50731,7 @@ static void update_cursor(void)
  * MechanicKoopaMini turns to SpinHit then fires, a free Karikari is blown out (dies), a Kiraira explodes; HomingKiller
  * and meteors only reflect it (isMsgStarPieceReflect). ponytail: no shooter effect / sound, no piece cost if none
  * are left */
-static void butler_lock_on(V3 o, V3 d, V3 *aim);
-static void gw_lock_on(V3 o, V3 d, V3 *aim, float *best);
-/* StarPieceShooter::attackSensor: of the MapObj / Enemy sensors under the pointer that answer isMsgLockOnStarPieceShoot,
- * the nearest becomes the shot's target (_98). ponytail: the pointer's ray within the sensor stands for its search
- * sensor (5 at the pointer's world place), the nearest along the ray for the nearest to it */
-static void lock_on(V3 o, V3 d, V3 c, float r, V3 *aim, float *best)
-{
-    V3 to = vsub(c, o);
-    float t = vdot(to, d);
-    if (t > 0 && t < *best && vlen(vsub(to, vmul(d, t))) <= r) { *best = t; *aim = c; }
-}
-static void obj_lock_on(V3 o, V3 d, V3 *aim)
-{
-    float best = 1e30f;
-    for (int k = 0; k < ninsts; k++) { /* TreasureSpot / CoinFlower: Spout's sensor (80 at 30 up), Mario within 2000, not spouted */
-        const Inst *in = &insts[k];
-        if (!in->tspot || row_turn[in->row] || !row_shown(in->row)) continue;
-        V3 p = v3(in->m[12], in->m[13], in->m[14]);
-        if (vlen(vsub(p, mario->pos)) >= 2000.0f) continue; /* isNearPlayerAnyTime(sEnableSpoutLength) */
-        lock_on(o, d, vadd(p, vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)), 80.0f, aim, &best);
-    }
-    for (int k = 0; k < ninsts; k++) /* PunchingKinoko: its Head (70 at the Ball joint), not crushed */
-        if (insts[k].punch && row_turn[insts[k].row] != 4 && row_shown(insts[k].row)) lock_on(o, d, insts[k].head, 70.0f, aim, &best);
-    gw_lock_on(o, d, aim, &best); /* RunawayRabbit */
-}
-static int walker_lock_on(V3 o, V3 d, V3 *aim);
+static int lock_pick(V3 o, V3 d, V3 *aim, int k0, int k1);
 static int lock_target(int tgt, V3 *c);
 static void shoot_piece(void)
 {
@@ -50764,10 +50742,9 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
-    int tgt = walker_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: an enemy takes the shot */
-    if (!tgt) obj_lock_on(o, d, &aim); /* TreasureSpot, PunchingKinoko, RunawayRabbit (ponytail: an enemy
-                                       * under the pointer wins over a nearer object, not the nearest of all) */
-    if (!tgt) butler_lock_on(o, d, &aim); /* the Butler too */
+    int tgt = lock_pick(o, d, &aim, LK_WALKER, LK_TSPOT); /* isMsgLockOnStarPieceShoot: an enemy takes the shot */
+    if (!tgt) tgt = lock_pick(o, d, &aim, LK_TSPOT, LK_N); /* TreasureSpot, PunchingKinoko, RunawayRabbit (ponytail: an
+                                                         * enemy under the pointer wins over a nearer object) */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
             shots[i].pos = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
@@ -50775,6 +50752,7 @@ static void shoot_piece(void)
             shots[i].t = 1;
             shots[i].col = piece_colour_next(); /* MarioAccess: MR::getDeadStarPiece */
             shots[i].tgt = tgt;
+            shots[i].a8 = shots[i].pos; shots[i].b4 = shots[i].tp = aim; /* throwToTarget(pSensor, start, ...) */
             got_pieces--;
             se_start(SE_SY_CS_STAR_PIECE_SHOOT, NULL); /* CS_STARDUST_SHOOT's fallback */
             pad_rumble(RUMBLE_MIDDLE); /* StarPieceShooter::tryShoot */
@@ -50864,10 +50842,17 @@ static void update_shots(void)
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &shots[i];
         if (!s->t) continue;
-        if (++s->t > 60) { s->t = s->tgt = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
+        if (++s->t > (s->tgt ? 94 : 60)) { s->t = s->tgt = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
         V3 tc;
-        if (s->tgt && !lock_target(s->tgt, &tc)) s->tgt = 0; /* (gone) */
-        if (s->tgt) s->vel = vmul(vnorm(vsub(tc, s->pos)), 40.0f); /* throwToTarget: drawn to the locked-on sensor (exeThrow's mTargetSensor) */
+        if (s->tgt && lock_target(s->tgt, &tc)) s->tp = tc; /* mTargetSensor's place (a gone one stays where it was) */
+        if (s->tgt) { /* exeThrow: from a8 to b4 in 30 steps, drawn to the sensor at calcNerveRate(30); then exeThrowFall */
+            int st = s->t - 2;
+            if (st <= 31) {
+                float f = st / 30.0f, k = f < 1.0f ? f : 1.0f;
+                V3 lin = vadd(s->a8, vmul(vsub(s->b4, s->a8), f));
+                s->vel = vsub(vadd(vmul(s->tp, k), vmul(lin, 1.0f - k)), s->pos);
+            } else s->vel = vsub(vmul(s->vel, 0.97f), up_at(s->pos, mario->up)); /* mGravity x 1 */
+        }
         s->pos = vadd(s->pos, s->vel);
         int hit = 0;
         for (int k = 0; k < nkuribo && !hit; k++) {
@@ -53047,21 +53032,9 @@ static void update_astro_core(void)
 }
 
 /* Butler::receiveMsgPlayerAttack: a star piece at its Body (sensor 50, 100 in the lecture) while the lecture runs or after
- * it: tryStartStarPieceReaction. ponytail: the sensor's centre taken 50 up its placement (no Body joint lookup) */
+ * it: tryStartStarPieceReaction. Its isMsgLockOnStarPieceShoot answer is never asked (its Body is an NPC sensor;
+ * StarPieceShooter::attackSensor asks MapObj / Enemy ones). ponytail: the sensor's centre taken 50 up its placement (no Body joint lookup) */
 static V3 butler_sensor(const Inst *in) { return vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 50.0f)); }
-/* StarPieceShooter's lock-on (isMsgLockOnStarPieceShoot: the Butler answers it): the pointer's ray within its sensor
- * aims the shot at the sensor. ponytail: the ray against the sensor sphere stands for the star pointer's target */
-static void butler_lock_on(V3 o, V3 d, V3 *aim)
-{
-    if (!bsp.on && !gd_story_passed("スターピースレクチャー")) return;
-    for (int i = 0; i < ninsts; i++) {
-        const Inst *in = &insts[i];
-        if (in->dnpc != 1 || row_dead[in->row]) continue;
-        V3 c = butler_sensor(in), to = vsub(c, o);
-        float t = vdot(to, d);
-        if (t > 0 && vlen(vsub(to, vmul(d, t))) <= (bsp.on ? 100.0f : 50.0f)) { *aim = c; return; }
-    }
-}
 static int butler_shot(V3 p)
 {
     if (!bsp.on && !gd_story_passed("スターピースレクチャー")) return 0;
@@ -58918,14 +58891,7 @@ static void rr_update(GwRabbit *r, int i)
 /* RunawayRabbit::receiveMsgPlayerAttack: a star piece (isMsgStarPieceAttack) on its Body (70 at Spine) while it runs
  * away (isEnableBlow): setVelocitySeparateHV away from the piece (sStarPieceHitAccelH / V 20), limitedStarPieceHitSound
  * (update_shots), its two sounds, BlowDamage. isMsgLockOnStarPieceShoot in any nerve: a shot with the pointer on its
- * Body flies at it (gw_lock_on). ponytail: no isMsgToEnemyAttackBlow / receiveMsgPush from other actors */
-static void gw_lock_on(V3 o, V3 d, V3 *aim, float *best)
-{
-    for (int i = 0; gw.on && i < gw.nrr; i++) { /* its sensors valid from startRunnaway (Appear) until Stop's kill */
-        const GwRabbit *r = &gw.rr[i];
-        if (r->k.nrv != RR_NOACTIVE && r->k.nrv != RR_HIDE && r->k.nrv != RR_STOP) lock_on(o, d, vadd(r->k.pos, vmul(r->k.qy, 50.0f)), 70.0f, aim, best);
-    }
-}
+ * Body flies at it (lock_sensor). ponytail: no isMsgToEnemyAttackBlow / receiveMsgPush from other actors */
 static int gw_shot(V3 p)
 {
     if (!gw.on) return 0;
@@ -61719,8 +61685,7 @@ static V3 walker_lock_sensor(const Kuribo *e, float *r)
 }
 /* StarPieceShooter's targets (Shot.tgt): kind << 16 | its index, 0 none. The enemies whose receiveMsgPlayerAttack
  * answers isMsgLockOnStarPieceShoot first: the walkers, KoopaJrShipCannonShell, FireBubble, FireBall, KameckFireBall,
- * BossStinkBugBomb, DinoPackunBattleVs1Lv1 / Lv2, PoltaRock, StinkBugParent */
-enum { LK_WALKER = 1, LK_SHELL, LK_FBUB, LK_OTABUB, LK_FIREBALL, LK_KMF, LK_BSB, LK_DINO, LK_POLROCK, LK_SBP, LK_ENEMIES };
+ * BossStinkBugBomb, DinoPackunBattleVs1Lv1 / Lv2, PoltaRock, StinkBugParent; the objects' after them */
 static int lock_count(int kind)
 {
     switch (kind) {
@@ -61734,6 +61699,8 @@ static int lock_count(int kind)
     case LK_DINO: return dino.row >= 0 ? 2 : 0;
     case LK_POLROCK: return pol.row >= 0 ? POL_ROCKS : 0;
     case LK_SBP: return sbp.row >= 0 && !sbp.dead;
+    case LK_TSPOT: case LK_PUNCH: return ninsts;
+    case LK_RABBIT: return gw.on ? gw.nrr : 0;
     }
     return 0;
 }
@@ -61778,19 +61745,37 @@ static int lock_sensor(int tgt, int sel, V3 *c, float *r)
         *c = sbp_joint(in, 6, v3(0, -50.0f, 80.0f)); *r = 160.0f;
         return 1;
     }
+    case LK_TSPOT: { /* TreasureSpot / CoinFlower: Spout's sensor (80 at 30 up), not spouted, Mario within sEnableSpoutLength 2000 */
+        const Inst *in = &insts[i];
+        if (!in->tspot || !row_shown(in->row)) return 0;
+        V3 p = v3(in->m[12], in->m[13], in->m[14]);
+        if (sel && (row_turn[in->row] || vlen(vsub(p, mario->pos)) >= 2000.0f)) return 0;
+        *c = vadd(p, vmul(vnorm(v3(in->m[4], in->m[5], in->m[6])), 30.0f)); *r = 80.0f;
+        return 1;
+    }
+    case LK_PUNCH: /* PunchingKinoko: its Head (70 at the Ball joint), not crushed */
+        if (!insts[i].punch || !row_shown(insts[i].row) || (sel && row_turn[insts[i].row] == 4)) return 0;
+        *c = insts[i].head; *r = 70.0f;
+        return 1;
+    case LK_RABBIT: { /* RunawayRabbit: its Body (70 at Spine), valid from startRunnaway (Appear) until Stop's kill */
+        const GwRabbit *q = &gw.rr[i];
+        if (q->k.nrv == RR_NOACTIVE || q->k.nrv == RR_HIDE || q->k.nrv == RR_STOP) return 0;
+        *c = vadd(q->k.pos, vmul(q->k.qy, 50.0f)); *r = 70.0f;
+        return 1;
+    }
     }
     return 0;
 }
 static int lock_target(int tgt, V3 *c) { float r; return lock_sensor(tgt, 0, c, &r); } /* the locked-on sensor's place now: 0 gone */
-/* StarPieceShooter::attackSensor: the pointer's search sensor (5) on an enemy's sensor that answers the lock-on: the
- * nearest along the pointer's ray takes the shot, aimed at its sensor (shoot: throwToTarget). Returns its target (Shot.tgt),
- * 0 none. ponytail: the ray against the sensor sphere stands for the pointer's depth point
+/* StarPieceShooter::attackSensor: the pointer's search sensor (5) on a sensor of kinds k0 .. k1 - 1 that answers the
+ * lock-on: the nearest along the pointer's ray takes the shot, aimed at its sensor (shoot: throwToTarget). Returns its
+ * target (Shot.tgt), 0 none. ponytail: the ray against the sensor sphere stands for the pointer's depth point
  * (calcShootGoalUsingPointingDepth), nearest along it for the nearest */
-static int walker_lock_on(V3 o, V3 d, V3 *aim)
+static int lock_pick(V3 o, V3 d, V3 *aim, int k0, int k1)
 {
     int best = 0;
     float bt = 1e9f, lim = vlen(vsub(*aim, o)); /* (not past the map the ray meets) */
-    for (int k = LK_WALKER; k < LK_ENEMIES; k++)
+    for (int k = k0; k < k1; k++)
         for (int i = 0, n = lock_count(k); i < n; i++) {
             V3 c;
             float r;
