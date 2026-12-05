@@ -14,7 +14,6 @@ int (*camera_map_poly)(V3 a, V3 d, V3 *hp);
 int (*camera_map_ball)(V3 c, float r, V3 *n, float *depth, int max);
 int (*camera_repulsion)(V3 pos, V3 *rep);
 V3 (*camera_ground)(void);
-int (*camera_vecreg)(unsigned hash, V3 *v);
 static int inside(const CamArea *a, V3 p)
 {
     if (a->shape == 3 && !camera_big_bubble) return 0; /* BigBubbleCameraArea::isInVolume: a box while he is in a bubble */
@@ -421,15 +420,6 @@ static float tp_coord;           /* CameraTwistedPassage: its RailRider's mCoord
 static int tp_rev;               /* CameraTwistedPassage::mIsReversed */
 static V3 mt_front = {0, 0, 1};  /* CameraMedianTower::mBaseFront (zone frame) */
 static int mt_resetting = 1, mt_interp = 120; /* mIsResetting, mInterpolateTime (sInterpolate) */
-
-/* CameraLocalUtil::getVecReg(mString) in the zone frame (its string's hash in evclass): none, the dummy vector (zero).
- * (mt/cam-misc gives CamParam a reg field and the same helper over it: keep that one) */
-static V3 reg_vec(const CamParam *p)
-{
-    V3 v = v3(0, 0, 0);
-    if (camera_vecreg) camera_vecreg(p->evclass, &v);
-    return pose_m ? to_local(pose_m, v, 1) : v;
-}
 
 /* RailRider::calcPosAtCoord on a rail's polyline: a loop's coord wrapped, else clamped */
 static V3 rl_at_coord(const float *r, int n, int cl, float len, float c)

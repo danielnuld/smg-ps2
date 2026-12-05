@@ -164,9 +164,6 @@ def cameras(bcams, float_column, int_column, jp2en=None, rails=None):
             evfrm = get("evfrm", -1)
             evfrm = int(evfrm[i]) if evfrm else -1
             evfrm = evfrm - 2**32 if evfrm >= 2**31 else evfrm
-            if t == "CAM_TYPE_MEDIAN_TOWER":  # its string, a camera register vector's name ("<actor>-<id>",
-                regs = B.bcsv_column(bc, "string")  # CameraRegisterHolder), as its hash (camera.c camera_vecreg)
-                evclass = actor_hash(regs[i], "", "") if len(regs) == n and regs[i] else 0
             roll = get("roll", 0.0)
             roll = float(roll[i]) if roll else 0.0
             index[(zone, kind[0], num)] = len(out)
