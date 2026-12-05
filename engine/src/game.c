@@ -44657,7 +44657,7 @@ static void rp_set_info(RopePt *p, V3 target, V3 vel, V3 anchor, float len) /* s
  * (gravity 0.8, x 0.995), Swing(Front / Back)(Start / End) or their Slow forms below 80, SwingWait when still. A jumps
  * off along the swing (up 20-50, across at most 20, at least 15 his way with the stick: TrapezeFrontSpin / BackSpin),
  * FreeInvalid until he lands, 40 frames or 500 off. Its actor camera while held; wind and creak SEs. Its body sensor
- * takes items (ride_item_touch). ponytail: the rope a single strip a side (the three-sided prism not drawn), no shadow
+ * takes items (ride_item_touch). Its ropes three faces each (tz_rope). ponytail: no shadow
  * (initShadowFromCSV Shadow: its Trapeze.arc rows not read, dropped the rope's length + 1000) */
 #define MAX_TRAPEZES 16
 enum { TZ_STOP, TZ_FREE, TZ_FREEINVALID, TZ_WAIT, TZ_SLIDESTART, TZ_SLIDE, TZ_FSTART, TZ_FEND, TZ_BSTART, TZ_BEND,
@@ -44887,6 +44887,24 @@ static void tz_place(Inst *in)
     float m[16] = {s->side.x, s->side.y, s->side.z, 0, s->up.x, s->up.y, s->up.z, 0, s->front.x, s->front.y, s->front.z, 0, s->pos.x, s->pos.y, s->pos.z, 1};
     memcpy(in->m, m, 64);
 }
+/* Trapeze::drawRope: three faces round each rope (drawPolygon0-2: sDrawWidthX / Z 12, the long offset 7 across its
+ * side, the short 7 along its front), from its place down to the hang point and on to the stick while held (mGrabCoord),
+ * else to the stick. ponytail: each face one colour (the mean of its two vertex colours sColorPlusZ / PlusX / MinusX),
+ * its v the strip's own (the sTexRate scroll by length not kept) */
+static void tz_rope(Strip *st, V3 a, V3 b, V3 s, V3 f, u16 tex)
+{
+    static const float w[3][4] = {{-12.0f, 19.0f, 19.0f, -19.0f}, {-19.0f, -19.0f, 12.0f, 19.0f}, {19.0f, -7.0f, -19.0f, -7.0f}}; /* x1 S + y1 F, x2 S + y2 F */
+    static const u32 col[3] = {0x806D6D6Du, 0x80595959u, 0x80464646u};
+    for (int k = 0; k < 3; k++) {
+        V3 o0 = vadd(vmul(s, w[k][0]), vmul(f, w[k][1])), o1 = vadd(vmul(s, w[k][2]), vmul(f, w[k][3]));
+        for (int l = 0; l < 4; l++) {
+            V3 c = vadd(b, vmul(vsub(a, b), l / 3.0f)), p0 = vadd(c, o0), p1 = vadd(c, o1);
+            st[k].p[l][0][0] = p0.x; st[k].p[l][0][1] = p0.y; st[k].p[l][0][2] = p0.z;
+            st[k].p[l][1][0] = p1.x; st[k].p[l][1][1] = p1.y; st[k].p[l][1][2] = p1.z;
+        }
+        st[k].rgba = col[k]; st[k].tex = tex; st[k].pad = 0;
+    }
+}
 static void draw_trapeze_ropes(void)
 {
     int tex = fx_rope_tex();
@@ -44894,20 +44912,18 @@ static void draw_trapeze_ropes(void)
     for (int k = 0; k < ntzs; k++) {
         typeof(&tzs[0]) o = &tzs[k];
         if (!o->init || !row_shown(o->row)) continue;
-        Strip st[2];
+        Strip st[12];
+        int n = 0;
         for (int e = 0; e < 2; e++) {
-            float sx = e ? 60.0f : -60.0f; /* sStickLength / 2 */
-            V3 a = vadd(o->pos, vmul(o->side, sx)), b = vadd(o->stick.pos, vmul(o->side, sx));
-            V3 w = vmul(o->stick.side, 12.0f + 7.0f); /* sDrawWidthX + long offset */
-            for (int l = 0; l < 4; l++) {
-                V3 c = vadd(b, vmul(vsub(a, b), l / 3.0f));
-                V3 p0 = vsub(c, vmul(w, 0.5f)), p1 = vadd(c, vmul(w, 0.5f));
-                st[e].p[l][0][0] = p0.x; st[e].p[l][0][1] = p0.y; st[e].p[l][0][2] = p0.z;
-                st[e].p[l][1][0] = p1.x; st[e].p[l][1][1] = p1.y; st[e].p[l][1][2] = p1.z;
-            }
-            st[e].rgba = 0x80808080u; st[e].tex = (u16)tex; st[e].pad = 0;
+            V3 d = vmul(o->side, e ? 60.0f : -60.0f); /* sStickLength / 2 */
+            V3 top = vadd(o->pos, d), sw = vadd(o->stick.pos, d);
+            if (tz_ride == k) {
+                V3 gr = vadd(o->hang.pos, d);
+                tz_rope(st + n, top, gr, o->hang.side, o->hang.front, (u16)tex); n += 3;
+                if (o->coord < o->len) { tz_rope(st + n, gr, sw, o->stick.side, o->stick.front, (u16)tex); n += 3; }
+            } else { tz_rope(st + n, top, sw, o->stick.side, o->stick.front, (u16)tex); n += 3; }
         }
-        render_strips(st, 2);
+        render_strips(st, n);
     }
 }
 
