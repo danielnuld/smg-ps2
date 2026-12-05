@@ -209,7 +209,7 @@ enum { PT_LURK, PT_JUMPOUT, PT_WAIT, PT_APPROACH, PT_ESCAPE, PT_SWOONSTART, PT_S
 static int petari_solid(const Kuribo *k);
 static void petari_blow(Kuribo *k, V3 from, int nrv);
 static int walker_blow(Kuribo *e, V3 from);
-int bt_enemy_explosion(Kuribo *k), bt_star(Kuribo *k);
+int bt_enemy_explosion(Kuribo *k), bt_enemy_blow(Kuribo *k), bt_star(Kuribo *k);
 static void je_knock(Kuribo *k);
 static int kari_slot[5];
 static int kari_cling, kari_timer; /* Karikari clinging to Mario (KarikariDirector: 5 at most), frames to its damage */
@@ -31744,7 +31744,7 @@ static int walker_blow(Kuribo *e, V3 from)
     if (e->kind == WALK_BEGOSPIKE || e->kind == WALK_BEGOBABY) { if (bg_blown(e)) return 0; e->item = 1; bg_blow(e, from, 35.0f, 15.0f); return 1; } /* isMsgExplosionAttack: calcBlowReaction */
     if (e->kind == WALK_BEGOSPRING) { if (bg_blown(e) || bg_shaking(e)) return 0; bg_blow(e, from, 35.0f, 15.0f); return 1; } /* BegomanSpring::receiveMsgEnemyAttack */
     if (e->kind == WALK_KCHIEF) return kc_stagger(e, from); /* isMsgToEnemyAttackBlow / ShockWave: requestStagger */
-    if (e->kind == WALK_BOMBTERESA) return bt_enemy_explosion(e); /* isMsgExplosionAttack: Explosion */
+    if (e->kind == WALK_BOMBTERESA) return bt_enemy_blow(e); /* isMsgToEnemyAttackBlow: Disperse (not taken: false); its explosion: walker_explode_one */
     if (e->kind == WALK_PETARI) { /* receiveMsgEnemyAttack: isMsgToEnemyAttackBlow while solid */
         if (!petari_solid(e)) return 0;
         petari_blow(e, from, PT_SPINOUT);
@@ -31783,24 +31783,31 @@ static int walker_blow(Kuribo *e, V3 from)
 /* sendMsgExplosionToNearActor (cExplosionDistance 250): each walker's isMsgExplosionAttack */
 static int explosion_breaks(V3 at, float rad); /* the KoopaStatues it reaches: 1 one broke */
 static int explosion_breaks_inst(int i); /* sendMsgEnemyAttackExplosionToBindedSensor: insts[i] a KoopaStatue / WoodBox: broken */
+static int walker_explode_one(Kuribo *e, V3 from);
 static void walker_explosion(V3 from)
 {
     explosion_breaks(from, 250.0f);
     orock_hit(from, 250.0f, 2); /* OtaRock: receiveMsgEnemyAttack (any): Down */
     for (int i = 0; i < nkuribo; i++) {
         Kuribo *e = &kuribo[i];
-        if (e->state == KURIBO_DEAD || !row_shown(e->row) || e->kind == WALK_KCHIEF || vlen(vsub(e->pos, from)) > 250.0f) continue; /* (KuriboChief: no isMsgExplosionAttack) */
-        if (e->kind == WALK_JELEC) { je_knock(e); continue; } /* isMsgExplosionAttack: knockOut */
-        if (e->kind == WALK_MKOOPA) { mkm_explosion(e); continue; } /* isMsgExplosionAttack: kill, a coin */
-        if (e->kind == WALK_MERAMERA) { mm_down_force(e, from); continue; } /* isMsgExplosionAttack: requestDownForce */
-        if (e->kind == WALK_KARON) { walker_inhale(e); kr_pieces(e); continue; } /* isMsgExplosionAttack: kill, three star pieces */
-        if (e->kind == WALK_BASABASA) continue; /* (no isMsgExplosionAttack) */
-        if (e->kind == WALK_GESSO) { ge_hitall(e, from); continue; } /* isMsgExplosionAttack: knockOut */
-        if (e->kind == WALK_BOMBHEI) { bh_chain(e); continue; } /* isMsgExplosionAttack: Explode */
-        if (e->kind == WALK_JELLYFISH) { jf_knock(e, from); continue; } /* isMsgExplosionAttack (not in Death): knockOut */
-        if (e->kind == WALK_STRSPIDER) { if (!ss_down(e)) ss_blow(e, from); continue; } /* isMsgExplosionAttack: Blow */
-        walker_blow(e, from);
+        if (e->state == KURIBO_DEAD || !row_shown(e->row) || vlen(vsub(e->pos, from)) > 250.0f) continue;
+        walker_explode_one(e, from);
     }
+}
+/* one walker's isMsgExplosionAttack (walker_explosion, a drifting BombTeresa's sendMsgEnemyAttackExplosion): 1 taken */
+static int walker_explode_one(Kuribo *e, V3 from)
+{
+    if (e->kind == WALK_KCHIEF || e->kind == WALK_BASABASA) return 0; /* (KuriboChief, BasaBasa: no isMsgExplosionAttack) */
+    if (e->kind == WALK_JELEC) { if (e->nrv == JE_DEATH) return 0; je_knock(e); return 1; } /* isMsgExplosionAttack: knockOut */
+    if (e->kind == WALK_MKOOPA) { mkm_explosion(e); return 1; } /* isMsgExplosionAttack: kill, a coin */
+    if (e->kind == WALK_MERAMERA) return mm_down_force(e, from) > 0; /* isMsgExplosionAttack: requestDownForce */
+    if (e->kind == WALK_KARON) { walker_inhale(e); kr_pieces(e); return 1; } /* isMsgExplosionAttack: kill, three star pieces */
+    if (e->kind == WALK_GESSO) return ge_hitall(e, from) > 0; /* isMsgExplosionAttack: knockOut */
+    if (e->kind == WALK_BOMBHEI) { bh_chain(e); return 1; } /* isMsgExplosionAttack: Explode */
+    if (e->kind == WALK_JELLYFISH) return jf_knock(e, from); /* isMsgExplosionAttack (not in Death): knockOut */
+    if (e->kind == WALK_STRSPIDER) { if (ss_down(e)) return 0; ss_blow(e, from); return 1; } /* isMsgExplosionAttack: Blow */
+    if (e->kind == WALK_BOMBTERESA) return bt_enemy_explosion(e); /* BombTeresa: Explosion */
+    return walker_blow(e, from) > 0;
 }
 
 u32 kprof[KPROF_KINDS], kprof_n[KPROF_KINDS]; /* update_kuribo's cycles and walkers by kind (profiling) */
@@ -34208,6 +34215,11 @@ int bt_star(Kuribo *k) /* receiveMsgPlayerAttack: isMsgStarPieceAttack */
     if (k->nrv == BT_READYRESTART || !bt_hit_ok(k)) return 0;
     w_nrv(k, BT_DISPERSE);
     return 1;
+}
+int bt_enemy_blow(Kuribo *k) /* receiveMsgEnemyAttack: isMsgToEnemyAttackBlow (isEnableHitExplosion): Disperse, false */
+{
+    if (k->nrv != BT_READYRESTART && bt_hit_ok(k)) { k->vel = v3(0, 0, 0); w_nrv(k, BT_DISPERSE); }
+    return 0;
 }
 int bt_enemy_explosion(Kuribo *k) /* receiveMsgEnemyAttack: isMsgExplosionAttack */
 {
@@ -38208,7 +38220,7 @@ static void wp_attack(Kuribo *a, const WSen *sa, Kuribo *b, const WSen *rb) /* a
     case WALK_BOMBTERESA: /* isEnableHitExplosionToEnemy (Drift / DriftRelease): EnemyAttackExplosion, taken: Explosion;
                            * else sendMsgPush */
         if (rb->map) break;
-        if ((a->nrv == BT_DRIFT || a->nrv == BT_DRIFTRELEASE) && (b->kind == WALK_MERAMERA ? mm_down_force(b, sa->c) : b->kind == WALK_BASABASA ? 0 : walker_blow(b, sa->c)) > 0) {
+        if ((a->nrv == BT_DRIFT || a->nrv == BT_DRIFTRELEASE) && walker_explode_one(b, sa->c)) { /* sendMsgEnemyAttackExplosion: the receiver's isMsgExplosionAttack */
             pad_rumble(RUMBLE_MIDDLE); /* tryRumbleDefaultHit */
             printf("bomb teresa row %d: its explosion taken by kind %d row %d\n", a->row, b->kind, b->row);
             bt_explode(a);
