@@ -950,7 +950,8 @@ static void bgb_init(void);
 static int bgb_hold(Player *m);
 static int bgb_enemy_attack(V3 a, V3 b, float r, int atk);
 static int sls_try(Player *m), sls_hold(Player *m);
-typedef struct { V3 pos, vel; int t, col; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col */
+typedef struct { V3 pos, vel; int t, col, tgt; } Shot; /* star pieces shot at the pointer (update_shots); col: piece_col;
+                                                     * tgt: the walker locked on (kuribo index + 1, walker_lock_on) */
 #define MAX_SHOTS 8
 static Shot shots[MAX_SHOTS];
 static int test_l1; /* test builds: L1 pressed this frame */
@@ -50570,8 +50571,10 @@ static void update_cursor(void)
  * walking enemies stagger (Kuribo.cpp requestStagger: KURIBO_STUN 180 frames), Takobo stuns 240 (StunStart), a
  * MechanicKoopaMini turns to SpinHit then fires, a free Karikari is blown out (dies), a Kiraira explodes; HomingKiller
  * and meteors only reflect it (isMsgStarPieceReflect). ponytail: no shooter effect / sound, no piece cost if none
- * are left, PackunPetit and JumpSpider ignore it */
+ * are left */
 static void butler_lock_on(V3 o, V3 d, V3 *aim);
+static int walker_lock_on(V3 o, V3 d, V3 *aim);
+static V3 walker_lock_sensor(const Kuribo *e, float *r);
 static void shoot_piece(void)
 {
     if (got_pieces <= 0) { se_start(SE_SY_CS_NO_PIECE, NULL); return; } /* CS_NO_SPIECE's fallback */
@@ -50581,13 +50584,15 @@ static void shoot_piece(void)
     Hit h[1];
     for (float t = 100.0f; t <= 3000.0f; t += 60.0f)
         if (kcl_query(vadd(o, vmul(d, t)), 30.0f, h, 1)) { aim = vadd(o, vmul(d, t)); break; }
-    butler_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: the Butler takes the shot */
+    int tgt = walker_lock_on(o, d, &aim); /* isMsgLockOnStarPieceShoot: an enemy takes the shot */
+    if (!tgt) butler_lock_on(o, d, &aim); /* the Butler too */
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!shots[i].t) {
             shots[i].pos = vadd(mario->pos, vmul(mario->up, HIT_BODY_H));
             shots[i].vel = vmul(vnorm(vsub(aim, shots[i].pos)), 40.0f);
             shots[i].t = 1;
             shots[i].col = piece_colour_next(); /* MarioAccess: MR::getDeadStarPiece */
+            shots[i].tgt = tgt;
             got_pieces--;
             se_start(SE_SY_CS_STAR_PIECE_SHOOT, NULL); /* CS_STARDUST_SHOOT's fallback */
             pad_rumble(RUMBLE_MIDDLE); /* StarPieceShooter::tryShoot */
@@ -50614,7 +50619,13 @@ static void update_shots(void)
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &shots[i];
         if (!s->t) continue;
-        if (++s->t > 60) { s->t = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
+        if (++s->t > 60) { s->t = s->tgt = 0; piece_break(s->pos); continue; } /* exeThrowFall: kill */
+        if (s->tgt) { /* throwToTarget: drawn to the locked-on sensor (exeThrow's mTargetSensor) */
+            const Kuribo *e = &kuribo[s->tgt - 1];
+            float r;
+            if (e->state == KURIBO_DEAD || !row_shown(e->row)) s->tgt = 0;
+            else s->vel = vmul(vnorm(vsub(walker_lock_sensor(e, &r), s->pos)), 40.0f);
+        }
         s->pos = vadd(s->pos, s->vel);
         int hit = 0;
         for (int k = 0; k < nkuribo && !hit; k++) {
@@ -50770,7 +50781,7 @@ static void update_shots(void)
             float d;
             if (hit == 2) se_start(in_water(s->pos, up_at(s->pos, mario->up), &d) ? SE_OJ_STAR_PIECE_REFLECT_W : SE_OJ_STAR_PIECE_REFLECT, &s->pos.x);
             else { if (hit) se_start(SE_OJ_STAR_PIECE_HIT_ENEMY, &s->pos.x); piece_break(s->pos); }
-            s->t = 0;
+            s->t = s->tgt = 0;
         }
     }
     npc_nsens = 0; /* the NPCs' sensors of this frame (npc_react lists them again) */
@@ -61386,6 +61397,58 @@ int game_test_bk(int frame)
 #include "clip_area.inc" /* ClipArea*, ClipFieldSwitch, FallOutFieldDraw, SimpleClipPartsObj, ClipAreaDropLaser: ca_* */
 #include "dharma.inc" /* DharmaSambo: ds_*, game_test_ds */
 #include "statics.inc" /* placed classes once drawn still (Flag ...): st_* */
+
+/* StarPieceShooter::attackSensor: the walkers whose receiveMsgPlayerAttack takes isMsgLockOnStarPieceShoot, each with
+ * the nerves it refuses it in (KuriboMini isDown, KoteBug Blow / StampDeath / OverturnFall / Overturn, Meramera
+ * isAffectedSpin, PackunPetit TrampleDown / PunchDown, SamboHead HitBlow / StampDeath / StampFall / WaitUnderGround /
+ * Hide, StinkBugSmall HipDropDown, StringSpider Spinned / TrampleFall / Blow, Takobo HitPunch / Press, Teresa
+ * isEnableStarPieceStop, JumpSpider HitBlow / StampDeath / StampFall, Gesso PunchDown); the others (Petari, Unizo,
+ * Poihana, Mogu, Kanina, BombHei, Snakehead, the Begoman boss, Nokonoko...) never lock on */
+static int walker_takes_lock_on(const Kuribo *e)
+{
+    switch (e->kind) {
+    case WALK_KURIBO: case WALK_METBO: case WALK_TAKOHEI: case WALK_TERESAW: case WALK_KARIKARI: case WALK_KABOKURI:
+    case WALK_KAMECK: case WALK_BASABASA: case WALK_BOMBBIRD: case WALK_BEGOBABY: case WALK_BEGOSPIKE:
+    case WALK_BEGOSPRING: case WALK_JELLYFISH: case WALK_JELEC: return 1;
+    case WALK_KMINI: return !kn_in(e, KNB(KN_FLATDOWN) | KNB(KN_HIPDROPDOWN) | KNB(KN_PRESSDOWN) | KNB(KN_BLOWDOWN));
+    case WALK_KOTEBUG: return e->nrv != KT_BLOW && e->nrv != KT_STAMPDEATH && e->nrv != KT_OVERTURNFALL && e->nrv != KT_OVERTURN;
+    case WALK_MERAMERA: return mm_affected_spin(e);
+    case WALK_PACKUN: return e->nrv != PN_TRAMPLEDOWN && e->nrv != PN_PUNCHDOWN;
+    case WALK_SAMBOHEAD: return e->nrv != SH_HITBLOW && e->nrv != SH_STAMPDEATH && e->nrv != SH_STAMPFALL && e->nrv != SH_WAITUNDER && e->nrv != SH_HIDE;
+    case WALK_STINKBUG: return e->nrv != SBS_HIPDROPDOWN;
+    case WALK_STRSPIDER: return e->nrv != SR_SPINNED && !ss_down(e);
+    case WALK_TAKOBO: return e->nrv != TN_HITPUNCH && e->nrv != TN_PRESS;
+    case WALK_TERESA: return !e->lvt[0] && ts_can_stop(e);
+    case WALK_SPIDER: return e->nrv != JS_HITBLOW && e->nrv != JS_STAMPDEATH && e->nrv != JS_STAMPFALL;
+    case WALK_GESSO: return e->nrv != GE_PUNCHDOWN;
+    default: return 0;
+    }
+}
+/* the sensor a shot meets on a walker (update_shots': Teresa's body 85, Meramera's 55, else 90 at 50 up) */
+static V3 walker_lock_sensor(const Kuribo *e, float *r)
+{
+    if (e->kind == WALK_TERESA) { *r = 85.0f * sc->objs[e->row].scale[0]; return e->pos; }
+    if (e->kind == WALK_MERAMERA) { *r = 55.0f * w_scale(e); return e->pos; }
+    *r = 90.0f;
+    return vadd(e->pos, vmul(e->up, 50.0f));
+}
+/* the pointer's search sensor (5) on a walker's sensor: the nearest along the pointer's ray takes the shot, aimed at
+ * its sensor (shoot: throwToTarget). Returns its kuribo index + 1, 0 none. ponytail: the ray against the sensor
+ * sphere stands for the pointer's depth point (calcShootGoalUsingPointingDepth), nearest along it for the nearest */
+static int walker_lock_on(V3 o, V3 d, V3 *aim)
+{
+    int best = 0;
+    float bt = 1e9f, lim = vlen(vsub(*aim, o)); /* (not past the map the ray meets) */
+    for (int k = 0; k < nkuribo; k++) {
+        const Kuribo *e = &kuribo[k];
+        if (e->state == KURIBO_DEAD || !row_shown(e->row) || !walker_takes_lock_on(e)) continue;
+        float r;
+        V3 c = walker_lock_sensor(e, &r), to = vsub(c, o);
+        float t = vdot(to, d);
+        if (t > 0 && t < bt && t - r <= lim && vlen(vsub(to, vmul(d, t))) <= r + 5.0f) { bt = t; best = k + 1; *aim = c; }
+    }
+    return best;
+}
 
 /* MapObjActor::appear (MapObjActor.cpp:69): a MapObjActor shown by its SW_APPEAR (syncStageSwitchAppear: also when it
  * is on at the start) or by its demo's appear action emits its Appear effect, plays its StageEffect start SE (not
