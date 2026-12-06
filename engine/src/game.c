@@ -5319,7 +5319,8 @@ static void update_prom(void)
  * collision off, a middle rumble and shakeCameraNormal; at its end hidden), Recover (at step 60 shown, Appear,
  * RECOVER; its end: collision back, Wait). row_turn its nerve (0 Wait, 1 SoftTouch, 2 SoftTouchWait, 3 HardTouch,
  * 4 Recover), row_step its step, its turned angle in Inst.cspd. On a rail: its MapPartsRailMover (update_railers) and
- * MapPartsRailPosture (mMovePosture 2: its rail's way ahead). ponytail: no low model LOD (LodCtrlPlanet), no shadow */
+ * MapPartsRailPosture (mMovePosture 2: its rail's way ahead); its shadow (draw: initShadowVolumeCylinder 450).
+ * ponytail: no low model LOD (LodCtrlPlanet: the port has no LodCtrl, BeeFlowerHoverLow unused) */
 static V3 rail_tan(const float *p, int n, float d);
 static void carry(const float old[16], const Inst *in);
 static int bf_stopped(const Inst *in, const char *clip) /* isBckStopped: its one-time clip over */
@@ -68070,6 +68071,17 @@ void game_draw(void)
         if (in->invisible || !row_shown(in->row) || r->arg[4] < -1 || r->arg[4] > 3 || !r->arg[4]) continue;
         draw_shadow(v3(in->m[12], in->m[13], in->m[14]), vnorm(v3(in->m[4], in->m[5], in->m[6])), v3(in->m[8], in->m[9], in->m[10]), 50.0f, 50.0f,
                     0.0f, 50.0f, r->arg[7] != -1 ? (float)r->arg[7] : 2000.0f);
+    }
+    FOR_KIND(i, beeflower) { /* BeeFlowerHover::init: initShadowVolumeCylinder 450, onShadowFollowHostScale, setShadowDropLength
+                              * arg7 (unset: the default 1000); none while its model is hidden (Recover up to step 60).
+                              * ponytail: dropped from its origin (start 0), its own collision not excluded as GX's
+                              * volume would */
+        const Inst *in = &insts[i];
+        if (!in->beeflower || in->invisible || !row_shown(in->row) || (row_turn[in->row] == 4 && row_step[in->row] <= 60)) continue;
+        const Row *r = &sc->objs[in->row];
+        float rs = 450.0f * r->scale[0];
+        draw_shadow(v3(in->m[12], in->m[13], in->m[14]), vnorm(v3(in->m[4], in->m[5], in->m[6])), v3(in->m[8], in->m[9], in->m[10]),
+                    rs, rs, 0.0f, 0.0f, r->arg[7] != -1 ? (float)r->arg[7] : 1000.0f);
     }
     for (int i = 0; i < nkuribo; i++) {
         use_row_light(kuribo[i].row, kuribo[i].pos, LIGHT_STRONG);
