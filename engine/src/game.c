@@ -11849,8 +11849,8 @@ static int cocoon_update(Player *m)
  * 2 gone; flf.phase 1 start, 2 fly, 3 spin up, 4 fly on the wind, 5 spin up on the wind; row_step its frames.
  * While he rides the camera follows its CameraTargetMtx (the CamTarget built before camera_update, cam_ground).
  * An enemy's attack on its damage sensors while he rides lets him go (mario_attack: endBind(0)).
- * ponytail: no leaf model (FluffLeaf: Bloom / Wait / Spin), none of its own clips (WaitAir, Fly, Spin1st-3rd: not
- * packed), Mario hangs 130 under it */
+ * Its leaf FluffLeaf (Bloom / Wait / Spin: draw_fluff_leaves) shows it on the ground; its own clips WaitAir, Fly, FlyWind,
+ * Spin1st-3rd (slice.py: Fluff and FluffLeaf skinned). ponytail: its Fluff / Spin BRKs, Mario hangs 130 under it */
 /* JetTurtle.cpp (on land): a Koopa shell waiting at its home. Mario touching it takes it (TakenStart: held in front
  * of him); a spin throws it along his front (Throwing) at sThrowSpdStraight (30, arg1 0: 20) a frame; it blows away the
  * walkers it touches (JetTurtleAttack: Unizos too) and is gone (reset) on a wall, after sResetStep (300, arg1 0: 480)
@@ -18091,6 +18091,32 @@ static void fluff_place(Inst *in)
     memcpy(in->m, in->m0, 64);
     in->m[12] = in->head.x; in->m[13] = in->head.y; in->m[14] = in->head.z;
     if (row_turn[in->row] == 2) in->m[12] = 1e9f; /* gone */
+    if (row_turn[in->row] == 0 && flf.inst != (int)(in - insts) && scene_model(sc, "FluffLeaf")) in->m[12] = 1e9f; /* FreeBloom / FreeWaitOnGround: hideModel (its leaf shows it) */
+}
+/* its FluffLeaf (わたげの葉, copyTransRotateScale: at its home) drawn with Bloom (then Wait), Wait (at a random frame), Spin
+ * (as it is blown up or taken): Inst.cair 0 Wait, 1 Bloom, 2 Spin */
+static void draw_fluff_leaves(void)
+{
+    const Model *md = scene_model(sc, "FluffLeaf");
+    if (!md) return;
+    FOR_KIND(i, fluff) {
+        Inst *in = &insts[i];
+        if (!in->fluff || !row_shown(in->row)) continue;
+        const Row *r = &sc->objs[in->row];
+        float lm[16];
+        mat_translate_rot_scale(lm, r->pos, r->rot, r->scale); /* (its placement: the fluff's own turns to the wind) */
+        Anim *a = md->skin ? obj_anim((int)sc->nobjs * 5 + in->row, md, "FluffLeaf") : NULL;
+        if (!a) { render_model(md, lm, 0x80, 0x80, 0x80); continue; }
+        static const char *const clip[3] = {"fluffleaf/wait", "fluffleaf/bloom", "fluffleaf/spin"};
+        int k = in->cair >= 0 && in->cair <= 2 ? in->cair : 0;
+        if (a->clip_id < 0 || strcmp(sc->clips[a->clip_id].name, clip[k])) {
+            anim_start(a, clip[k], 0);
+            if (k == 0) a->frame = mr_random_f(0.0f, (float)anim_length(a)); /* setBckFrameAtRandom */
+        }
+        anim_update(a);
+        if (k == 1 && a->done) in->cair = 0; /* exeFreeBloom: isBckStopped, Wait, FreeWaitOnGround */
+        draw_skin(md, lm, a);
+    }
 }
 
 static void update_fluffs(void)
@@ -18106,15 +18132,16 @@ static void update_fluffs(void)
         V3 up = up_at(in->head, v3(in->m0[4], in->m0[5], in->m0[6]));
         ++*t;
         if (*ph == 2) { /* FreeWaitInvalid, then FreeBloom at home */
-            if (*t >= 120) { *ph = 0; *t = 0; in->head = v3(in->m0[12], in->m0[13], in->m0[14]); in->hvel = v3(0, 0, 0); }
+            if (*t >= 120) { *ph = 0; *t = 0; in->head = v3(in->m0[12], in->m0[13], in->m0[14]); in->hvel = v3(0, 0, 0); in->cair = 1; } /* FreeBloom (leaf Bloom) */
             fluff_place(in);
             continue;
         }
-        if (mario->spin_timer > 0 && vlen(vsub(c, in->head)) < 150.0f + 100.0f && (*ph == 0 || *t > 60)) {
+        if (mario->spin_timer > 0 && vlen(vsub(c, in->head)) < 150.0f + 100.0f && (*ph == 0 ? in->cair != 1 || *t > 15 : *t > 60)) { /* (FreeBloom past sFreeBloomFlyUpStep) */
             in->hvel = vmul(up, *ph == 0 ? 10.0f : 5.0f); /* receiveMsgPlayerSpinAttack */
             pad_rumble(RUMBLE_MIDDLE);
             *ph = 1; *t = 0;
-            se_start(SE_OJ_FLUFF_RISE_UP_BLOW, &in->head.x); /* exeFreeWaitAir */
+            se_start(SE_OJ_FLUFF_RISE_UP_BLOW, &in->head.x); /* exeFreeWaitAir: showModel, WaitAir, its leaf's Spin */
+            obj_play(in, "waitair", 1, 0); in->cair = 2;
             printf("fluff row %d: up" "\n", row);
         }
         if (*ph == 1) { /* FreeWaitAir */
@@ -18150,7 +18177,8 @@ static int fluff_try(Player *m) /* receiveOtherMsg isMsgAutoRushBegin */
         flf.tup = flf.up;
         flf.inst = i; flf.phase = 1; flf.t = 0; flf.spins = 3;
         m->hip = 0; m->spin_timer = 0;
-        if (mario_anim) mario_play("fluffstart", 1.0f, 0); /* exeRideStart: startBckPlayer FluffStart */
+        if (mario_anim) mario_play("fluffstart", 1.0f, 0); /* exeRideStart: startBckPlayer FluffStart, its Fly */
+        obj_play(in, "fly", 1, 0); in->cair = 2; /* (its leaf's tryStartBck Spin) */
         fx_named("Fluff", "Splash", in->m, NULL, NULL);
         pad_rumble(RUMBLE_WEAK);
         se_start(SE_PV_CATCH, &m->pos.x); se_start(SE_PM_GRAB_OBJ, &m->pos.x);
@@ -18254,8 +18282,8 @@ static int fluff_update(Player *m)
     Inst *in = &insts[flf.inst];
     V3 up = up_at(in->head, m->up), grav = vmul(up, -1.0f);
     int first = ++flf.t == 0;
-    if (first && flf.phase == 2) flf_bck(flf.spins > 0 ? "flufffly" : "fluffflylast");
-    if (first && flf.phase == 4) flf_bck("fluffflywind");
+    if (first && flf.phase == 2) { flf_bck(flf.spins > 0 ? "flufffly" : "fluffflylast"); obj_play(in, "fly", 1, 0); } /* tryStartBck Fly */
+    if (first && flf.phase == 4) { flf_bck("fluffflywind"); obj_play(in, "flywind", 1, 0); } /* tryStartBck FlyWind */
     if (first && (flf.phase == 3 || flf.phase == 5)) flf_bck("fluffspin");
     if (flf.phase == 1) { /* RideStart */
         if (vdot(in->hvel, flf.up) < 15.0f) in->hvel = vadd(in->hvel, vmul(flf.up, 0.2f)); /* sRideStartUpSpeedMax / Accel */
@@ -18277,6 +18305,7 @@ static int fluff_update(Player *m)
             pad_rumble(RUMBLE_MIDDLE);
             if (flf.spins > 0) {
                 flf.spins--;
+                obj_play(in, flf.spins == 2 ? "spin1st" : flf.spins == 1 ? "spin2nd" : "spin3rd", 0, 0); /* startBck Spin1st / 2nd / 3rd */
                 se_start(SE_OJ_FLUFF_LOSE, &in->head.x);
                 se_start(flf.spins == 2 ? SE_OJ_FLUFF_RISE_UP_1 : flf.spins == 1 ? SE_OJ_FLUFF_RISE_UP_2 : SE_OJ_FLUFF_RISE_UP_4, &in->head.x);
             }
@@ -67853,6 +67882,7 @@ void game_draw(void)
         render_model(md, m, kuribo[i].state == KURIBO_STUN ? 0x50 : 0x90, 0x50, 0x20);
     }
     draw_okeys();
+    draw_fluff_leaves();
     draw_bitems();
     draw_bbd_bombs();
     PROF(3);
