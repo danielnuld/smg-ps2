@@ -5319,7 +5319,8 @@ static void update_prom(void)
  * collision off, a middle rumble and shakeCameraNormal; at its end hidden), Recover (at step 60 shown, Appear,
  * RECOVER; its end: collision back, Wait). row_turn its nerve (0 Wait, 1 SoftTouch, 2 SoftTouchWait, 3 HardTouch,
  * 4 Recover), row_step its step, its turned angle in Inst.cspd. On a rail: its MapPartsRailMover (update_railers) and
- * MapPartsRailPosture (mMovePosture 2: its rail's way ahead). ponytail: no low model LOD (LodCtrlPlanet), no shadow */
+ * MapPartsRailPosture (mMovePosture 2: its rail's way ahead); its shadow (draw: initShadowVolumeCylinder 450).
+ * ponytail: no low model LOD (LodCtrlPlanet: the port has no LodCtrl, BeeFlowerHoverLow unused) */
 static V3 rail_tan(const float *p, int n, float d);
 static void carry(const float old[16], const Inst *in);
 static int bf_stopped(const Inst *in, const char *clip) /* isBckStopped: its one-time clip over */
@@ -58500,7 +58501,7 @@ static struct {
     /* MiniatureGalaxy, AstroDomeOrbit */
     int ng;
     struct { int row, type, state, idx, zoom_out, level, sel_app, sel_f; float scale, uscale, rot_y, radius, angle;
-             V3 orbit_rot, pos; Dn n; char name[32]; const Model *md, *unknown, *unknown_new, *koopa, *plate[2]; } g[DOME_MAX];
+             V3 orbit_rot, pos; Dn n; char name[32]; const Model *md, *unknown, *unknown_new, *koopa, *plate[2][3], *pulse[2][3]; } g[DOME_MAX];
     const Model *m_select, *m_shadow;
     /* AstroDomeCameraController */
     Dn cc; V3 start; V3 zs, ze, zc, ts, te, tc, us, ue, uc; float ease;
@@ -58819,6 +58820,15 @@ static void dm_comet_update(void)
     }
 }
 
+/* MiniatureGalaxy's unknown model and star plate BRKs loop 120 frames (Hatena / Koopa New / the plates: a pulse up to
+ * frame 60 and back), baked at frames 0, 30, 60 (tools/slice.py mini_extra "~k" + 2 x phase): the phase now.
+ * ponytail: one clock for every galaxy (each BRK starts at its appearUnknownModel), steps of 30 frames (pack RAM) */
+static int dm_pulse(void)
+{
+    int f = (int)(game_frame % 120u);
+    return (60 - (f > 60 ? f - 60 : 60 - f) + 15) / 30;
+}
+
 static void dm_galaxy_update(int i)
 {
     typeof(&dm.g[0]) g = &dm.g[i];
@@ -58900,6 +58910,11 @@ static void dm_galaxy_update(int i)
     in->s = s;
     in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? (g->state == 2 ? g->unknown_new : g->unknown) :
              dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown_new : g->koopa ? g->koopa : g->md; /* New: its New BRK */
+    if (in->md == g->unknown || in->md == g->unknown_new) { /* a looping BRK (MiniHatenaGalaxy's, the Koopa one's New):
+                                                              * its phase's bake (dm_pulse) */
+        const Model *pm = g->pulse[in->md == g->unknown_new][dm_pulse()];
+        if (pm) in->md = pm;
+    }
     in->invisible = dn_is(&g->n, MG_NOTSELECTED);
     /* EyeLight: the Koopa face model's while it shows (Open, isUseKoopaFaceModel), the unknown Koopa model's with it
      * (showUnknownModel / hideUnknownModel); deleted at NotSelected and kill */
@@ -59326,14 +59341,18 @@ static void dome_init(void)
                 g->unknown = scene_model(sc, un) ? scene_model(sc, un) : scene_model(sc, u);
                 snprintf(un, sizeof un, "%s~1", u);
                 g->unknown_new = scene_model(sc, un) ? scene_model(sc, un) : g->unknown;
+                for (int k = 0; k < 6; k++) { /* "~2".."~5": phases 1-2 of each (none for a one-frame BRK) */
+                    snprintf(un, sizeof un, "%s~%d", u, k);
+                    g->pulse[k & 1][k >> 1] = k < 2 ? NULL : scene_model(sc, un);
+                }
             }
             g->koopa = g->type == 2 && (strstr(n, "KoopaBattleVs") || !gd_visited_any(g->name)) ? scene_model(sc, "MiniKoopaGalaxy") : NULL;
-            for (int k = 0; k < 2 && g->type != 1; k++) { /* initPartsModel's スター数モデル (none for a Hatena one): the
+            for (int k = 0; k < 6 && g->type != 1; k++) { /* initPartsModel's スター数モデル (none for a Hatena one): the
                                                            * count's digits baked per galaxy, "~0" Unknown / "~1" New BRK
                                                            * (slice.py mini_extra) */
                 char pn[40];
                 snprintf(pn, sizeof pn, "MiniatureGalaxyStarNumber~%d$%d", k, gd_stars_to_open(g->name));
-                g->plate[k] = scene_model(sc, pn);
+                g->plate[k & 1][k >> 1] = scene_model(sc, pn); /* k > 1: its BRK's later phases (dm_pulse) */
             }
             dn_init(&g->n, MG_DEAD);
         }
@@ -59465,13 +59484,11 @@ static void cdn_draw(void)
         if (tm) render_model(tm, in->m, 0x80, 0x80, 0x80);
     }
 }
-static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed galaxy's select ring */
+/* AstroDomeOrbit::draw / drawBloom: a box tube 2 hw wide, 2 hh high round the handle's place in cDevideNum 64 steps,
+ * drawCelling top / bottom and drawSide outer / inner, its colour added (GX_BL_ONE, ONE), GX_CULL_BACK: a face drawn
+ * when the camera is on its outer side */
+static void dm_orbits(float hw, float hh, u32 rgba)
 {
-    if (!dm.on || dn_is(&dm.sel, SS2_NONE)) return;
-    /* AstroDomeOrbit::draw (alive with its galaxy, NotSelected too): a box tube cWidth 100 x cHeight 50 round the
-     * handle's place in cDevideNum 64 steps, drawCelling top / bottom and drawSide outer / inner, its colour cColor
-     * added (GX_BL_ONE, ONE), GX_CULL_BACK: a face drawn when the camera is on its outer side. ponytail: no bloom
-     * pass (drawBloom: cBloomColor 0x00B464, 131 x 60) */
     static float pos[2 * 65][3];
     static u16 idx[64 * 6];
     V3 hp = dm.hpos, ce = dm_cam_pos();
@@ -59482,27 +59499,36 @@ static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed ga
         cl = vsub(cl, hp);
         float rad = dm.g[i].radius;
         for (int f = 0; f < 4; f++) { /* 0 top, 1 bottom, 2 outer side, 3 inner side */
-            if ((f == 0 && cl.y <= 25.0f) || (f == 1 && cl.y >= -25.0f)) continue;
+            if ((f == 0 && cl.y <= hh) || (f == 1 && cl.y >= -hh)) continue;
             int n = 0;
             for (int k = 0; k <= 64; k++) {
                 float a = k * 6.2831853f / 64;
                 V3 c = v3(cosf(a), 0, sinf(a)), q0, q1;
-                if (f < 2) { float y = f ? -25.0f : 25.0f; q0 = vadd(vmul(c, rad - 50.0f), v3(0, y, 0)); q1 = vadd(vmul(c, rad + 50.0f), v3(0, y, 0)); }
-                else { float rr = f == 2 ? rad + 50.0f : rad - 50.0f; q0 = vadd(vmul(c, rr), v3(0, 25.0f, 0)); q1 = vadd(vmul(c, rr), v3(0, -25.0f, 0)); }
+                if (f < 2) { float y = f ? -hh : hh; q0 = vadd(vmul(c, rad - hw), v3(0, y, 0)); q1 = vadd(vmul(c, rad + hw), v3(0, y, 0)); }
+                else { float rr = f == 2 ? rad + hw : rad - hw; q0 = vadd(vmul(c, rr), v3(0, hh, 0)); q1 = vadd(vmul(c, rr), v3(0, -hh, 0)); }
                 q0 = mx_ap(&m, vadd(q0, hp)); q1 = mx_ap(&m, vadd(q1, hp));
                 pos[2 * k][0] = q0.x; pos[2 * k][1] = q0.y; pos[2 * k][2] = q0.z;
                 pos[2 * k + 1][0] = q1.x; pos[2 * k + 1][1] = q1.y; pos[2 * k + 1][2] = q1.z;
                 if (k == 64) break;
                 if (f >= 2) { /* a side's segment faces the camera: its normal (outward / inward) at the segment's middle */
                     float am = (k + 0.5f) * 6.2831853f / 64, s = cl.x * cosf(am) + cl.z * sinf(am);
-                    if (f == 2 ? s <= rad + 50.0f : s >= rad - 50.0f) continue;
+                    if (f == 2 ? s <= rad + hw : s >= rad - hw) continue;
                 }
                 u16 v = (u16)(2 * k), *q = idx + 6 * n++;
                 q[0] = v; q[1] = v + 1; q[2] = v + 2; q[3] = v + 1; q[4] = v + 3; q[5] = v + 2;
             }
-            if (n) render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 2 * n, NO_TEX, 2, 0x80FFB113u); /* 0x13B1FF */
+            if (n) render_mesh_c((const float (*)[3])pos, NULL, 130, idx, 2 * n, NO_TEX, 2, rgba);
         }
     }
+}
+
+static void dm_orbits_bloom(void) { dm_orbits(65.5f, 30.0f, 0x8064B400u); } /* drawBloom: cBloomWidth 131 x cBloomHeight 60, cBloomColor 0x00B464 */
+
+static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed galaxy's select ring */
+{
+    if (!dm.on || dn_is(&dm.sel, SS2_NONE)) return;
+    dm_orbits(50.0f, 25.0f, 0x80FFB113u); /* cWidth 100 x cHeight 50, cColor 0x13B1FF */
+    render_bloom_fn(dm_orbits_bloom); /* its bloom pass (render.c bloom_pass) */
     for (int i = 0; i < dm.ng; i++) { /* MiniatureGalaxy's parts */
         typeof(&dm.g[0]) g = &dm.g[i];
         if (dn_is(&g->n, MG_DEAD)) continue;
@@ -59530,7 +59556,7 @@ static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed ga
         if (dm.m_select && a > 0.0f) render_model_fade(dm.m_select, mm, (u8)(a * 255.0f));
         /* スター数モデル: with the unknown model (showUnknownModel; Open kills it at cOpenDisappearStep), its BCK stopped
          * at frame 1 for a Koopa one (its root 2000 nearer the camera), the unknown model's scale */
-        const Model *pl = g->plate[g->state == 2];
+        const Model *pl = g->plate[g->state == 2][dm_pulse()] ? g->plate[g->state == 2][dm_pulse()] : g->plate[g->state == 2][0];
         if (pl && g->state < 3 && (dn_is(&g->n, MG_WAIT) || (dn_is(&g->n, MG_OPEN) && g->n.step < 75))) {
             float s = g->uscale;
             if (g->type == 2) { mm[12] += b.z.x * 2000.0f * s; mm[13] += b.z.y * 2000.0f * s; mm[14] += b.z.z * 2000.0f * s; }
@@ -68045,6 +68071,17 @@ void game_draw(void)
         if (in->invisible || !row_shown(in->row) || r->arg[4] < -1 || r->arg[4] > 3 || !r->arg[4]) continue;
         draw_shadow(v3(in->m[12], in->m[13], in->m[14]), vnorm(v3(in->m[4], in->m[5], in->m[6])), v3(in->m[8], in->m[9], in->m[10]), 50.0f, 50.0f,
                     0.0f, 50.0f, r->arg[7] != -1 ? (float)r->arg[7] : 2000.0f);
+    }
+    FOR_KIND(i, beeflower) { /* BeeFlowerHover::init: initShadowVolumeCylinder 450, onShadowFollowHostScale, setShadowDropLength
+                              * arg7 (unset: the default 1000); none while its model is hidden (Recover up to step 60).
+                              * ponytail: dropped from its origin (start 0), its own collision not excluded as GX's
+                              * volume would */
+        const Inst *in = &insts[i];
+        if (!in->beeflower || in->invisible || !row_shown(in->row) || (row_turn[in->row] == 4 && row_step[in->row] <= 60)) continue;
+        const Row *r = &sc->objs[in->row];
+        float rs = 450.0f * r->scale[0];
+        draw_shadow(v3(in->m[12], in->m[13], in->m[14]), vnorm(v3(in->m[4], in->m[5], in->m[6])), v3(in->m[8], in->m[9], in->m[10]),
+                    rs, rs, 0.0f, 0.0f, r->arg[7] != -1 ? (float)r->arg[7] : 1000.0f);
     }
     for (int i = 0; i < nkuribo; i++) {
         use_row_light(kuribo[i].row, kuribo[i].pos, LIGHT_STRONG);

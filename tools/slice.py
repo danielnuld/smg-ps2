@@ -204,6 +204,11 @@ MODEL_ARC = {"TrickRabbitFreeRunChild": "TrickRabbit",  # TrickRabbitSnow (Trick
 # "MiniatureGalaxyStarNumber~<0 / 1>$<n>"
 MINI_UNKNOWN = ("MiniatureGalaxyUnknown", "MiniHatenaGalaxy", "MiniatureGalaxyUnknownKoopa")
 MODEL_ARC.update({f"{m}~{k}": f"{m}~{b}:0" for m in MINI_UNKNOWN for k, b in enumerate(("unknown", "new"))})
+# their BRKs that loop (120 frames: a pulse up to frame 60 and back; MiniatureGalaxyUnknown's and the Koopa one's
+# Unknown are one frame): "~<kind + 2 p>" baked at frame 30 p, p 1..2 (game.c dm_pulse picks the phase)
+MINI_PULSE = {"MiniHatenaGalaxy": (0, 1), "MiniatureGalaxyUnknownKoopa": (1,)}
+MODEL_ARC.update({f"{m}~{k + 2 * p}": f"{m}~{('unknown', 'new')[k]}:{30 * p}" for m, ks in MINI_PULSE.items() for k in ks
+                  for p in (1, 2)})
 
 
 def mini_extra(t, n=None):
@@ -211,9 +216,11 @@ def mini_extra(t, n=None):
     m = MINI_UNKNOWN[t if t in (1, 2) else 0]
     plates = ()
     if t != 1 and n is not None:
-        plates = tuple(f"MiniatureGalaxyStarNumber~{k}${n}" for k in range(2))
-        MODEL_ARC.update({p: f"MiniatureGalaxyStarNumber${n}~{b}:0" for p, b in zip(plates, ("unknown", "new"))})
-    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
+        plates = tuple(f"MiniatureGalaxyStarNumber~{k}${n}" for k in range(6))  # (k > 1: the pulse's phases)
+        MODEL_ARC.update({p: f"MiniatureGalaxyStarNumber${n}~{('unknown', 'new')[k & 1]}:{30 * (k >> 1)}"
+                          for k, p in enumerate(plates)})
+    pulse = tuple(f"{m}~{k + 2 * p}" for k in MINI_PULSE.get(m, ()) for p in (1, 2))
+    return (f"{m}~0", f"{m}~1") + pulse + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
 
 
 # AstroCountDownPlate::setNumLeftStar's digits (game.c cdn_draw): "CdnPlate<R / G><O / T><d>", each the plate with
@@ -1029,6 +1036,7 @@ AIR_STEPS = 14  # VU1Air's table: the TEV's factor at R = k / 13 (engine vu1_tex
 RIM_STRIP_MAX = 60  # VU1RimStrip: positions, UVs, normals, colours of 60 vertices and their output fit 496 qwords
 # the camera rim groups (rim_fit, VU1RimStrip): off unless SMG_RIM=1 (VU1 ~+34 cycles a vertex on them, +4 B a vertex)
 RIM = os.environ.get("SMG_RIM") == "1"
+RIM_ENV = RIM  # SMG_RIM / SMG_RIM_LIT / SMG_RIM_TINT=1: on everywhere; else per galaxy (RIM_ON, rim_galaxy)
 
 
 def rim_fit(b, bl, mat, texs, over):
@@ -1093,6 +1101,17 @@ def rim_fit(b, bl, mat, texs, over):
 # tinted planet rims (rim_fit's tint): off unless SMG_RIM_TINT=1 (with SMG_RIM=1): each such group drawn twice
 RIM_TINT = os.environ.get("SMG_RIM_TINT") == "1"
 RIM_WHITE = None  # rim_tint_group's 8 x 8 white texture (tex.to_ps2), made once
+RIM_TINT_ENV = RIM_TINT
+# the galaxies whose packs take the rims (pack RAM, scratch rimram.py against zone_fit's room: each zone keeps >= 256 KB
+# after them): "r" SMG_RIM's planet rims, "l" SMG_RIM_LIT's lit actors', "t" SMG_RIM_TINT's tinted rims (with "r")
+RIM_ON = {}
+
+
+def rim_galaxy(galaxy):
+    """RIM / RIM_LIT / RIM_TINT for a galaxy's packs: RIM_ON's letters, or the environment's flags everywhere"""
+    global RIM, RIM_LIT, RIM_TINT
+    f = RIM_ON.get(galaxy, "")
+    RIM, RIM_LIT, RIM_TINT = RIM_ENV or "r" in f, RIM_LIT_ENV or "l" in f, RIM_TINT_ENV or "t" in f
 
 
 def rim_tint_group(group, rim):
@@ -1119,6 +1138,7 @@ def rim_tint_group(group, rim):
 # the lit actors' camera rims (lit_rim_fit, VU1LitRim / VU1SkinLitRim): off unless SMG_RIM_LIT=1 (VU1 ~+12 cycles a
 # vertex on their groups (VU1Lit 79 -> ~91, VU1SkinLit 88 -> ~123 a pair), +16 B a group)
 RIM_LIT = os.environ.get("SMG_RIM_LIT") == "1"
+RIM_LIT_ENV = RIM_LIT
 LIT_RIM_RS = np.linspace(0, 1, 11)
 
 
@@ -3034,7 +3054,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             continue
         sk = cls in SKINNED or cls in SKINNED_OBJ or cls in AUTO_SKINNED or cls in MORPH_SKIN
         # one archive static and skinned (PowerStar / PStar): two entries; and per layer step (slice_all LAYER_STEPS)
-        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, dg, tex.LAYER_MIN, tex.LAYER_MAX)
+        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, dg, tex.LAYER_MIN, tex.LAYER_MAX, RIM, RIM_LIT, RIM_TINT)
         if key not in _model_cache:
             st = {}
             _model_cache[key] = (model_groups(arc, ratio, st, sk,
@@ -3701,6 +3721,7 @@ def blob_of(chunks):
 
 def build(fs, galaxy, scenario, ratio=0.99):
     """Everything in one blob: placement, every placed model in full, Mario and his clips (the phase 1 layout)."""
+    rim_galaxy(galaxy)
     out, info, ctx = placement(fs, galaxy, scenario)
     fsp, stats = Path(fs), {}
     types = info["types"]
@@ -3726,6 +3747,7 @@ def packs(fs, galaxy, scenario, resident, ratio=0.99):
     Models in `resident` (the resident pack: Mario, coins, ...) are left out.
     info["stream"] = {stage: bytes loaded while the player is in it}: scene + common + its chain in full + the other
     stages low. ponytail: shared models always resident in common.bin; per-zone dedup at run time if that is too big."""
+    rim_galaxy(galaxy)
     out, info, ctx = placement(fs, galaxy, scenario)
     fsp, planets, per, up, am = Path(fs), ctx["planets"], ctx["per_stage"], ctx["up"], ctx["arcmap"]
     count = {}
