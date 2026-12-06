@@ -36,7 +36,7 @@ typedef struct {
 } TbLeg;
 typedef struct { int row, single, joint, label, coll, chase, nrv, st, kph, kt, wait; float dist, e4[16], m[16]; Killer k; u32 lv; } TbCannon;
 #define TB_CANNONS 32
-static struct {
+static struct TbState {
     int row, nrv, st, pend, cur, next, c630, s634, hid638, bgm63c, f640, nseq;
     int k1row, k1nrv, k1st, k1item; /* TripodBossKinokoOneUp: its row, 0 dead / 1 Active / 2 End, its step, its bitm */
     const char *dname;
@@ -58,7 +58,8 @@ static struct {
     Anim *wanim; const Model *wmd;
     TbCannon can[TB_CANNONS]; int ncan;
     int brk_st, attok;                           /* (tb.att made once: the parts placed again in a rebind) */
-} tb = {.row = -1};
+} *tb_p; /* from the arena with a TripodBoss placed (tb_init), else NULL: every entry checks it */
+#define tb (*tb_p)
 enum { TBP_FIX = 1, TBP_ROTATE, TBP_WARN };     /* rpart: how a part's row moves (TBP_WARN: a fix part with a Warning BRK) */
 static const signed char tb_conv[41] = {0, 1, 2, 7, 8, 9, 14, 15, 16, 21, 3, 4, 0, 1, 5, 6, 2, -1, -1, -1, 10,
                                         11, 7, 8, 12, 13, 9, -1, -1, -1, 17, 18, 14, 15, 19, 20, 16, -1, -1, -1, 21};
@@ -324,7 +325,7 @@ static int tb_end_demo_on(void) { return tb.nrv == TB_PAINDEMO || tb.nrv == TB_B
 static int tb_breakdown(void) { return tb.nrv == TB_BREAKDOWN || tb.nrv == TB_EXPLOSION || tb.nrv == TB_DEAD; } /* isEndBreakDownDemo || (dead) */
 static int tb_is_demo(void) { return tb_start_demo_on() || tb_damage_demo_on() || tb_end_demo_on(); }
 static int tb_started(void) { return tb.row >= 0 && tb.nrv != TB_NONACTIVE; }
-static int tb_demo(void) { return tb.row >= 0 && (tb_is_demo() || tb.nrv == TB_TRYDEMO); } /* its puppet demos: Mario BattleWait */
+static int tb_demo(void) { return tb_p && (tb_is_demo() || tb.nrv == TB_TRYDEMO); } /* its puppet demos: Mario BattleWait */
 static void tb_set(int n) { tb.nrv = n; tb.st = -1; }
 static void tb_se(u32 id) { se_start(id, &tb.p5d4.x); }
 static void tb_lvs(int k, u32 id) { tb.lv[k] = se_level(id, &tb.p5d4.x, tb.lv[k]); }
@@ -337,7 +338,7 @@ static const float *tb_bone_mtx(int b)
 static int tb_cam_joint(int id, float *m) /* MR::isCreatedTripodBoss, getTripodBossJointMatrix (camera_tripod_joint) */
 {
     int b = tb_bone(id);
-    if (tb.row < 0 || b < 0) return 0;
+    if (!tb_p || b < 0) return 0;
     memcpy(m, tb_bone_mtx(b), 64);
     return 1;
 }
@@ -667,7 +668,7 @@ static void tb_place_inst(Inst *in, int b, int step) /* step 0: placed again aft
 static void tb_rebind_place(Inst *in) /* game_rebind_: a part keeps its joint's place (not its design one) */
 {
     int b;
-    if (tb.row >= 0 && tb.attok && tb.rbone && (b = tb_inst_bone(in)) >= 0 && tb.rpart[in->row]) tb_place_inst(in, b, 0);
+    if (tb_p && tb.attok && tb.rbone && (b = tb_inst_bone(in)) >= 0 && tb.rpart[in->row]) tb_place_inst(in, b, 0);
 }
 static void tb_followers(void) /* GraviryFollower::update: the gravity's records moved by its target's attach matrix */
 {
@@ -685,14 +686,14 @@ static void tb_followers(void) /* GraviryFollower::update: the gravity's records
 }
 static V3 tb_unfollow(const Row *r, V3 p) /* area_inside: an area following a joint, p taken back to its design place */
 {
-    if (tb.row < 0 || !tb.rbone) return p;
+    if (!tb_p || !tb.rbone) return p;
     int i = (int)(r - sc->objs), b;
     if (i < 0 || (u32)i >= sc->nobjs || (b = tb.rbone[i] - 1) < 0 || tb.rpart[i]) return p;
     float inv[16];
     tb_inv(inv, tb.att[b]);
     return tb_mulp(inv, p);
 }
-static int tb_hidden(int row) { return tb.row >= 0 && tb.rpart && tb.rpart[row] && tb.hid638; } /* hideTripodBossParts (makeActorDead) */
+static int tb_hidden(int row) { return tb_p && tb.rpart && tb.rpart[row] && tb.hid638; } /* hideTripodBossParts (makeActorDead) */
 
 /* --- TripodBossKillerGenerater: a HomingKiller (initWithoutIter: its defaults) per cannon --- */
 static void tbk_set(TbCannon *c, int n) { c->nrv = n; c->st = -1; }
@@ -977,7 +978,7 @@ static void tb_parts_end(void) /* TripodBossFixParts::exeWait isEndBreakDownDemo
 
 static void update_tb(void)
 {
-    if (tb.row < 0 || !dx_cls_moves("TripodBoss")) return;
+    if (!tb_p || !dx_cls_moves("TripodBoss")) return;
     if (!tb.md) tb.md = scene_model(sc, "TripodBoss"); /* (its zone's pack may come in later) */
     if (!tb.low) tb.low = scene_model(sc, "TripodBossLow");
     if (!tb.killer) tb.killer = scene_model(sc, "HomingKiller");
@@ -1016,7 +1017,7 @@ static void update_tb(void)
 }
 static void tb_draw(void)
 {
-    if (tb.row < 0) return;
+    if (!tb_p) return;
     if (tb.nrv == TB_NONACTIVE && tb.hid638 && tb.low) render_model(tb.low, tb.base, 0x80, 0x80, 0x80); /* mLowModel */
     for (int i = 0; i < tb.ncan; i++) {
         TbCannon *c = &tb.can[i];
@@ -1042,12 +1043,13 @@ static void tb_draw(void)
 }
 static void tb_init(const Scene *s, const unsigned char *blob) /* TripodBoss::init, initAfterPlacement; its parts' */
 {
-    memset(&tb, 0, sizeof tb); tb.row = tb.shell = tb.core = tb.wall = -1;
+    int t = scene_type(s, "TripodBoss"), row = -1;
+    for (u32 i = 0; t >= 0 && i < s->nobjs; i++) if (s->objs[i].type == (u16)t) { row = (int)i; break; }
+    tb_p = row < 0 ? NULL : mem_alloc(MEM_OBJECTS, sizeof tb); /* (zeroed) */
+    if (!tb_p) return;
+    tb.row = row; tb.shell = tb.core = tb.wall = -1;
     tb.k1row = tb.k1item = -1;
     for (u32 i = 0, tk = (u32)scene_type(s, "TripodBossKinokoOneUp"); i < s->nobjs; i++) if (s->objs[i].type == tk) tb.k1row = (int)i;
-    int t = scene_type(s, "TripodBoss");
-    for (u32 i = 0; t >= 0 && i < s->nobjs; i++) if (s->objs[i].type == (u16)t) { tb.row = (int)i; break; }
-    if (tb.row < 0) return;
     const Row *r = &s->objs[tb.row];
     tb.cur = tb.next = -1; tb.s634 = 2; tb.bgm63c = 1; tb.f600 = 1.0f; tb.f620 = 2.0f; tb.v5bc = v3(0, 3200, 0); tb.hid638 = 1;
     tb_tr(tb.base, row_pos(r), r->rot);
@@ -1154,7 +1156,7 @@ static void tb_init(const Scene *s, const unsigned char *blob) /* TripodBoss::in
  * (the opening demo), then up on the body (near the shell): the killers hit the shell / wall / core; till its star */
 int game_test_tb(int frame)
 {
-    if (tb.row < 0) return -1;
+    if (!tb_p) return -1;
     const Row *r = &sc->objs[tb.row];
     if (frame % 60 == 0)
         printf("tb test f %d: nrv %d st %d seq %d/%d legs %d %d %d, body %.0f %.0f %.0f, Mario %.0f %.0f %.0f ground %d, shell %d core %d wall %d, life %d\n",
@@ -1260,3 +1262,4 @@ int game_test_tb(int frame)
     }
     return tb.nrv;
 }
+#undef tb /* (tb_p: a local tb past here is its own) */
