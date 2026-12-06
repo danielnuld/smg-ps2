@@ -12,11 +12,12 @@
  * scale). arg3 1: asleep (Sleep: Mario within 500 at speed 10 or spinning, or touching it: GetUp). arg4 set: water
  * drowns it (Drown, Hide 150, Appear at its first place). Pushes: its body pushes enemies / map objects and cuts its
  * velocity into them, takes 1.5 from them.
- * ponytail: no WalkerStateBindStarPointer / DPDSwoon (the 2P pointer), no WaterColumn model in Drown (its effect
+ * The 2P pointer's A on it (100 at 100 up) walking or waiting: DPDSwoon (control: w_bind2p on its AnimScaleController),
+ * then Wait. ponytail: no WaterColumn model in Drown (its effect
  * only), no mirror actor (tryCreateMirrorActor), no move limit collision, no rebind timer table (MarioActor
  * selectRebindTimer: ActionFlag data); blendMtx 0.3 as a 0.3 blend of its axes */
 enum { PH_NONACTIVE, PH_WAIT, PH_WALKAROUND, PH_SLEEPSTART, PH_SLEEP, PH_GETUP, PH_SEARCH, PH_CHASE, PH_CHARGE, PH_SHOOTUP,
-       PH_GOBACK, PH_SHOCK, PH_SWOON, PH_SWOONLAND, PH_RECOVER, PH_SHAKE, PH_DROWN, PH_HIDE, PH_APPEAR };
+       PH_GOBACK, PH_SHOCK, PH_SWOON, PH_SWOONLAND, PH_RECOVER, PH_SHAKE, PH_DROWN, PH_HIDE, PH_APPEAR, PH_DPDSWOON };
 #define PH_SCALE_ mm[0] /* mScale */
 static int ph_last = -1;  /* MarioActor _928: the last rush target (its row) */
 static int ph_in(const Kuribo *k, int a, int b, int c, int d) { return k->nrv == a || k->nrv == b || k->nrv == c || k->nrv == d; }
@@ -157,7 +158,12 @@ static void poihana_update(Kuribo *k)
     const Row *r = &sc->objs[k->row];
     if (!k->front.x && !k->front.y && !k->front.z) ph_init(k);
     int st = ++k->step; /* Spine::update: a nerve set since runs its step 0 */
+    V3 tp = vsub(k->pos, vmul(k->grav, 100.0f)); /* initStarPointerTarget(100, (0, 100, 0)) */
+    if (k->nrv != PH_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon (ponytail: its binder sensor kept) */
     switch (k->nrv) {
+    case PH_DPDSWOON:
+        if (w_bind2p(k, tp, 100.0f, 1)) ph_set(k, PH_WAIT);
+        break;
     case PH_NONACTIVE:
         if (st == 0) { k->vel = v3(0, 0, 0); k->bind_off = 1; k->item = 0; ph_binder(k, 0); } /* offBind, offCalcShadow / Anim, invalidateHitSensors */
         if (ph_near_player(k, 3500.0f)) ph_set(k, r->arg[3] == 1 ? PH_SLEEP : PH_WAIT);
@@ -290,7 +296,9 @@ static void poihana_update(Kuribo *k)
         }
         float depth;
         int drown = r->arg[4] != -1 && k->nrv != PH_APPEAR && k->nrv != PH_DROWN && in_water(k->pos, vmul(k->grav, -1.0f), &depth); /* tryDrown */
+        wa_update(k, asc_def); /* mAnimScaleCtrl->updateNerve */
         if (drown) ph_set(k, PH_DROWN);
+        else if (ph_walk_or_wait(k) && p2_press(tp, 100.0f)) ph_set(k, PH_DPDSWOON); /* tryDPDSwoon */
         else if (ph_near_player(k, 500.0f) && mario->hip == HIP_LAND) ph_shock(k); /* tryHipDropShock: sDistanceForHipDropShock */
     }
     k->act_t += k->act_rate;

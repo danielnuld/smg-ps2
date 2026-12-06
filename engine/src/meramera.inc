@@ -13,12 +13,16 @@
  * spin (Down: one frame, stopScene 2, its explosion), a trample or hip drop (FlatDown) kills it (Break, one coin, its
  * dead switch; arg2: ReadyRestart, back after 180). A star piece: Runaway; a fireball: IgnitionForce (fire) / Runaway
  * or Down (ice); an explosion or Mario invincible: Down. arg0: 0 starts it in Runaway, 1 sunk (Float).
- * ponytail: no BindStarPointer (WalkerStateBindStarPointer, AnimScaleController: the 2P pointer), no BRK colours (one
+ * The 2P pointer's A on it (55 x scale) binds it (control: tryPointBind; w_bind2p on its AnimScaleController): from
+ * Wait / Walk / Chase* / Ignition* / AttackSuccess BindStarPointer (then Wait), from Runaway / StartDiving
+ * BindStarPointerNoFire (then Runaway).
+ * ponytail: no BRK colours (one
  * baked colour a model; the BTPs OnFire / RedToBlack / OffFire are played), its shadow's projection the 地面用 sphere's
  * (1000 down, 50 over it), no element attack on other enemies, isMsgStartPowerStarGet left out (the scene ends);
  * tryPullTrans with Mario's feet as his ground point */
 enum { MM_WAIT, MM_WALK, MM_CHASESTART, MM_CHASEDASH, MM_CHASETURN, MM_DAMAGE, MM_SHRINK, MM_RUNAWAY, MM_STARTDIVING,
-       MM_DIVING, MM_SINK, MM_FLOAT, MM_IGNITION, MM_IGNITIONFORCE, MM_ATTACKSUCCESS, MM_DOWN, MM_FLATDOWN, MM_READYRESTART };
+       MM_DIVING, MM_SINK, MM_FLOAT, MM_IGNITION, MM_IGNITIONFORCE, MM_ATTACKSUCCESS, MM_DOWN, MM_FLATDOWN, MM_READYRESTART,
+       MM_BIND, MM_BINDNOFIRE };
 enum { MME_NULL, MME_WAIT, MME_CHASE, MME_ESCAPE };              /* mEffectType (lvt[0]) */
 enum { MMB_HEAT = 1, MMB_COOLDOWN, MMB_COLD };                   /* mBodyEffectType (lvt[1]) */
 #define MMB(n) (1 << MM_##n)
@@ -314,7 +318,11 @@ static void mm_update(Kuribo *k)
     if (!k->bind_off) k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     V3 up = vmul(k->grav, -1.0f);
     int st = ++k->step;
+    if (k->nrv != MM_BIND && k->nrv != MM_BINDNOFIRE) w_bind2p_end(k, 1); /* endBindStarPointer(NoFire) */
     switch (k->nrv) {
+    case MM_BIND: case MM_BINDNOFIRE:
+        if (w_bind2p(k, k->pos, 55.0f * s, 1)) w_nrv(k, k->nrv == MM_BIND ? MM_WAIT : MM_RUNAWAY);
+        break;
     case MM_WAIT:
         if (st == 0) { k->lvt[2] = 0; w_act(k, "Wait"); mm_head(k, MME_WAIT); mm_body(k, MMB_HEAT); }
         w_se_lv(k, mm_ice(k) ? SE_EM_LV_ICEMERA_WAIT : SE_EM_LV_MERAMERA_WAIT);
@@ -541,7 +549,11 @@ static void mm_update(Kuribo *k)
     if (k->state == KURIBO_DEAD) return;
     k->act_t += k->act_rate;
     k->lva[0] += 1.0f; /* its BTP's frame */
-    /* control: updatePose, _144 turned 1 degree to -gravity (tryPointBind: ponytail) */
+    /* control: updatePose, _144 turned 1 degree to -gravity, tryPointBind; its AnimScaleController */
+    wa_update(k, asc_def);
+    if ((MMB(WAIT) | MMB(WALK) | MMB(CHASESTART) | MMB(CHASEDASH) | MMB(CHASETURN) | MMB(IGNITION) | MMB(IGNITIONFORCE) |
+         MMB(ATTACKSUCCESS)) >> k->nrv & 1 && p2_press(k->pos, 55.0f * s)) w_nrv(k, MM_BIND);
+    else if ((k->nrv == MM_RUNAWAY || k->nrv == MM_STARTDIVING) && p2_press(k->pos, 55.0f * s)) w_nrv(k, MM_BINDNOFIRE);
     if (mm_disabled(k)) { /* rotateQuatRollBall(mVelocity, -gravity, 50) */
         V3 mo = vmul(vcross(up, k->vel), 1.0f / 50.0f);
         float a = vlen(mo);
