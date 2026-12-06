@@ -3228,6 +3228,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     tmk_init(s);
     ml_init(s);
     snow_init(s);
+    render_scene_scratch(count_type("MirrorReflectionTwinFallLake", 0) > 0, count_type("SnowFloor", 0) > 0); /* st_mirror_draw, snow_draw */
     gh_reset(); /* GhostPlayer: init at its first update */
     rm_reset(); /* RaceManager: init at its first update (race.inc) */
     for (u32 i = 0; i < s->nobjs; i++)

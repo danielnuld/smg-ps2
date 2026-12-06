@@ -2512,13 +2512,24 @@ int render_mirror_plane(const Model *md, const float m[16], float n[3], float p[
     return 0;
 }
 #define MIRROR_MAX 1024
+#define GRID_MAX 1024
+/* render_mirror_surface's and render_grid's buffers, from the arena for a scene that has a mirror / a SnowFloor
+ * (render_scene_scratch); NULL else */
+static struct { float w[MIRROR_MAX][3]; u64 xyz[MIRROR_MAX], uv[MIRROR_MAX]; u8 tri[MIRROR_MAX], ok[MIRROR_MAX]; } *mir_buf;
+static struct { float gv[GRID_MAX][3]; u64 gxyz[GRID_MAX], guv[GRID_MAX]; u8 gok[GRID_MAX]; } *grid_buf;
+static const void *grid_key; /* render_grid's: the pos its view-space copy is of */
+void render_scene_scratch(int mirror, int grid)
+{
+    mir_buf = mirror ? mem_alloc(MEM_RENDER, sizeof *mir_buf) : NULL;
+    grid_buf = grid ? mem_alloc(MEM_RENDER, sizeof *grid_buf) : NULL;
+    grid_key = NULL;
+}
 int render_mirror_surface(const Model *md, const float m[16])
 {
-    if (mirror_gen != view_gen) return 0;
-    static float w[MIRROR_MAX][3];
-    static u8 tri[MIRROR_MAX];
-    static u64 xyz[MIRROR_MAX], uv[MIRROR_MAX];
-    static u8 ok[MIRROR_MAX];
+    if (mirror_gen != view_gen || !mir_buf) return 0;
+    float (*w)[3] = mir_buf->w;
+    u8 *tri = mir_buf->tri, *ok = mir_buf->ok;
+    u64 *xyz = mir_buf->xyz, *uv = mir_buf->uv;
     for (u32 g = 0; g < md->vu_ngroups; g++) {
         const VuGroup *vg = &md->vu[g];
         if (vg->strip != 1) continue;
@@ -2640,20 +2651,19 @@ static void mesh_draw(const float (*pos)[3], const float (*uv)[2], int nvert, co
  * columns c and c + 1 where col_on[c]; a strip restarts past rows with a vertex behind the camera or off the guard
  * band. Blended, depth written, colour 0xAABBGGRR (0x80 = 1.0) modulating tex. The grid's view-space places and UVs
  * are kept while pos and the view stay (SnowFloor's layers: one grid, shifted). Sent as REGLIST (UV, XYZ2) */
-#define GRID_MAX 1024
 void render_grid(const float (*pos)[3], const float (*shift)[3], float k_shift, const float (*uv)[2], int ncols, int nrows,
                  const u8 *col_on, u16 tex, u32 rgba)
 {
-    static float gv[GRID_MAX][3], gs[64][3];
-    static u64 gxyz[GRID_MAX], guv[GRID_MAX];
-    static u8 gok[GRID_MAX];
-    static const void *key;
+    static float gs[64][3];
     static u32 key_gen;
     static const TexEntry i8_e = {.w = 128, .h = 128};
     const TexEntry *e = tex == I8_TEX ? &i8_e : tex_scene->tex[tex].e;
-    if (ncols * nrows > GRID_MAX || ncols < 2 || ncols > 64) return;
-    if (key != pos || key_gen != view_gen) { /* the grid in view space, its UVs, the shifts' view directions */
-        key = pos; key_gen = view_gen;
+    if (ncols * nrows > GRID_MAX || ncols < 2 || ncols > 64 || !grid_buf) return;
+    float (*gv)[3] = grid_buf->gv;
+    u64 *gxyz = grid_buf->gxyz, *guv = grid_buf->guv;
+    u8 *gok = grid_buf->gok;
+    if (grid_key != pos || key_gen != view_gen) { /* the grid in view space, its UVs, the shifts' view directions */
+        grid_key = pos; key_gen = view_gen;
         for (int v = 0; v < ncols * nrows; v++) {
             const float *p = pos[v];
             gv[v][0] = view[0] * p[0] + view[4] * p[1] + view[8] * p[2] + view[12];
