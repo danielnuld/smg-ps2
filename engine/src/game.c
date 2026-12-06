@@ -19090,7 +19090,11 @@ static void mario_sound_stop(u32 id) /* MR::stopSound(Mario, name, 0): his last 
 
 static V3 m_jv(const Player *m) { return vadd(m->hvel, vmul(m->up, m->vup)); }
 static void m_set_jv(Player *m, V3 j) { m->vup = vdot(j, m->up); m->hvel = vtangent(j, m->up); }
-static int m_rising(const Player *m) { return m->vup > 0; } /* isRising */
+static V3 m_grav_vec(const Player *m);
+static int m_rising(const Player *m) /* isRising: the jump (Bee / Teresa: last frame's move _16C) against getGravityVec */
+{
+    return vdot(player_mode == PM_BEE || player_mode == PM_TERESA ? m->prev_vel : m_jv(m), m_grav_vec(m)) < 0.0f;
+}
 
 static int m_clip_is(const char *name)
 {
@@ -23551,11 +23555,11 @@ static int slider_update(Player *m) /* MarioSlider::update: 0 ends it */
 static void m_try_drop(Player *m)
 {
     if (mw.w8 && carry_inst < 0) {
-        V3 h = vtangent(vsub(mw.p4E8, mw.ground_pos), m->up), n = tri_n(&mw.front);
+        V3 h = vtangent(vsub(mw.p4E8, mw.ground_pos), vnorm(m_grav_vec(m))), n = tri_n(&mw.front);
         if (vdot(h, n) < 0.0f && vlen(h) < 80.0f) { m->grounded = 1; m->s350 = vadd(m->s350, vmul(n, (80.0f - vlen(h)) * 0.1f)); return; }
     }
     if (mw.w1A && carry_inst < 0) {
-        V3 h = vtangent(vsub(mw.p500, mw.ground_pos), m->up), n = tri_n(&mw.side);
+        V3 h = vtangent(vsub(mw.p500, mw.ground_pos), vnorm(m_grav_vec(m))), n = tri_n(&mw.side);
         if (vdot(h, n) < 0.0f && vlen(h) < 80.0f) { m->s350 = vadd(m->s350, vmul(n, (80.0f - vlen(h)) * 0.1f)); m->grounded = 1; return; }
     }
     m->squat_lock = 1;
@@ -23573,8 +23577,9 @@ static void m_try_drop(Player *m)
         m_set_jv(m, jv);
     }
     {
-        V3 carry = vtangent(carry_d, m->up); /* _184, vecKillElement(gravity); invalidateRelativePosition */
-        if (vdot(carry, vtangent(vsub(mw.ground_pos, m->pos), m->up)) > 0.0f) carry = vmul(carry, 0.1f);
+        V3 gv = vnorm(m_grav_vec(m));
+        V3 carry = vtangent(carry_d, gv); /* _184, vecKillElement(getGravityVec); invalidateRelativePosition */
+        if (vdot(carry, vtangent(vsub(mw.ground_pos, m->pos), gv)) > 0.0f) carry = vmul(carry, 0.1f);
         m_set_jv(m, vadd(m_jv(m), carry));
         carry_d = v3(0, 0, 0);
     }
@@ -24361,9 +24366,9 @@ static struct { int s14, s36, s22, s11; } mgc; /* mMovementStates._14 (no ground
                                                  * sensor of the check on ground) */
 static int m_check_ground(Player *m)
 {
-    V3 g = vmul(m->up, -1.0f), hp, p[4];
+    V3 g = m_grav_vec(m), hp, p[4]; /* getGravityVec */
     Tri t, ts[4];
-    int rising = m->jumping && m->vup > 0.0f; /* isRising */
+    int rising = m->jumping && m_rising(m); /* isRising */
     mgc.s11 = 0;
     m_calc_shadow(m); /* checkMap */
     V3 sn = mw.s2 ? tri_n(&mw.shadow) : v3(0, 0, 0);
@@ -25961,15 +25966,15 @@ static void sw_start(Player *m) /* Mario::startSwim and MarioSwim::start */
 /* MarioClimb.cpp after Petari (MarioStatus_Climb 0x1D): out of the water up a slope (MarioSwim::close, EXIT_ACTION_SLIDE
  * snapped to the ground: connectToClimb) he walks out 15 frames at 6 along his front (匍匐前進, ひろいウエイト over it
  * carrying); A in its first 14 frames jumps (tryJump). Its close: his walk speed the stick's, 基本 on the ground, else
- * 落下 and _3BC 8. ponytail: connectToClimb's _790 (-getShadowNorm: getGravityVec while it runs) not kept, his up stays
- * the planet's */
-static struct { int on, t; unsigned f0; } mclb; /* active, mTimer, the frame it started */
+ * 落下 and _3BC 8. connectToClimb's _790 (-getShadowNorm) is getGravityVec while it runs (m_grav_vec: his ground
+ * check and isRising go into the slope); his up (mAirGravityVec) stays the planet's */
+static struct { int on, t; unsigned f0; V3 g790; } mclb; /* active, mTimer, the frame it started, Mario _790 */
 static void climb_start(Player *m) /* connectToClimb, MarioClimb::start */
 {
+    mclb.g790 = mw.s2 ? vmul(tri_n(&mw.shadow), -1.0f) : vmul(m->up, -1.0f); /* _790 = -getShadowNorm() */
     m_anim("匍匐前進");
     if (m_carry_jet()) m_upper("ひろいウエイト");
     mclb.on = 1; mclb.t = 15; mclb.f0 = game_frame;
-    (void)m;
 }
 static void climb_close(Player *m) /* MarioClimb::close */
 {
@@ -26960,6 +26965,25 @@ static void rec_close(Player *m) /* MarioRecovery::close */
  * ponytail: 引き戻し浮遊 at full volume (its volume by the flight's middle is not made); MarioActor::_A6E (2 in the
  * flight) and the binder off (_F44) are not kept */
 static struct { int on, rise, n, left; V3 dest, axis, centre, start; } pwr;
+/* Mario::getGravityVec (Mario.cpp:2227): Climb (and Bump, never reached) _790; else, in the first 8 frames of a jump
+ * (_3BC < 8; not a 0xC / 0xD forced jump nor a long jump 5, not on a slip floor, not Hopper / Teresa, not damaging, not
+ * Swim / Blown / Recovery-Warp, gravity not held _334), _374: the last accepted ground's normal turned down (setGroundNorm
+ * keeps _368 and _374 = -_368 together, setGravityVec sets it again from _368: always -_368, the port's -ground_n);
+ * else mAirGravityVec (-up). ponytail: the grounded _374 branch (_1C._13 / _14 same sensor / slope counts) and the
+ * swim's _38C (the surface's normal within 150) are not kept (the air vector there); mMovementStates._22 (a rush's or
+ * warp's end) reads as off */
+static V3 m_grav_vec(const Player *m)
+{
+    V3 air = vmul(m->up, -1.0f);
+    if (mclb.on) return mclb.g790;
+    if (swimming) return air;
+    int st13 = rec.on || warp.from >= 0 || pw.on || pwr.on;
+    if (m->jump_kind != 0xC && m->jump_kind != 0xD && !slip_code(m->floor) && player_mode != PM_HOPPER && player_mode != PM_TERESA &&
+        !dm_damaging() && dmg.st != DMS_BLOWN && !st13 && m->jump_kind != 5 && !m_334 && m->jumping && m->air_timer < 8 &&
+        !near0(m->ground_n))
+        return vmul(m->ground_n, -1.0f);
+    return air;
+}
 static void m_point_warp_recovery(Player *m, V3 dest)
 {
     m->hvel = v3(0, 0, 0); m->vup = 0;
