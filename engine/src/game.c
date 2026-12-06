@@ -66469,6 +66469,42 @@ void game_update(void)
         printf("mlog find: mario %.1f %.1f %.1f\n", mario->pos.x, mario->pos.y, mario->pos.z);
     }
 #endif
+#ifdef MLOG_PARITY /* the run-only parity questions (mario-todo 5): a line at each change, game frame f and replay g. "pk": a
+                    * Kuribo's clipping (ClippingJudge: native isClipped), nerve, wander sub-nerve, distance to Mario (its
+                    * NonActive 3000); smg-native's side: Kuribo::exeNonActive / tryActive / WalkerStateWander's decide frame
+                    * and LiveActor::isClipped. "ps": a ShootingStar's phase (0 PreShooting, 1 Shooting, 2 WaitForNextShoot),
+                    * clipping (its wait's validateClipping), pieces held; native: its nerve and isClipped. "pw": Mario's 基本
+                    * blend inputs from 10 frames before to 10 after each landing (the g 126 WalkSoft question: native's
+                    * mTargetWalkSpeedIndex, mWalkSpeed, the landing clip) */
+    {
+        static int kprev[16], sprev[8], lt = -100;
+        for (int i = 0, n = 0; i < nkuribo && n < 16; i++) {
+            Kuribo *k = &kuribo[i];
+            if (k->kind != WALK_KURIBO) continue;
+            int key = k->clipped << 16 | k->nrv << 8 | k->snrv;
+            if (key != kprev[n])
+                printf("pk f %u g %d kuribo %d clip %d nrv %d snrv %d sstep %d d %.0f\n", game_frame, replay_g, k->row, k->clipped, k->nrv,
+                       k->snrv, k->sstep, vlen(vsub(mario->pos, k->pos)));
+            kprev[n++] = key;
+        }
+        FOR_KIND(i, shoot) {
+            const Inst *in = &insts[i];
+            int row = in->row, n = 0;
+            for (int j = 0; j < i; j++) n += insts[j].shoot;
+            if (!in->shoot || n >= 8) continue;
+            int key = 1 + (row_turn[row] << 8 | row_shown(row) << 4 |
+                           render_clip_judge(&in->head.x, 300.0f, vg_of(row) & VG_IN ? 1e9f : 10000.0f));
+            if (key != sprev[n])
+                printf("ps f %u g %d star %d ph %d shown %d clip %d held %d\n", game_frame, replay_g, row, row_turn[row], row_shown(row),
+                       (key - 1) & 1, row_hold[row]);
+            sprev[n] = key;
+        }
+        if (mario->grounded && mario->land_timer == 0) lt = replay_g;
+        if (replay_g >= 0 && replay_g - lt <= 10 && replay_g - lt >= -10)
+            printf("pw g %d land %d walk %.4f tsi %d clip %s\n", replay_g, mario->land_timer, mario->walk, mario->tsi,
+                   mario_anim && mario_anim->clip_id >= 0 ? sc->clips[mario_anim->clip_id].name : "-");
+    }
+#endif
 #ifdef MLOG_PUT_G /* smg-native's SMG_ORACLE_PUT: at g Mario put there (setPlayerPos) with that player mode (PM_*, its numbers) */
     if (replay_g == MLOG_PUT_G) {
 #ifdef MLOG_PUT_POS
