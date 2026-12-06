@@ -52471,7 +52471,7 @@ static void update_cursor(void)
 #ifndef CATCHUP
     if (sr_was) cur_idle = 0; /* (test builds: always pointing again) */
 #endif
-    sr_was = 0;
+    sr_was = 0; (void)sr_was;
     float x = pad_rx(), y = pad_ry(), k = 6.0f + 10.0f * sqrtf(x * x + y * y), px = cur_x, py = cur_y;
     /* the Wii remote points at the screen or not: here the right stick (or a pointer button) shows the pointer,
      * 300 frames untouched hide it (ponytail: the PS2 stand-in for "not pointing") */

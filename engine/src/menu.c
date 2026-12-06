@@ -1171,7 +1171,7 @@ static void pm_update(void)
  * one asked is set up when it changes (updateMode), none: Base. ponytail: the remote's DPD has no PS2 counterpart:
  * in the screen is the stick pointer pointing (game_cursor: moved, out 300 frames after), its one place a frame the
  * blur's past points, no roll (rotateTest's angle 0) and no rumble going out (the stick pointer idling out is no move
- * of the player's); the 2P pointer sp_ch[1] (no DPDPointerNumber, Transparency), no command stream drawn (SpaceCocoon's aim
+ * of the player's); the 2P pointer sp_ch[1] (no DPDPointerNumber: StarPointerNumber is not decompiled; no Transparency), no command stream drawn (SpaceCocoon's aim
  * line; its hand shown), no nozzle (BigBubble), kinds 2 / 5 (no requester), mRadius (each pointing check keeps its
  * own radius), mShootDisabled */
 enum { SPN_WAIT, SPN_ONREACTION, SPN_GRIP, SPN_HOLD, SPN_HOLDTOUCH, SPN_RELEASE, SPN_OUTSCREEN, SPN_HIDE, SPN_HIDEIMM,
