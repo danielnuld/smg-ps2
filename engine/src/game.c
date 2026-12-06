@@ -45796,8 +45796,7 @@ static void rp_set_info(RopePt *p, V3 target, V3 vel, V3 anchor, float len) /* s
  * (gravity 0.8, x 0.995), Swing(Front / Back)(Start / End) or their Slow forms below 80, SwingWait when still. A jumps
  * off along the swing (up 20-50, across at most 20, at least 15 his way with the stick: TrapezeFrontSpin / BackSpin),
  * FreeInvalid until he lands, 40 frames or 500 off. Its actor camera while held; wind and creak SEs. Its body sensor
- * takes items (ride_item_touch). Its ropes three faces each (tz_rope). ponytail: no shadow
- * (initShadowFromCSV Shadow: its Trapeze.arc rows not read, dropped the rope's length + 1000) */
+ * takes items (ride_item_touch). Its ropes three faces each (tz_rope); its bar's shadow (Shadow.bcsv VolumeBox) */
 #define MAX_TRAPEZES 16
 enum { TZ_STOP, TZ_FREE, TZ_FREEINVALID, TZ_WAIT, TZ_SLIDESTART, TZ_SLIDE, TZ_FSTART, TZ_FEND, TZ_BSTART, TZ_BEND,
        TZ_SFSTART, TZ_SFEND, TZ_SBSTART, TZ_SBEND };
@@ -46063,6 +46062,9 @@ static void draw_trapeze_ropes(void)
             } else { tz_rope(st + n, top, sw, o->stick.side, o->stick.front, (u16)tex); n += 3; }
         }
         render_strips(st, n);
+        /* initShadowFromCSV (Trapeze.arc Shadow.bcsv: VolumeBox 260 x 30 x 30 at the bar, DropStart 50), setShadowDropLength
+         * its rope's length + 1000. ponytail: the box's ground cut as an oval (draw_shadow) */
+        draw_shadow(o->stick.pos, up_at(o->stick.pos, o->up), o->stick.front, 130.0f, 15.0f, 0.0f, 50.0f, o->len + 1000.0f);
     }
 }
 
