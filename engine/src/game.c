@@ -937,6 +937,17 @@ static int cur_idle;                    /* test builds: always pointing */
 /* The 2P star pointer (WPAD_CHAN1, co-star) on the second pad, as the 1P one on the first (update_cursor2) */
 static float cur2_x = 320, cur2_y = 224, cur2_vx, cur2_vy;
 static int cur2_idle = 1000;
+static int test_p2a; /* test builds: the 2P pointer's A held (its pad stood in for: game_test_freeze, game_test_kari_point) */
+static void test_point2(V3 p) /* test builds: the 2P pointer onto p's screen spot, its A held */
+{
+    V3 ce, cw, cu;
+    float fovy;
+    camera_pose(&ce, &cw, &cu, &fovy);
+    V3 fw = vnorm(vsub(cw, ce)), s = vnorm(vcross(fw, cu)), u = vcross(s, fw), to = vsub(p, ce);
+    float z = vdot(to, fw), f = 224.0f / tanf(fovy * 3.14159265f / 360.0f);
+    if (z <= 0) return;
+    cur2_x = 320.0f + f * vdot(to, s) / z; cur2_y = 224.0f - f * vdot(to, u) / z; cur2_idle = 0; test_p2a = 1;
+}
 static int p2_pointing(V3 p, float rad); /* MR::isStarPointerPointing2P: its ray within rad of p */
 static int p2_press(V3 p, float rad);    /* MR::isStarPointerPointing2POnPressButton (A held) */
 static int p2_mario(int trig);           /* MarioActor's target (80 at 80 up) pointed by 2P; trig: with A pressed */
@@ -8010,21 +8021,15 @@ int game_test_meteor(void)
     return -1;
 }
 
-int game_test_freeze(int on) /* test builds: R2 held with the cursor on the first flying bullet */
+int game_test_freeze(int on) /* test builds: the 2P pointer's A held on the first flying bullet */
 {
-    test_r2 = 0;
+    test_p2a = 0;
     if (!on) return 0;
     for (int i = 0; i < nkillers; i++) {
         const Killer *k = &killers[i];
         if (row_turn[k->row] != 1 && row_turn[k->row] != 2) continue;
-        V3 ce, cw, cu;
-        float fovy;
-        camera_pose(&ce, &cw, &cu, &fovy);
-        V3 fw = vnorm(vsub(cw, ce)), s = vnorm(vcross(fw, cu)), u = vcross(s, fw), to = vsub(k->pos, ce);
-        float z = vdot(to, fw), f = 224.0f / tanf(fovy * 3.14159265f / 360.0f);
-        if (z <= 0) continue;
-        cur_x = 320.0f + f * vdot(to, s) / z; cur_y = 224.0f - f * vdot(to, u) / z;
-        test_r2 = 1;
+        test_point2(k->pos);
+        if (!test_p2a) continue;
         return k->row;
     }
     return -1;
@@ -8058,21 +8063,15 @@ int game_test_spidercoin(void) /* spidercoin test: Mario 600 before the first Sp
     return -1;
 }
 
-int game_test_kari_point(int on) /* test builds: R2 with the cursor on the first clinging Karikari */
+int game_test_kari_point(int on) /* test builds: the 2P pointer's A held on the first clinging Karikari */
 {
-    test_r2 = 0;
+    test_p2a = 0;
     if (!on) return 0;
     for (int i = 0; i < nkuribo; i++) {
         const Kuribo *k = &kuribo[i];
         if (k->kind != WALK_KARIKARI || k->phase != 2 || k->state == KURIBO_DEAD) continue;
-        V3 ce, cw, cu;
-        float fovy;
-        camera_pose(&ce, &cw, &cu, &fovy);
-        V3 fw = vnorm(vsub(cw, ce)), s = vnorm(vcross(fw, cu)), u = vcross(s, fw), to = vsub(k->pos, ce);
-        float z = vdot(to, fw), f = 224.0f / tanf(fovy * 3.14159265f / 360.0f);
-        if (z <= 0) continue;
-        cur_x = 320.0f + f * vdot(to, s) / z; cur_y = 224.0f - f * vdot(to, u) / z;
-        test_r2 = 1;
+        test_point2(vsub(k->pos, vmul(k->grav, 25.0f)));
+        if (!test_p2a) continue;
         return k->row;
     }
     return -1;
@@ -51635,7 +51634,7 @@ static void cur_swap(void) /* the 2P pointer in the 1P one's place (cursor_ray, 
     t = cur_vy; cur_vy = cur2_vy; cur2_vy = t;
     int i = cur_idle; cur_idle = cur2_idle; cur2_idle = i;
 }
-static int p2_a_held(void) { return pad2_on() && pad2_held(PAD_CROSS | PAD_R2); }    /* testCorePadButtonA(1) */
+static int p2_a_held(void) { return test_p2a || (pad2_on() && pad2_held(PAD_CROSS | PAD_R2)); } /* testCorePadButtonA(1) */
 static int p2_a_trig(void) { return pad2_on() && pad2_pressed(PAD_CROSS | PAD_R2); } /* testCorePadTriggerA(1) */
 static int p2_pointing(V3 p, float rad)
 {
@@ -51658,6 +51657,7 @@ static int p2_mario(int trig) /* MarioActorSensor: initStarPointerTarget(80, (0,
  * rumbles the first pad (pad.c drives one motor) */
 static void update_cursor2(void)
 {
+    if (test_p2a) return; /* (test builds: test_point2 holds it) */
     if (!pad2_on()) { cur2_idle = 1000; return; } /* isConnectedWPad(1) */
     float x = pad2_rx() + pad2_lx(), y = pad2_ry() + pad2_ly();
     x = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x; y = y < -1.0f ? -1.0f : y > 1.0f ? 1.0f : y;
