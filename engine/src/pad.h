@@ -21,6 +21,7 @@ float pad_rx(void);
 float pad_ry(void);
 /* The second pad (port 1), the 2P star pointer's (co-star): connected, buttons, sticks as the first's. No rumble */
 int pad2_on(void);
+int pad2_rumble(int pattern); /* its rumble (the pad library's actuators on port 1), as pad_rumble */
 int pad2_held(u32 mask);
 int pad2_pressed(u32 mask);
 float pad2_lx(void);
