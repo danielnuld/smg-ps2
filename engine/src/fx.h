@@ -44,6 +44,7 @@ int fx_ocean_tex(int k); /* OceanSphere's face (0) and back (1) textures (tools/
 int fx_ocean_ring_tex(void); /* OceanRingDrawer's Water.bti, its two stages baked (tools/jpa.py) */
 int fx_whirl_tex(void); /* WhirlPoolAccelerator's texture (Whirlpool.bti, its TEV baked), -1 none */
 int fx_rope_tex(void);  /* Trapeze's rope (TrapezeRope.bti), -1 none */
+int fx_cocoon_tex(void); /* SpaceCocoon's stalk (SpaceCocoon.bti), -1 none */
 int fx_marinesnow_tex(void); /* MarineSnow.bti (tools/jpa.py), -1 none */
 int fx_bigbubble_tex(int k); /* BigBubble.arc's env map (0) and rainbow (1) passes (tools/jpa.py), -1 none */
 int fx_creeper_tex(void);    /* Creeper.arc's Stalk.bti (tools/jpa.py), -1 none */
