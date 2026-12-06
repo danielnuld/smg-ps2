@@ -34,7 +34,7 @@ typedef struct {                       /* PoltaArm */
 } PolArm;
 typedef struct { int on, nrv, st, type; V3 pos, vel, ac, a0, x, y, z; int bind; u32 lv; } PolRock;
 typedef struct { int on, nrv, st, inst, br, shown; V3 a4, pos, g, x, y, z; u32 lv; } PolGRock;
-static struct {
+static struct PolState {
     int row, seq, sst, hidden, coins;           /* coins: getDeclareRemnantCoinCount (declareCoin 20) */
     V3 pos, vel, g, U, F, c4, e0, U0, F0;        /* _B4 as its up / front, _C4, _E0, _D0 */
     float ec, scream;                            /* _EC, the scream sensor's radius */
@@ -58,7 +58,9 @@ static struct {
     const char *cam; int cam_f;                  /* its anim camera running */
     int inst0;                                   /* the ground rocks' instances (game_rebind_) */
     const Model *rockm[3], *grm, *grbm, *brm, *abrm, *fom;
-} pol = {.row = -1, .inst0 = -1};
+    char smoke_key[2][4096]; /* pol_draw's DamageSmoke keys (fx_named keeps a row's effect at key + its row: two far apart) */
+} *pol_p; /* from the arena with a Polta placed (pol_init), else NULL: every entry checks it */
+#define pol (*pol_p)
 static const struct { int j; float r, x, y, z; } pol_body_s[4] = {{18, 150, 0, 0, 0}, {3, 320, 100, -20, 0}, {4, 260, 180, 0, 0}, {8, 290, 320, 0, 0}};
 static const struct { int j; float r, x; } pol_arm_s[11] = {{3, 140, 90}, {5, 140, 120}, {7, 240, 220}, {8, 140, 130}, {9, 120, 140}, {12, 140, 130},
                                                             {13, 120, 140}, {16, 140, 130}, {17, 120, 140}, {20, 140, 130}, {21, 120, 140}}; /* s*ArmSensorList */
@@ -480,7 +482,7 @@ static void pol_grock_update(PolGRock *gr, int k)
 }
 static int pol_inst_explosion(int i) /* sendMsgEnemyAttackExplosionToBindedSensor on a ground rock's collision: Break */
 {
-    int k = pol_grock_of_inst(i);
+    int k = pol_p ? pol_grock_of_inst(i) : -1;
     if (k < 0 || !pol.grock[k].on || !pol_grock_break_ok(&pol.grock[k])) return 0;
     pol_grock_break(&pol.grock[k]);
     return 1;
@@ -839,7 +841,7 @@ static int pol_enemy_attack(int s) /* receiveMsgEnemyAttack (isMsgExplosionAttac
 }
 static int pol_explosion(V3 c, float r) /* a BombTeresa's sendMsgEnemyAttackExplosion: Polta's sensors, its rocks */
 {
-    if (pol.row < 0) return 0;
+    if (!pol_p || pol.row < 0) return 0;
     for (int i = 0; i < POL_ROCKS; i++) {
         PolRock *k = &pol.rock[i];
         if (k->on && vlen(vsub(k->pos, c)) < r + 120.0f && pol_rock_explosion_ok(k)) { k->vel = v3(0, 0, 0); pol_rock_generate_kill(k); return 1; }
@@ -850,7 +852,7 @@ static int pol_explosion(V3 c, float r) /* a BombTeresa's sendMsgEnemyAttackExpl
 }
 static int pol_shot(V3 p) /* a star piece: 1 taken (a rock: isMsgStarPieceAttack), 2 reflected (Polta: isMsgStarPieceReflect) */
 {
-    if (pol.row < 0) return 0;
+    if (!pol_p || pol.row < 0) return 0;
     for (int i = 0; i < POL_ROCKS; i++)
         if (pol.rock[i].on && vlen(vsub(pol.rock[i].pos, p)) < 120.0f) { pol.rock[i].vel = v3(0, 0, 0); pol_rock_generate_kill(&pol.rock[i]); return 1; }
     if (!pol_in_battle()) return 0;
@@ -906,7 +908,7 @@ static void pol_attack_sensors(void) /* PoltaBattleLv1 / Lv2 ::attackSensor, its
 }
 
 /* ---- PoltaDemo / the sequencer ---- */
-static int pol_demo(void) { return pol.row >= 0 && (pol.seq == POQ_OPENING || pol.seq == POQ_POWERUP || pol.seq == POQ_DOWN) && !pol.dm.dead && pol.dm.nrv != POD_TRYSTART; }
+static int pol_demo(void) { return pol_p && pol.row >= 0 && (pol.seq == POQ_OPENING || pol.seq == POQ_POWERUP || pol.seq == POQ_DOWN) && !pol.dm.dead && pol.dm.nrv != POD_TRYSTART; }
 static void pol_player_at(const char *name) /* setPlayerPos(GeneralPos) */
 {
     const float *gp = scene_gpos(name);
@@ -1014,7 +1016,7 @@ static void pol_update_models(void) /* every model's clip a frame (calcAnim) */
 }
 static void update_polta(void)
 {
-    if (pol.row < 0 || pol.seq < 0 || !dx_cls_moves("Polta")) return;
+    if (!pol_p || pol.row < 0 || pol.seq < 0 || !dx_cls_moves("Polta")) return;
     const Row *r = &sc->objs[pol.row];
     if (r->zone < MAX_ZONES && zone_low[r->zone]) return; /* (its zone not in yet) */
     pol.g = km_g(pol.pos);
@@ -1067,14 +1069,13 @@ static void update_polta(void)
 }
 static void pol_draw(void)
 {
-    if (pol.row < 0 || pol.seq < 0 || pol.seq == POQ_WAITSTART) return;
+    if (!pol_p || pol.row < 0 || pol.seq < 0 || pol.seq == POQ_WAITSTART) return;
     float b[16];
     pol_base(b);
     if (!pol.hidden) pol_draw_md(pol.m, b, &pol.md, pol.pos);
     if (pol.md.a && pol.md.a->skin) { /* DamageSmoke1 / 2 (Head3) */
-        static char key[2][4096]; /* (fx_named keeps a row's effect at key + its row: two far apart) */
-        if (pol.smoke1) fx_named("Polta", "DamageSmoke1", b, (const float (*)[16])pol.md.a->world, key[0]);
-        if (pol.smoke2) fx_named("Polta", "DamageSmoke2", b, (const float (*)[16])pol.md.a->world, key[1]);
+        if (pol.smoke1) fx_named("Polta", "DamageSmoke1", b, (const float (*)[16])pol.md.a->world, pol.smoke_key[0]);
+        if (pol.smoke2) fx_named("Polta", "DamageSmoke2", b, (const float (*)[16])pol.md.a->world, pol.smoke_key[1]);
     }
     if (pol.br_on) pol_draw_md(pol.brm, b, &pol.br, pol.pos);
     if (pol.fo_on) pol_draw_md(pol.fom, b, &pol.fo, pol.pos);
@@ -1124,6 +1125,7 @@ static void pol_models(const Scene *s) /* its models (the zone's pack brings the
 }
 static void pol_rebind_inst(const Scene *s) /* game_rebind_: PoltaGroundRockHolder's collision parts */
 {
+    if (!pol_p) return;
     pol.inst0 = -1;
     if (pol.row < 0) return;
     pol_models(s);
@@ -1142,8 +1144,10 @@ static void pol_rebind_inst(const Scene *s) /* game_rebind_: PoltaGroundRockHold
 }
 static void pol_init(const Scene *s) /* Polta::init (makeActorAppeared; WaitStart: hideModel, its arms dead) */
 {
-    memset(&pol, 0, sizeof pol); pol.row = -1; pol.inst0 = -1;
     int t = scene_type(s, "Polta");
+    pol_p = t >= 0 && count_type("Polta", 0) ? mem_alloc(MEM_OBJECTS, sizeof pol) : NULL; /* (zeroed) */
+    if (!pol_p) return;
+    pol.row = -1; pol.inst0 = -1;
     for (u32 i = 0; t >= 0 && i < s->nobjs; i++) {
         const Row *r = &s->objs[i];
         if ((int)r->type != t) continue;
@@ -1173,6 +1177,7 @@ static void pol_init(const Scene *s) /* Polta::init (makeActorAppeared; WaitStar
 }
 static void pol_find_bombs(void) /* its BombTeresaHolder: the walker slots made after its row (host -1) */
 {
+    if (!pol_p) return;
     pol.bombs = -1;
     for (int k = 0; pol.row >= 0 && k < nkuribo && pol.bombs < 0; k++) if (kuribo[k].host == -1 && kuribo[k].row == pol.row) pol.bombs = k;
     if (pol.row >= 0 && pol.bombs < 0) { printf("polta: no bomb teresa slots\n"); pol.row = -1; }
@@ -1182,7 +1187,7 @@ static void pol_find_bombs(void) /* its BombTeresaHolder: the walker slots made 
  * once it holds him, set on the body / an arm / the core sensor that takes a hit (test only), till its star */
 int game_test_pol(int frame)
 {
-    if (pol.row < 0) return -1;
+    if (!pol_p || pol.row < 0) return -1;
     const Row *r = &sc->objs[pol.row];
     test_nolost = 1;
     if (frame % 60 == 0)

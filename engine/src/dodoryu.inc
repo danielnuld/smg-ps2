@@ -66,7 +66,7 @@ typedef struct { /* DodoryuStateLv2 */
 } DdLv2;
 #define DD_PIECES 50
 typedef struct { int on, nrv, st, model, cc, cd, shown; float size, fr, m[16]; V3 pos; } DdPiece; /* MogucchiHillPiece */
-static DdPiece ddp[DD_PIECES];
+static DdPiece *ddp; /* [DD_PIECES] from the arena with a Dodoryu placed (dd_init), else NULL: its loops check it */
 static struct { /* DodoryuHill (MogucchiHill) */
     int on, nrv, st, cc, n98, ec, f0, appear; /* _CC, _98, _EC, _F0, mAppearNum */
     float rm[16];                            /* mReserveMtx */
@@ -360,7 +360,7 @@ static void ddh_start(void) { if (!ddh.on) ddh.on = 1; ddh_nrv(H_MOVE); ddh.f0 =
 static void dd_start_hill(void) { ddh.ec = 1; ddh_start(); } /* startHill: startNaturally */
 static void dd_stop_hill(void) { ddh.ec = 2; }              /* stopHill: endNaturally */
 static void dd_stop_hill_force(void) { ddh_nrv(H_WAIT); }  /* stopHillForce: end */
-static void dd_kill_pieces(void) { for (int i = 0; i < DD_PIECES; i++) ddp[i].on = 0; } /* killAllPieces */
+static void dd_kill_pieces(void) { for (int i = 0; ddp && i < DD_PIECES; i++) ddp[i].on = 0; } /* killAllPieces */
 static void ddp_nrv(DdPiece *p, int n) { p->nrv = n; p->st = -1; }
 static void ddp_fx(DdPiece *p) { fx_named("DodoryuHill", "Break", p->m, NULL, NULL); } /* emitEffect Break (its AutoEffect "DodoryuHill") */
 static void ddp_destroy(DdPiece *p) { ddp_fx(p); p->on = 0; } /* destroy */
@@ -405,7 +405,7 @@ static void ddh_update(void)
     }
     V3 mc = dd_mc();
     int hipland = mario->hip == HIP_LAND && mario->hip_t == 0;
-    for (int i = 0; i < DD_PIECES; i++) {
+    for (int i = 0; ddp && i < DD_PIECES; i++) {
         DdPiece *p = &ddp[i];
         if (!p->on) continue;
         int st = ++p->st;
@@ -443,7 +443,7 @@ static void ddh_update(void)
 }
 static int ddh_shot(V3 at) /* a star piece on a piece: SE_EM_MOGHILL_BREAK, destroy */
 {
-    for (int i = 0; i < DD_PIECES; i++) {
+    for (int i = 0; ddp && i < DD_PIECES; i++) {
         DdPiece *p = &ddp[i];
         if (!p->on || (p->nrv == P_CRUMBLE && p->st >= 40) || vlen(vsub(at, p->pos)) > 120.0f * p->size + 30.0f) continue;
         se_start(SE_EM_MOGHILL_BREAK, &p->pos.x); ddp_destroy(p);
@@ -453,7 +453,7 @@ static int ddh_shot(V3 at) /* a star piece on a piece: SE_EM_MOGHILL_BREAK, dest
 }
 static void ddh_eye(V3 eye) /* Dodoryu::attackSensor: its eye sensor's sendMsgEnemyAttack on the pieces (receiveMsgEnemyAttack) */
 {
-    for (int i = 0; i < DD_PIECES; i++) {
+    for (int i = 0; ddp && i < DD_PIECES; i++) {
         DdPiece *p = &ddp[i];
         if (!p->on || (p->nrv == P_CRUMBLE && p->st >= 40) || vlen(vsub(eye, p->pos)) >= 100.0f + 120.0f * p->size) continue;
         p->cd = 1;
@@ -1280,7 +1280,7 @@ static void dd_draw(void)
         draw_skin(dd.lhmd, m, dd.lh);
     }
     if (dd.rbmd && dd.rb && dd.rb->skin) draw_skin(dd.rbmd, dd.rb_m, dd.rb);
-    for (int i = 0; i < DD_PIECES; i++) { /* the hill's pieces: their Lead / Fade at their frame */
+    for (int i = 0; ddp && i < DD_PIECES; i++) { /* the hill's pieces: their Lead / Fade at their frame */
         DdPiece *p = &ddp[i];
         if (!p->on || !p->shown || !dd.hmd[p->model]) continue;
         Anim *a = dd.hp[p->model];
@@ -1299,7 +1299,8 @@ static void dd_draw(void)
 static void dd_init(const Scene *s, const unsigned char *blob) /* Dodoryu::init, initAfterPlacement */
 {
     memset(&dd, 0, sizeof dd); dd.row = -1; dd.rb_talk = -1; dd.mv_next = -1; dd.closed = -1;
-    memset(ddp, 0, sizeof ddp); memset(&ddh, 0, sizeof ddh);
+    ddp = count_type("Dodoryu", 0) ? mem_alloc(MEM_OBJECTS, DD_PIECES * sizeof *ddp) : NULL; /* (zeroed) */
+    memset(&ddh, 0, sizeof ddh);
     int t = scene_type(s, "Dodoryu");
     for (u32 i = 0; t >= 0 && i < s->nobjs; i++) {
         const Row *r = &s->objs[i];

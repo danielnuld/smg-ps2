@@ -1304,7 +1304,11 @@ static struct {
 static struct { int on, n, left; V3 dest, axis, centre, start, dir; } pw;
 static int creeper_try(Player *m), creeper_hold(Player *m);
 static int creeper_ride;
-static void pole_init(void);
+static char *fb_keys; /* update_firebars' fx_keep keys: 32 FireBars of up to 64 balls (game_init: with a FireBar) */
+/* draw-time strips (Strip, render.h) filled and sent by render_strips within one call: draw_oceanspheres, foot_draw,
+ * update_vines, update_creepers share them */
+static Strip strip_scratch[64];
+static void pole_init(void), rbm_alloc(void), sbm_alloc(void), fat_alloc(void), hana_alloc(void), tz_alloc(void), ks_alloc(void), spm_alloc(void), fbub_alloc(void);
 static void dossun_place(Inst *in);
 static int nfbubs = -1; /* the placed FireBubbles (update_fbubs) */
 static int nrbms, nsbms; static const Model *m_jghead, *m_jbhead, *m_rbeam, *m_mogustone, *m_moguhole;
@@ -2085,6 +2089,12 @@ static void *row_table(const char *name, int max, u32 size)
 {
     int n = count_type(name, 0);
     return n ? mem_alloc(MEM_OBJECTS, (u32)(n < max ? n : max) * size) : NULL;
+}
+/* row_table for n entries counted another way (several classes): *cap of them (at most max), NULL for none */
+static void *cap_table(int n, int max, u32 size, int *cap)
+{
+    *cap = n < max ? n : max;
+    return *cap ? mem_alloc(MEM_OBJECTS, (u32)*cap * size) : NULL;
 }
 
 /* a rail from the PATH chunk: {u16 zone, u16 closed, s32 id, u32 npts, u32 nraw, s32 stop_type, s32 pad, f32
@@ -3160,7 +3170,8 @@ void game_init(const Scene *s, const unsigned char *blob)
     scene_blob_g = blob;
     npurple = count_type("PurpleCoin", 0) + count_type("CirclePurpleCoinGroup", 1) + count_type("PurpleRailCoin", 1);
     ngroup_wait = 0; ndone_shown = 0; ncgroups = 0;
-    nfats = 0; test_feed = 0; nsambos = 0; ndrings = -1;
+    fb_keys = count_type("FireBar", 0) ? mem_alloc(MEM_OBJECTS, 32 * 64 * 4) : NULL;
+    nfats = 0; fat_alloc(); test_feed = 0; nsambos = 0; ndrings = -1;
     bnk_alloc();
     sambo_heads = row_table("CocoSambo", MAX_SAMBOS, sizeof(Anim));
     ki_alloc();
@@ -3222,6 +3233,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     tmk_init(s);
     ml_init(s);
     snow_init(s);
+    render_scene_scratch(count_type("MirrorReflectionTwinFallLake", 0) > 0, count_type("SnowFloor", 0) > 0); /* st_mirror_draw, snow_draw */
     gh_reset(); /* GhostPlayer: init at its first update */
     rm_reset(); /* RaceManager: init at its first update (race.inc) */
     for (u32 i = 0; i < s->nobjs; i++)
@@ -3318,8 +3330,8 @@ void game_init(const Scene *s, const unsigned char *blob)
     nfbs = 0; /* FountainBig states */
     nfwind = -1; /* FluffWind rails */
     nfbubs = -1; /* the placed FireBubbles */
-    nrbms = 0;
-    nsbms = 0; nmhills = 0; nprs = 0; wb_ride = -1; memset(wbs, 0, sizeof wbs); ntzs = 0; tz_ride = -1; swr_reset(); nonis = 0; nfprs = 0; nspms = 0; nkss = 0; nebs = 0; nlfs = 0; npls = 0; nfgs = 0; nggs = 0; nsss = 0; ss_ride = -1; ss_reset(); kfires_reset(); nlls = 0; ndls = 0; nebl = 0; nass = 0;
+    nrbms = 0; rbm_alloc(); hana_alloc(); tz_alloc(); ks_alloc(); spm_alloc(); fbub_alloc();
+    nsbms = 0; sbm_alloc(); nmhills = 0; nprs = 0; wb_ride = -1; memset(wbs, 0, sizeof wbs); ntzs = 0; tz_ride = -1; swr_reset(); nonis = 0; nfprs = 0; nspms = 0; nkss = 0; nebs = 0; nlfs = 0; npls = 0; nfgs = 0; nggs = 0; nsss = 0; ss_ride = -1; ss_reset(); kfires_reset(); nlls = 0; ndls = 0; nebl = 0; nass = 0;
     dino_cam = 0;
     foot_num = foot_rot = 0;
     nseesaws = 0;
@@ -10377,7 +10389,7 @@ static void draw_oceanspheres(V3 eye, V3 right, V3 cup)
 
 static void draw_waterplants(void)
 {
-    static Strip st[64];
+    Strip *st = strip_scratch; /* [64] */
     static float angle;
     int ns = 0;
     angle += 0.03f; /* sSwingSpeed */
@@ -13012,7 +13024,7 @@ static void foot_update(void) /* FootPrint::movement */
 
 static void foot_draw(void)
 {
-    static Strip st[FOOT_MAX];
+    Strip *st = strip_scratch; /* [FOOT_MAX] */
     int tex = fx_dinofoot_tex(), ns = 0;
     if (tex < 0) return;
     for (int i = 0; i < foot_num; i++) {
@@ -13714,7 +13726,9 @@ static void update_ota_fire(V3 c)
  * its Body joint (the sensor at its binder's centre) */
 #define MAX_FBUBS 24
 enum { FBP_OFF, FBP_APPEAR, FBP_WAIT, FBP_CHASE, FBP_DOWN, FBP_WAITTOAPPEAR, FBP_REFLECT, FBP_REFLECTLAND, FBP_REFLECTWAIT };
-static struct { int row, nrv, t, act, chase, bind, ground; V3 pos, vel, front, home, hfront, gn; } fbubs[MAX_FBUBS];
+static struct { int row, nrv, t, act, chase, bind, ground; V3 pos, vel, front, home, hfront, gn; } *fbubs; /* [fbubs_cap] (game_init: fbub_alloc) */
+static int fbubs_cap;
+static void fbub_alloc(void) { fbubs = cap_table(count_type("FireBubble", 0), MAX_FBUBS, sizeof *fbubs, &fbubs_cap); }
 static void fbub_fx(int i, const char *name, int keep)
 {
     float m[16];
@@ -13764,7 +13778,7 @@ static void update_fbubs(void)
     if (nfbubs < 0) { /* the placed rows, once a scene */
         int t = scene_type(sc, "FireBubble");
         nfbubs = 0;
-        for (u32 i = 0; t >= 0 && i < sc->nobjs && nfbubs < MAX_FBUBS; i++) {
+        for (u32 i = 0; t >= 0 && i < sc->nobjs && nfbubs < fbubs_cap; i++) {
             const Row *r = &sc->objs[i];
             if ((int)r->type != t) continue;
             V3 x, z;
@@ -16770,7 +16784,9 @@ static struct {
     const char *gal; /* TicoGalaxy: mGalaxyName (getExclamationGalaxyNameFromIndex(_1EC)), NULL for a TicoFat */
     int ring_tk, ring_row, ring_yes; Anim *ring; const Model *ring_md; float ring_m[16]; /* TicoGalaxy's TicoStarRing (mStarRing) */
     u32 mseq; /* class_seq + 1 of the rebind gmd / ring_md and their Anims' skins are of (fat_models) */
-} fats[MAX_FATS];
+} *fats; /* [fats_cap] (game_init: fat_alloc) */
+static int fats_cap;
+static void fat_alloc(void) { fats = cap_table(count_type("TicoFat", 0) + count_type("TicoGalaxy", 0), MAX_FATS, sizeof *fats, &fats_cap); }
 /* The goods' and the star ring's models and skins again after a rebind: a zone swap makes the scene's models and
  * their Skins anew (main.c pend_commit), and an Anim still bound to the old Skin read through freed memory: the
  * console stopped on its NULL in EggStarGalaxy/2 right after the swap that follows launch 13 (#825) */
@@ -16971,7 +16987,7 @@ static void update_ticofat(void)
         while (k < nfats && fats[k].row != in->row) k++;
         const Row *r = &sc->objs[in->row];
         if (k == nfats) { /* TicoFat::init */
-            if (nfats == MAX_FATS) continue;
+            if (nfats >= fats_cap) continue;
             memset(&fats[k], 0, sizeof fats[k]);
             fats[k].row = in->row; nfats++;
             fats[k].total = fats[k].left = r->arg[1] > 0 ? r->arg[1] : 10;
@@ -29686,8 +29702,8 @@ static int vine_hold(Player *m)
 #define MAX_POLES 64
 enum { PO_FREE, PO_FREEINVALID, PO_START, PO_STARTFAST, PO_WAIT, PO_TURNL, PO_TURNR, PO_TURNEND, PO_CLIMB, PO_FALL,
        PO_HSSTART, PO_HSWAIT, PO_HSEND, PO_HSTURN, PO_DEMOAPPEAR };
-static struct { int row, nrv, step, square, nohs, invert; V3 base, top, side, up, front, pos; float height, coord, speed, roty; u32 lv; } poles[MAX_POLES];
-static int npoles;
+static struct { int row, nrv, step, square, nohs, invert; V3 base, top, side, up, front, pos; float height, coord, speed, roty; u32 lv; } *poles; /* [poles_cap] (pole_init, from game_init) */
+static int npoles, poles_cap;
 
 static int pole_class(const char *name)
 {
@@ -29698,7 +29714,10 @@ static int pole_class(const char *name)
 static void pole_init(void)
 {
     npoles = 0; pole_ride = -1;
-    for (u32 i = 0; i < sc->nobjs && npoles < MAX_POLES; i++) {
+    int n = 0;
+    for (u32 i = 0; i < sc->nobjs; i++) n += pole_class(sc->types + 32 * sc->objs[i].type);
+    poles = cap_table(n, MAX_POLES, sizeof *poles, &poles_cap);
+    for (u32 i = 0; i < sc->nobjs && npoles < poles_cap; i++) {
         const Row *r = &sc->objs[i];
         const char *name = sc->types + 32 * r->type;
         if (!pole_class(name)) continue;
@@ -30131,7 +30150,7 @@ static void update_vines(void)
 
 static void draw_vines(void)
 {
-    static Strip st[48];
+    Strip *st = strip_scratch; /* [48] */
     int tex = fx_plantstalk_tex(), ns = 0;
     /* sColorPlusZ ff, sColorPlusX 64, sColorMinusX 96: each face's two, averaged (GS 0x80 = 1) */
     static const u32 face_rgba[3] = {0x80595959u, 0x80656565u, 0x803F3F3Fu};
@@ -30477,7 +30496,7 @@ static void update_creepers(void)
 
 static void draw_creepers(void)
 {
-    static Strip st[48];
+    Strip *st = strip_scratch; /* [48] */
     int tex = fx_creeper_tex(), ns = 0;
     /* sColorPlusZ ff, sColorPlusX 96, sColorMinusX c8: each face's two, averaged (GS 0x80 = 1) */
     static const u32 face_rgba[3] = {0x80656565u, 0x80727272u, 0x80585858u};
@@ -41076,7 +41095,8 @@ typedef struct {
     float pz;                /* mPlayerZ */
     u32 lv;
 } Sls;
-static Sls sls[SLS_MAX];
+static Sls *sls; /* [sls_cap] (sls_scene, from game_init) */
+static int sls_cap;
 static int nsls, sls_a_prev;
 static void sls_set(Sls *s, int n) { s->nrv = n; s->step = -1; }
 static V3 sls_base(const Sls *s) { return sth.pt[s->pt].pos; }    /* *mBasePos */
@@ -41485,7 +41505,8 @@ static void sls_scene(const Scene *s) /* every SpiderAttachPoint: initAfterPlace
 {
     nsls = 0; sls_pad = -1; sls_ride = -1;
     int ty = scene_type(s, "SpiderAttachPoint");
-    for (u32 i = 0; sth.on && ty >= 0 && i < s->nobjs && nsls < SLS_MAX; i++) {
+    sls = cap_table(sth.on ? count_type("SpiderAttachPoint", 0) : 0, SLS_MAX, sizeof *sls, &sls_cap);
+    for (u32 i = 0; sth.on && ty >= 0 && i < s->nobjs && nsls < sls_cap; i++) {
         if ((int)s->objs[i].type != ty) continue;
         Sls *p = &sls[nsls++];
         memset(p, 0, sizeof *p);
@@ -42291,8 +42312,9 @@ static struct {
     float coord;
     const float *rail; u32 rn; int closed;
     u32 lv[2];
-} hanas[MAX_HANAS];
-static int nhanas;
+} *hanas; /* [hanas_cap] (game_init: hana_alloc) */
+static int nhanas, hanas_cap;
+static void hana_alloc(void) { hanas = cap_table(count_type("Hanachan", 0), MAX_HANAS, sizeof *hanas, &hanas_cap); }
 static const Scene *hana_scene;
 static const char *const hn_model[5] = {"HanachanHead", "HanachanBodyS", "HanachanBody", "HanachanBodyS", "HanachanBody"};
 static V3 hn_sensor(const HnPart *p, int i) { return vadd(p->pos, vmul(p->y, i == 1 || i == 3 ? 85.0f : 100.0f)); }
@@ -42797,7 +42819,7 @@ static void update_hanachans(void)
         if ((int)sc->objs[row].type != ty || !row_shown((int)row)) continue;
         int k = -1;
         for (int j = 0; j < nhanas; j++) if (hanas[j].row == (int)row) k = j;
-        if (k < 0) { if (nhanas == MAX_HANAS) continue; k = nhanas++; hn_init(k, (int)row); }
+        if (k < 0) { if (nhanas >= hanas_cap) continue; k = nhanas++; hn_init(k, (int)row); }
         typeof(&hanas[0]) h = &hanas[k];
         if (h->nrv == HN_DEAD) continue;
         if (h->nrv == HN_WALK && vlen(vsub(mario->pos, h->p[2].pos)) > 5000.0f) continue; /* clipped */
@@ -44985,7 +45007,8 @@ static void update_dossuns(void)
  * speed guessed (15); the head's clip end read off its drawn pose (unseen: HopStart 30, HopJump 20 frames) */
 #define MAX_RBEAMERS 64
 enum { RB_WAIT, RB_ATTACK, RB_INTER, RB_HIDE, RB_UP, RB_DOWN, RB_PREOPEN, RB_CLOSE, RB_HOPSTART, RB_HOPWAIT, RB_HOPJUMP, RB_HOPEND, RB_OPEN };
-static struct { int row, nrv, step, alive[3], life[3], hseq, hdrawn, jon, cam, nact, act[4], swboff; float rad[3], br, hry; u32 lv, lvb[3], lvs; const char *hclip; V3 c4; } rbms[MAX_RBEAMERS]; /* hry: JumpGuarder's head rotation Y, act its babies out (mActiveBabies) */
+static struct { int row, nrv, step, alive[3], life[3], hseq, hdrawn, jon, cam, nact, act[4], swboff; float rad[3], br, hry; u32 lv, lvb[3], lvs; const char *hclip; V3 c4; } *rbms; /* [rbms_cap] (game_init: rbm_alloc) */
+static int rbms_cap; /* hry: JumpGuarder's head rotation Y, act its babies out (mActiveBabies) */
 static int jb_cam_owner = -1; /* the beamer whose event camera runs (mIsEventCamera) */
 static void jb_cam_end(int k) /* JumpEmitter::endEventCamera */
 {
@@ -45040,10 +45063,11 @@ static V3 jb_spring(const Inst *in) /* the Jump sensor: the head (at the body's 
     return v3(hm[12] - hm[4] * 100.0f, hm[13] - hm[5] * 100.0f, hm[14] - hm[6] * 100.0f);
 }
 
+static void rbm_alloc(void) { rbms = cap_table(count_type("RingBeamer", 0) + count_type("JumpBeamer", 0) + count_type("JumpGuarder", 0), MAX_RBEAMERS, sizeof *rbms, &rbms_cap); }
 static int rbm_of(int row)
 {
     for (int i = 0; i < nrbms; i++) if (rbms[i].row == row) return i;
-    if (nrbms == MAX_RBEAMERS) return -1;
+    if (nrbms >= rbms_cap) return -1;
     memset(&rbms[nrbms], 0, sizeof rbms[0]);
     rbms[nrbms].row = row; rbms[nrbms].swboff = -1;
     return nrbms++;
@@ -45435,12 +45459,14 @@ void game_beamer_state(void)
 #define MAX_SBEAMERS 64
 enum { SB_NONACTIVE, SB_WAITFAR, SB_SEARCH, SB_WAITNEAR, SB_OPEN, SB_PREPARE, SB_BSTART, SB_BAIM, SB_CLOSE, SB_STOPSTART,
        SB_STOP, SB_STOPOFF, SB_RECOVER, SB_DPDSWOON };
-static struct { int row, nrv, step, init, b2pn; V3 f, up, bstart, bend; float ang, spd; u32 lv, b2plv; } sbms[MAX_SBEAMERS];
+static struct { int row, nrv, step, init, b2pn; V3 f, up, bstart, bend; float ang, spd; u32 lv, b2plv; } *sbms; /* [sbms_cap] (game_init: sbm_alloc) */
+static int sbms_cap;
+static void sbm_alloc(void) { sbms = cap_table(count_type("SearchBeamer", 0), MAX_SBEAMERS, sizeof *sbms, &sbms_cap); }
 
 static int sbm_of(int row)
 {
     for (int i = 0; i < nsbms; i++) if (sbms[i].row == row) return i;
-    if (nsbms == MAX_SBEAMERS) return -1;
+    if (nsbms >= sbms_cap) return -1;
     memset(&sbms[nsbms], 0, sizeof sbms[0]);
     sbms[nsbms].row = row;
     return nsbms++;
@@ -46026,11 +46052,13 @@ static void rp_set_info(RopePt *p, V3 target, V3 vel, V3 anchor, float len) /* s
 #define MAX_TRAPEZES 16
 enum { TZ_STOP, TZ_FREE, TZ_FREEINVALID, TZ_WAIT, TZ_SLIDESTART, TZ_SLIDE, TZ_FSTART, TZ_FEND, TZ_BSTART, TZ_BEND,
        TZ_SFSTART, TZ_SFEND, TZ_SBSTART, TZ_SBEND };
-static struct { int row, nrv, step, init, rev, isf, isb, wasf, wasb, lvl; V3 pos, side, up, front; float len, coord, swing; RopePt stick, hang; u32 lv[2]; } tzs[MAX_TRAPEZES];
+static struct { int row, nrv, step, init, rev, isf, isb, wasf, wasb, lvl; V3 pos, side, up, front; float len, coord, swing; RopePt stick, hang; u32 lv[2]; } *tzs; /* [tzs_cap] (game_init: tz_alloc) */
+static int tzs_cap;
+static void tz_alloc(void) { tzs = cap_table(count_type("Trapeze", 0), MAX_TRAPEZES, sizeof *tzs, &tzs_cap); }
 static int tz_of(int row)
 {
     for (int i = 0; i < ntzs; i++) if (tzs[i].row == row) return i;
-    if (ntzs == MAX_TRAPEZES) return -1;
+    if (ntzs >= tzs_cap) return -1;
     memset(&tzs[ntzs], 0, sizeof tzs[0]);
     tzs[ntzs].row = row;
     return ntzs++;
@@ -46705,11 +46733,13 @@ static void fpr_joints(Inst *in) /* calcJointCannon: Cannon1 turned arg0 about i
  * they lie (evenly from arg1 to the end), and goes at the end. ponytail: the flying pieces are taken at once */
 #define MAX_SPMOTHERS 16
 #define SPM_PIECES 32
-static struct { int row, init, next, n; float coord, at[SPM_PIECES]; u32 lv; } spms[MAX_SPMOTHERS];
+static struct { int row, init, next, n; float coord, at[SPM_PIECES]; u32 lv; } *spms; /* [spms_cap] (game_init: spm_alloc) */
+static int spms_cap;
+static void spm_alloc(void) { spms = cap_table(count_type("StarPieceMother", 0), MAX_SPMOTHERS, sizeof *spms, &spms_cap); }
 static int spm_of(int row)
 {
     for (int i = 0; i < nspms; i++) if (spms[i].row == row) return i;
-    if (nspms == MAX_SPMOTHERS) return -1;
+    if (nspms >= spms_cap) return -1;
     memset(&spms[nspms], 0, sizeof spms[0]);
     spms[nspms].row = row;
     return nspms++;
@@ -46908,11 +46938,21 @@ static void leak_joints(Inst *in) /* initPipeHeight: Top at its height (model sp
 #define MAX_STAIRS 48
 enum { KS_WAITSWITCH, KS_WAITFIRE, KS_WAITFALL, KS_FALL, KS_DISAPPEAR };
 /* reg, fstep, a8, ac: Koopa's registerStair (koopa.inc kst_register): mFireAttackStep, _A8, _AC (its target) */
-static struct { int row, nrv, step, init, reg, fstep, a8, mov; V3 pos, vel, ac; u32 lv; } kss[MAX_STAIRS]; /* mov: requestMovementOn (in a demo) */
+static struct { int row, nrv, step, init, reg, fstep, a8, mov; V3 pos, vel, ac; u32 lv; } *kss; /* mov: requestMovementOn (in a demo); [kss_cap] (game_init: ks_alloc) */
+static int kss_cap;
+static void ks_alloc(void) /* a row of the kstair classes (class_info) each */
+{
+    int n = 0;
+    for (u32 i = 0; i < sc->nobjs; i++) {
+        const char *name = sc->types + 32 * sc->objs[i].type;
+        n += strncmp(name, "KoopaBattleMapStair", 19) == 0 && strcmp(name, "KoopaBattleMapStairTurnAppear") != 0;
+    }
+    kss = cap_table(n, MAX_STAIRS, sizeof *kss, &kss_cap);
+}
 static int ks_of(int row)
 {
     for (int i = 0; i < nkss; i++) if (kss[i].row == row) return i;
-    if (nkss == MAX_STAIRS) return -1;
+    if (nkss >= kss_cap) return -1;
     memset(&kss[nkss], 0, sizeof kss[0]);
     kss[nkss].row = row;
     return nkss++;
@@ -51356,7 +51396,6 @@ static void update_rocks(void)
 static void update_firebars(void)
 {
     V3 c = msens.c;
-    static char fb_keys[32 * 64 * 4]; /* fx_keep keys: 32 FireBars of up to 64 balls */
     int nfb = 0;
     FOR_KIND(i, firebar) {
         Inst *in = &insts[i];
@@ -51365,7 +51404,7 @@ static void update_firebars(void)
         int sticks = r->arg[7] > 0 ? r->arg[7] : 1, balls = r->arg[0] > 0 ? r->arg[0] : 5;
         in->lv[0] = se_level(SE_OJ_LV_FIRE_BAR_CENTER, &in->m[12], in->lv[0]); /* exeWait */
         int fb = nfb++;
-        for (int j = 0; j < sticks && fb < 32; j++)
+        for (int j = 0; j < sticks && fb < 32 && fb_keys; j++)
             for (int k = 0; k < balls; k++) { /* FireBarBall::controlEmitEffect: its FireBarBall within 5000 */
                 V3 p = firebar_ball(in, j, k);
                 if (vlen(vsub(mario->pos, p)) >= 5000.0f || j * balls + k >= 64) continue;
@@ -64636,7 +64675,7 @@ static int lock_count(int kind)
     case LK_KMF: return KM_FIRES;
     case LK_BSB: return bsb.row >= 0 ? BSB_BOMBS : 0;
     case LK_DINO: return dino.row >= 0 ? 2 : 0;
-    case LK_POLROCK: return pol.row >= 0 ? POL_ROCKS : 0;
+    case LK_POLROCK: return pol_p && pol.row >= 0 ? POL_ROCKS : 0;
     case LK_SBP: return sbp.row >= 0 && !sbp.dead;
     case LK_TSPOT: case LK_PUNCH: return ninsts;
     case LK_RABBIT: return gw.on ? gw.nrr : 0;
@@ -69650,7 +69689,7 @@ static int cam_vecreg(unsigned reg, V3 *v)
     if (kp.row >= 0 && kp.vs >= 1 && kp.vs <= 3 && cam_reg_is(reg, koopa[kp.vs], 0)) { *v = kp.b.pos; return 1; } /* KoopaParts: mPosition */
     if (dd.row >= 0 && cam_reg_is(reg, "ドドリュウ", 0)) { *v = vsub(dd.pos, vmul(dd.grav, 150.0f)); return 1; } /* setMtx: _BC (_C8 is never set) */
     if (bsb.row >= 0 && cam_reg_is(reg, "ボスカメムシ", sc->objs[bsb.row].arg[7])) { *v = bsb.pos; return 1; } /* updateCamera: _F8 */
-    if (pol.row >= 0 && cam_reg_is(reg, "ポルタ", sc->objs[pol.row].arg[7])) { *v = pol.pos; return 1; }
+    if (pol_p && pol.row >= 0 && cam_reg_is(reg, "ポルタ", sc->objs[pol.row].arg[7])) { *v = pol.pos; return 1; }
     /* DinoPackun::updateCameraInfo: mCameraVec 300 up its base. ponytail: not blended to the tail's end (_108 by _104) */
     if (dino.row >= 0 && cam_reg_is(reg, dino.vs == 2 ? "ディノパックンVs2" : "ディノパックン", sc->objs[dino.row].arg[7])) {
         *v = vadd(dino.pos, vmul(dino.up, 300.0f));

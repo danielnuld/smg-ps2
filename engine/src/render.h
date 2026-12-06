@@ -88,6 +88,8 @@ void render_screen_captured(void);
 /* MarioActor::drawRasterScroll: the frame so far, rows shifted (needs render_target_reserve(1)) */
 void render_raster_scroll(float amplitude, int period, float wavelength, int t);
 int render_mirror_surface(const Model *md, const float world[16]);
+/* render_mirror_surface's / render_grid's buffers from the arena for this scene (game_init; 0: none, they draw nothing) */
+void render_scene_scratch(int mirror, int grid);
 int render_mirror_plane(const Model *md, const float world[16], float n[3], float p[3]);
 /* a grid of ncols x nrows world vertices (vertex c x nrows + k, uv 0..1 over tex), each moved by k_shift x shift[c],
  * drawn as strips between columns c and c + 1 where col_on[c]; blended, depth written, colour 0xAABBGGRR (0x80 = 1.0)

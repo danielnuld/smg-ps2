@@ -63,10 +63,15 @@ typedef struct {
     NpcReact re; int react;      /* NPCActor's reaction flags; the Reaction nerve's start flags */
     V3 vel; int ground, pno; float boff, mspeed, pspeed; /* PenguinRacer: mVelocity, binded ground, mRailPointNo, its binder's offset, mMoveSpeed, mSpeed */
 } RNpc;
-static RNpc rn[RN_MAX];
-static int nrn;
+static RNpc *rn; /* [rn_cap] (rm_reset, from game_init) */
+static int nrn, rn_cap;
 static int rm_star_appeared; /* StageStateKeeper::mIsPowerStarAppeared */
-static void rm_reset(void) { rm.scene = NULL; rm.on = 0; rm.ctrl_off = 0; rm.bck = NULL; nrn = 0; rm_star_appeared = 0; }
+static void rm_reset(void)
+{
+    rm.scene = NULL; rm.on = 0; rm.ctrl_off = 0; rm.bck = NULL; nrn = 0; rm_star_appeared = 0;
+    rn = cap_table(count_type("TeresaRacer", 0) + count_type("PenguinSkater", 0) + count_type("PenguinRacer", 0) + count_type("PenguinRacerLeader", 0),
+                   RN_MAX, sizeof *rn, &rn_cap); /* (rm_init fills it at the first update) */
+}
 static void rm_note_star(void) { rm_star_appeared = 1; }
 static int star_appeared(void) { return rm_star_appeared; } /* MR::isStageStatePowerStarAppeared */
 static int rm_ctrl_off(void) { return rm.scene == sc && rm.ctrl_off; }
@@ -244,7 +249,7 @@ static void rm_init(void)
             rm.r[rm.n].npc = -1; rm.ord[rm.n] = rm.n; rm.par = rm.n; rm.n++;
             printf("race: RaceRail row %u, race %d %s, rail %d points len %d, best %u" "\n", i, rm.race, rm_struct[rm.race].name,
                    rr_npoints(&rm.rail), (int)rm.rail.len, rm.best);
-        } else if ((int)r->type == tt && tt >= 0 && nrn < RN_MAX && rm.n < RM_MAX) { /* TeresaRacer::init */
+        } else if ((int)r->type == tt && tt >= 0 && nrn < rn_cap && rm.n < RM_MAX) { /* TeresaRacer::init */
             RNpc *t = &rn[nrn];
             memset(t, 0, sizeof *t);
             t->row = (int)i; t->kind = 1; t->id = r->arg[0]; t->k = -1; t->pushed = -1; t->next = -1;
@@ -262,7 +267,7 @@ static void rm_init(void)
             if (!t->dead) { t->ar = rm.n; rm.r[rm.n].npc = nrn; rm.ord[rm.n] = rm.n; rm.n++; } /* entryRacerOthers */
             printf("race: TeresaRacer row %u id %d%s, rail %d points" "\n", i, t->id, t->dead ? " (dead)" : "", rr_npoints(&t->rail));
             nrn++;
-        } else if ((int)r->type == tsk && tsk >= 0 && nrn < RN_MAX) { /* PenguinSkater::init */
+        } else if ((int)r->type == tsk && tsk >= 0 && nrn < rn_cap) { /* PenguinSkater::init */
             RNpc *t = &rn[nrn];
             memset(t, 0, sizeof *t);
             t->row = (int)i; t->pushed = -1; t->next = -1;
@@ -274,7 +279,7 @@ static void rm_init(void)
             sk_init(t, r);
             nrn++;
         } else if (((int)r->type == tpr && tpr >= 0) || ((int)r->type == tpl && tpl >= 0)) { /* PenguinRacer(Leader)::init */
-            if (nrn >= RN_MAX || rm.n >= RM_MAX) continue;
+            if (nrn >= rn_cap || rm.n >= RM_MAX) continue;
             RNpc *t = &rn[nrn];
             memset(t, 0, sizeof *t);
             t->row = (int)i; t->pushed = -1; t->next = -1;
