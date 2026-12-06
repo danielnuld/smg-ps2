@@ -1704,6 +1704,8 @@ static int care_event(int k, u32 v), care_branch(int k, u32 v), care_anime(int k
 static int race_took(int row);                     /* TeresaRacer / PenguinRacerLeader: its TakeOutStar over (race.inc) */
 static int pg_branch(int k, u32 v), pg_event(int k, u32 v); /* PenguinCoach / PenguinStudent talk */
 static int kino_took(int row), kino_event(int k, u32 v); /* Kinopio's power star mode: its TakeOutStar over, its eventFunc */
+static int kino_ride_find(V3 at, float r); /* a ride's Kinopio (its npc sensor taking NPC_EVENT_START), -1 none */
+static void kino_ride_pose(int row, const float m[16], const char *clip, int loop), kino_ride_end(int row, V3 vel);
 static int luigi_scenario(char *stage, int n);    /* the current stage, its scenario */
 /* Skinned placed models (slice.py SKINNED_OBJ): a pool of poses kept by row across rebinds, the class's "wait" clip
  * (else its first) looping unless its behaviour plays another (obj_play). ponytail: 40 at once (instances and walkers), the rest drawn in
@@ -11242,12 +11244,137 @@ static int cocoon_spring(Inst *in)
 static void cursor_ray(V3 *o, V3 *d);
 static int cursor_sees(V3 p, float px);
 static int pointer_a(void);
+static int enemy_attack_breaks(int i, int dry);
+/* SpaceCocoon with Kinopio (smg-native Ride/SpaceCocoon.cpp's isKinopioAttached nerves; PhantomSpaceGraveyardZone's
+ * cocoon, arg3 mIsKinopioCameraFocused, with a Kinopio at it): its attackSensor (150 at its cocoon point) on a
+ * Kinopio's npc body while it has no rider: the Kinopio's Event (kino_ride_find), KinopioWait with it at the cocoon's
+ * top (calcAnim: setBaseTRMtx(mRider, mTopMtx); CocoonWait). updateBindWait: Mario within 3000 (sDistanceBindCancel)
+ * on the ground, the pointer on it and A: the aim (WaitKinopioAimDemo -> KinopioAim: 狙い中, SE_OJ_SPACE_COCOON_DRAG_ST,
+ * the drag SEs and CocoonWait / CocoonStretch by its distance as Mario's); A let go 100 or more off launches it at 60
+ * (sBindAttackSpeed) towards the neutral point (onSwitchA once for mIsKinopioCameraFocused, 攻撃中): KinopioAttack's
+ * first step CocoonFly, SE_SV_KINOPIO_TALK_GLAD_FLY, SE_OJ_SPACE_COCOON_LAUNCH; x 0.98 in its last 90 steps; a map
+ * face after 20 that all take its enemy attack (enemy_attack_breaks) break and it flies on (KinopioAttackSuccess:
+ * stopScene 8), any other or arg0 steps (60) end it: the Kinopio's EventFall with its velocity (endBind).
+ * ponytail: one such cocoon a scene; the demo キノピオ狙い中 not run (Mario not held while it aims); no talk while bound;
+ * the cocoon point's own flight not drawn apart (the model springs back, the Kinopio flies) */
+enum { KC_NONE, KC_WAIT, KC_AIM, KC_ATTACK };
+static struct { const Scene *at; int inst, kino, nrv, t, a_prev, cam; V3 pos, vel; u32 lv[3]; } kcoc;
+static int kcoc_busy(int i) { return kcoc.at == sc && kcoc.inst == i && kcoc.nrv != KC_NONE; }
+static void kcoc_top(const Inst *in, float m[16]) /* mTopMtx: the cocoon point's matrix, unscaled */
+{
+    memcpy(m, in->m, 64);
+    for (int j = 0; j < 12; j++) if (j % 4 != 3) m[j] /= in->s;
+}
+static void kcoc_update(void)
+{
+    if (kcoc.at != sc) { memset(&kcoc, 0, sizeof kcoc); kcoc.at = sc; kcoc.inst = kcoc.kino = -1; }
+    int a = pointer_a(), trig = a && !kcoc.a_prev;
+    kcoc.a_prev = a;
+    if (kcoc.nrv == KC_NONE) { /* attackSensor: a Kinopio at a free cocoon */
+        FOR_KIND(i, cocoon) {
+            Inst *in = &insts[i];
+            if (!in->cocoon || coc.inst == i || coc.wait == i) continue;
+            int k = kino_ride_find(in->head, 150.0f);
+            if (k < 0) continue;
+            kcoc.inst = i; kcoc.kino = k; kcoc.nrv = KC_WAIT; kcoc.t = 0;
+            kcoc.cam = sc->objs[in->row].arg[3] > 0; /* mIsKinopioCameraFocused */
+            fx_named("SpaceCocoon", "Stick", in->m, NULL, NULL); /* emitEffect(mCocoonModel, "Stick") */
+            printf("space cocoon row %d: Kinopio row %d attached%c", in->row, k, 10);
+            break;
+        }
+        return;
+    }
+    Inst *in = &insts[kcoc.inst];
+    const Row *r = &sc->objs[in->row];
+    V3 up = vnorm(v3(in->m0[4], in->m0[5], in->m0[6])), n = cocoon_neutral(in);
+    float m[16];
+    kcoc.t++;
+    if (kcoc.nrv == KC_WAIT) {
+        kcoc_top(in, m);
+        kino_ride_pose(kcoc.kino, m, "cocoonwait", 1);
+        if (vlen(vsub(mario->pos, in->head)) < 3000.0f && mario->grounded && cursor_sees(in->head, 40.0f)) { /* updateBindWait */
+            menu_pointer_request(SPM_BLUESTARREADY);
+            if (trig) { kcoc.nrv = KC_AIM; kcoc.t = 0; cocoon_cam(in, "狙い中"); se_start(SE_OJ_SPACE_COCOON_DRAG_ST, &in->head.x); }
+        }
+        return;
+    }
+    if (kcoc.nrv == KC_AIM) {
+        float dist = vlen(vsub(in->head, n));
+        if (dist >= 100.0f) {
+            float t = fminf((dist - 100.0f) / 400.0f, 1.0f);
+            kcoc.lv[0] = se_level(SE_OJ_LV_SPACE_COCOON_DRAG, &in->head.x, kcoc.lv[0]);
+            if (kcoc.lv[0]) se_volpitch(kcoc.lv[0], 0.7f + 0.3f * t * t, 1.0f + t * t);
+        }
+        if (dist >= 500.0f) kcoc.lv[1] = se_level(SE_OJ_LV_SPACE_COCOON_DRAG3, &in->head.x, kcoc.lv[1]); /* updateHang */
+        else if (dist >= 100.0f) kcoc.lv[2] = se_level(SE_OJ_LV_SPACE_COCOON_DRAG2, &in->head.x, kcoc.lv[2]);
+        if (!a) { /* tryRelease */
+            camera_event_stop();
+            if (dist < 100.0f) { kcoc.nrv = KC_WAIT; kcoc.t = 0; return; }
+            kcoc.vel = vmul(vnorm(vsub(n, in->head)), 60.0f);
+            kcoc.pos = in->head;
+            if (kcoc.cam) { if (r->sw[SW_A] >= 0) sw_set(r, SW_A, 1); kcoc.cam = 0; } /* onSwitchA */
+            in->hvel = v3(0, 0, 0);
+            cocoon_cam(in, "攻撃中");
+            kcoc.nrv = KC_ATTACK; kcoc.t = 0;
+            printf("space cocoon row %d: Kinopio launched from %d off%c", in->row, (int)dist, 10);
+            return;
+        }
+        V3 o, d; /* updateHang: the pointer on the plane, at most 500 off, followed at 0.03 */
+        cursor_ray(&o, &d);
+        float k = vdot(d, up);
+        if (fabsf(k) > 1e-3f) {
+            float t = vdot(vsub(n, o), up) / k;
+            if (t > 0) {
+                V3 p = vadd(o, vmul(d, t)), off = vsub(p, n);
+                if (vlen(off) > 500.0f) p = vadd(n, vmul(vnorm(off), 500.0f));
+                in->head = vadd(vmul(p, 0.03f), vmul(in->head, 0.97f));
+            }
+        }
+        cocoon_place(in);
+        kcoc_top(in, m);
+        kino_ride_pose(kcoc.kino, m, dist > 300.0f ? "cocoonstretch" : dist < 200.0f ? "cocoonwait" : NULL, 1);
+        return;
+    }
+    /* KinopioAttack (t 0 its first step; -1 KinopioAttackSuccess's stopScene step) */
+    int time = r->arg[0] > 0 ? r->arg[0] : 60;
+    if (kcoc.t == -1) scene_stop = 8;
+    if (kcoc.t == 0) {
+        se_start(SE_SV_KINOPIO_TALK_GLAD_FLY, &kcoc.pos.x);
+        se_start(SE_OJ_SPACE_COCOON_LAUNCH, &in->head.x);
+    }
+    if (kcoc.t >= time - 90) kcoc.vel = vmul(kcoc.vel, 0.98f); /* sStepFriction, sBindAttackFrictionRate */
+    V3 c = vadd(kcoc.pos, kcoc.vel), c0 = c, gn, wn;
+    int wall = 0, hit = collide_n(&c, up_at(c, up), 50.0f, &gn, &wn, &wall) || wall;
+    if (hit && kcoc.t > 20) { /* tryAttackMap */
+        Hit h[8];
+        int nh = kcl_query(c0, 50.0f, h, 8), ok = nh > 0;
+        for (int k = 0; k < nh && ok; k++) ok = h[k].inst >= 0 && enemy_attack_breaks(h[k].inst, 1);
+        if (ok) {
+            for (int k = 0; k < nh; k++) enemy_attack_breaks(h[k].inst, 0);
+            game_rebind();
+            kcoc.pos = c0; kcoc.t = -2;
+            return;
+        }
+    }
+    kcoc.pos = c;
+    V3 fly = vlen(kcoc.vel) > 1e-3f ? vnorm(vmul(kcoc.vel, -1.0f)) : up; /* its up against its flight, front the cocoon's up */
+    basis_matrix(m, kcoc.pos, fly, up, 0);
+    kino_ride_pose(kcoc.kino, m, kcoc.t <= 0 ? "cocoonfly" : NULL, 0);
+    if ((hit && kcoc.t > 20) || kcoc.t >= time) { /* endBind(0, false) */
+        camera_event_stop();
+        kino_ride_end(kcoc.kino, hit ? v3(0, 0, 0) : kcoc.vel);
+        printf("space cocoon row %d: Kinopio's flight ends (%s) at %d%c", in->row, hit ? "hit" : "time", kcoc.t, 10);
+        kcoc.nrv = KC_NONE; kcoc.inst = kcoc.kino = -1;
+    }
+}
 static void update_cocoons(void)
 {
-    menu_pointer_stream((coc.inst >= 0 && coc.phase == 2) || sls_pad >= 0); /* BindAim: tryStartStarPointerCommandStream .. its end (and SlingShooter's) */
+    kcoc_update();
+    menu_pointer_stream((coc.inst >= 0 && coc.phase == 2) || sls_pad >= 0 || (kcoc.at == sc && kcoc.nrv == KC_AIM)); /* BindAim: tryStartStarPointerCommandStream .. its end (and SlingShooter's) */
     FOR_KIND(i, cocoon) {
         Inst *in = &insts[i];
         if (!in->cocoon) continue;
+        if (kcoc_busy(i) && kcoc.nrv == KC_AIM) continue; /* the aim moves it */
         if (coc.wait == i) { /* FreeInvalid */
             V3 b = vadd(in->head, vmul(vnorm(v3(in->m0[4], in->m0[5], in->m0[6])), 100.0f));
             if (vlen(vsub(mario->pos, b)) > 300.0f || mario->grounded) coc.wait = -1;
@@ -11271,7 +11398,7 @@ static int cocoon_try(Player *m)
     if (coc.inst >= 0 || m->grounded || m->launch >= 0) return 0;
     FOR_KIND(i, cocoon) {
         Inst *in = &insts[i];
-        if (!in->cocoon || coc.wait == i) continue;
+        if (!in->cocoon || coc.wait == i || kcoc_busy(i)) continue; /* (its Kinopio rides it) */
         V3 up = vnorm(v3(in->m0[4], in->m0[5], in->m0[6])), b = vadd(in->head, vmul(up, 100.0f));
         if (!mario_rush_near(b, 200.0f)) continue; /* its Bind (200, 100 up) */
         coc.inst = i; coc.phase = 1; coc.t = 0;
@@ -39847,8 +39974,12 @@ static int spider_coin_web(u32 row, V3 *p, V3 *up) /* 1 bound: p its point, up -
  * the pointer on the web's plane (0.1 a frame, at most 300 from its neutral point); A let go 100 or more off launches
  * it and Mario at 45 towards the neutral point (Attack: 120 frames or a map plane against its velocity, after 10);
  * what its attack sensor (100) hits takes ACTMES_SLING_SHOOT_ATTACK (sls_attack_hit: TombSpider's parts).
- * ponytail: the Kinopio rider paths (mIsKinopioAttached: attackSensor's npc sensor bind, SlingShooter.cpp:309-318,
- * the CocoonLand / CocoonStretch / talk messages), the 2P pointer (mPadChannel 1, CS_DPD_HIT), the drag level SE's
+ * A point with mIsKinopioCameraFocused (arg3) binds a Kinopio its npc sensor (150) meets while free (attackSensor:
+ * mIsKinopioAttached, s->kino; kino_ride_*): it rides it (CocoonLand, SpiderCocoonWait, CocoonStretch in the aim,
+ * SE_SV_KINOPIO_TALK_GLAD_FLY at the launch, SE_SV_KINOPIO_TRAMPLED on a map face), Mario's rush on it only shakes
+ * the web (SE_OJ_SPIDER_THREAD_BOUND_L, the Kinopio's SE_SV_KINOPIO_POINTING), its endBind drops the Kinopio
+ * (NPC_EVENT_END: EventFall), FreeInvalid then waits 30 steps only.
+ * ponytail: the Kinopio's talk while bound (NPC_EVENT_TALK_ENABLE / DISABLE), the 2P pointer (mPadChannel 1, CS_DPD_HIT), the drag level SE's
  * volume (startLevelSound's 0-100), the event cameras' target (CameraTargetMtx at mNeutralPos: the player here),
  * map parts taking its enemy attack (tryAttackMap's sendMsgEnemyAttack / ACTMES_IS_BROKEN: the map never breaks),
  * the shadow (initShadowVolumeSphere 100) */
@@ -39859,6 +39990,7 @@ typedef struct {
     int row, pt, part;       /* its web point (mBasePos sth.pt[pt].pos, mNeutralPos .base) and part (mUp .up) */
     int nrv, step, kcam;     /* kcam: mIsKinopioCameraFocused (arg3) */
     int bound, last_dmg, pass, nplane;
+    int kino, kwas;          /* mIsKinopioAttached's rider (its Kinopio row, -1 none); kwas: it was (FreeInvalid) */
     V3 pos, vel, avel, ptr;  /* mPosition, mVelocity, mAttackVelocity, mPointerPos */
     V3 bx, by, bz;           /* mBaseMtx's axes */
     V3 plane[2];             /* the binder's planes this frame (getBindedPlaneNormal) */
@@ -39923,6 +40055,13 @@ static void sls_player_end(int damage) /* endBindAndPlayerJump(this, 0, 0) / end
 static void sls_end_bind(int i) /* endBind */
 {
     Sls *s = &sls[i];
+    if (s->kino >= 0) { /* the rider's z: the web's (ponytail: less sNpcSensorPosOffsetZ), ACTMES_NPC_EVENT_END */
+        float m[16];
+        sls_mtx(s, m); m[14] = sth_pos_z();
+        kino_ride_pose(s->kino, m, NULL, 0);
+        kino_ride_end(s->kino, v3(0, 0, 0));
+        s->kino = -1; s->kwas = 1;
+    }
     s->vel = v3(0, 0, 0); /* deleteEffect(mRider, "SpaceCocoonBlur"): sls_hold keeps it only in Attack */
     if (sls_ride == i) sls_ride = -1;
     s->bound = 0; /* offBind */
@@ -39968,7 +40107,8 @@ static int sls_update_wait(int i, int trig) /* updateWait */
     if (sls_pad == i) {
         if (!sth_send_msg(STH_HANG_START, s->row)) { sls_end_cmd(i); return 0; }
         sth_cursor_plane(sls_neutral(s), v3(0, 0, 1.0f), &s->ptr);
-        sls_cam_end(); sls_cam(s, "プレーヤー射出者[狙い中]");
+        if (s->kino < 0) { sls_cam_end(); sls_cam(s, "プレーヤー射出者[狙い中]"); }
+        else if (s->kcam) sls_cam(s, "キノピオ射出者[狙い中]"); /* startEventCameraNoTarget */
         sls_set(s, SL_AIM);
         return 1;
     }
@@ -39994,6 +40134,12 @@ static void sls_update_hang(Sls *s) /* updateHang */
     if (vlen(vsub(f, n)) > 300.0f) f = vadd(n, vmul(vnorm(vsub(s->ptr, n)), 300.0f)); /* sAimDistanceMax */
     V3 p = vadd(vmul(f, 0.1f), vmul(s->pos, 0.9f)); /* sAimFollowRate */
     s->vel = vsub(p, s->pos);
+    if (s->kino >= 0) { /* (mIsKinopioAttached: CocoonStretch both near and far, as SlingShooter.cpp:562-585) */
+        float m[16];
+        sls_mtx(s, m);
+        kino_ride_pose(s->kino, m, dist < 200.0f || dist > 300.0f ? "cocoonstretch" : NULL, 1);
+        return;
+    }
     if (dist < 200.0f && !m_clip_is("spidercocoonwait")) sls_bck("spidercocoonwait", 10);       /* sAimDistanceToWait */
     if (dist > 300.0f && !m_clip_is("spidercocoonstretch")) sls_bck("spidercocoonstretch", 10); /* sAimDistanceToStretch */
 }
@@ -40004,7 +40150,8 @@ static int sls_try_release(int i, int a) /* tryRelease */
     if (vlen(vsub(s->pos, sls_neutral(s))) < 100.0f) { /* sAimDistanceMin */
         sth_send_msg(STH_HANG_END, s->row);
         sls_end_cmd(i);
-        sls_cam_end(); sls_cam(s, "プレーヤー射出者[ウェイト]");
+        sls_cam_end();
+        if (s->kino < 0) sls_cam(s, "プレーヤー射出者[ウェイト]");
         sls_set(s, SL_WAIT);
         return 1;
     }
@@ -40018,9 +40165,15 @@ static int sls_try_release(int i, int a) /* tryRelease */
     s->bx = vnorm(vcross(up, front)); s->by = up; s->bz = front;
     sls_fx(s, "Stick");
     sls_se(s, SE_OJ_SPACE_COCOON_LAUNCH);
-    sls_bck("cocoonfly", -1);
-    sls_cam_end(); sls_cam(s, "プレーヤー射出者[攻撃中]");
-    mario_se(SE_PV_JUMP_JOY); /* validatePlayerSensor: Mario's sensors stay on here */
+    if (s->kino < 0) {
+        sls_bck("cocoonfly", -1);
+        sls_cam_end(); sls_cam(s, "プレーヤー射出者[攻撃中]");
+        mario_se(SE_PV_JUMP_JOY); /* validatePlayerSensor: Mario's sensors stay on here */
+    } else {
+        Inst *k = row_inst(s->kino);
+        if (k) se_start(SE_SV_KINOPIO_TALK_GLAD_FLY, &k->m[12]);
+        if (s->kcam) sls_cam_end(); /* endEventCamera キノピオ射出者[狙い中] */
+    }
     if (s->kcam) {
         const Row *r = &sc->objs[s->row];
         if (r->sw[SW_A] >= 0) sw_set(r, SW_A, 1);
@@ -40037,7 +40190,10 @@ static int sls_try_attack_map(Sls *s) /* tryAttackMap */
     for (int k = 0; k < s->nplane; k++) {
         if (vdot(s->vel, s->plane[k]) > 0.0f) continue;
         camera_shake(SHAKE_NORMAL);
-        mario_se(SE_PV_DAMAGE_S); mario_se(SE_PM_LAND_HEAVY); /* the map takes no enemy attack and is never broken */
+        if (s->kino >= 0) { /* (on the rider) */
+            Inst *k = row_inst(s->kino);
+            if (k) { se_start(SE_SV_KINOPIO_TRAMPLED, &k->m[12]); se_start(SE_PM_LAND_HEAVY, &k->m[12]); }
+        } else { mario_se(SE_PV_DAMAGE_S); mario_se(SE_PM_LAND_HEAVY); } /* the map takes no enemy attack and is never broken */
         ok = 0;
     }
     return !ok;
@@ -40048,6 +40204,7 @@ static int sls_enemy_attack(int i)
 {
     Sls *s = &sls[i];
     if (s->nrv != SL_LAND && s->nrv != SL_WAIT && s->nrv != SL_AIM && s->nrv != SL_ATTACK) return 0;
+    if (s->kino >= 0) return 1; /* (!mIsKinopioAttached only) */
     if (s->nrv == SL_AIM) sth_send_msg(STH_HANG_END, s->row);
     sls_end_cmd(i);
     sls_cam_end();
@@ -40064,8 +40221,7 @@ static int sls_enemy_attack(int i)
 static void sls_attack_hit(int i, int broken, int pass, int last, int cocoon, V3 at)
 {
     Sls *s = &sls[i];
-    if (sls_ride != i || s->nrv != SL_ATTACK) return;
-    (void)cocoon; /* !mIsKinopioAttached: SE_BM_TSPIDER_BOUND either way */
+    if ((sls_ride != i && s->kino < 0) || s->nrv != SL_ATTACK) return;
     if (broken) {
         sls_fx_hit(s, at, NULL); /* emitNullEffect */
         s->avel = s->vel; s->vel = v3(0, 0, 0);
@@ -40074,7 +40230,8 @@ static void sls_attack_hit(int i, int broken, int pass, int last, int cocoon, V3
         return;
     }
     sls_fx_hit(s, at, "InvalidHitMark"); /* emitHitEffect */
-    sls_se(s, SE_BM_TSPIDER_BOUND);
+    if (s->kino < 0 || !cocoon) sls_se(s, SE_BM_TSPIDER_BOUND);
+    if (s->kino >= 0) { sls_end_bind(i); return; }
     sls_bck("wallhit", -1);
     sls_cam_end();
     sls_player_end(0);
@@ -40083,7 +40240,7 @@ static void sls_attack_hit(int i, int broken, int pass, int last, int cocoon, V3
 /* its attack sensor (ATYPE_SPRING_ATTACKER, 100 at mPosition) while Mario flies on it (Attack): 1 and where */
 static int sls_attacking(int i, V3 *at, float *rad)
 {
-    if (i < 0 || i >= nsls || sls_ride != i || sls[i].nrv != SL_ATTACK) return 0;
+    if (i < 0 || i >= nsls || (sls_ride != i && sls[i].kino < 0) || sls[i].nrv != SL_ATTACK) return 0;
     *at = sls[i].pos; *rad = 100.0f;
     return 1;
 }
@@ -40095,6 +40252,10 @@ static void sls_msg(int msg) /* receiveOtherMsg, to every SpiderAttachPoint */
         const Row *r = &sc->objs[s->row];
         if (msg == SLM_BATTLE_START) { /* remove the camera area on battle start */
             if (s->kcam && r->sw[SW_A] >= 0) { s->kcam = 0; sw_set(r, SW_A, 1); }
+            continue;
+        }
+        if (s->kino >= 0) { /* mIsKinopioAttached: only TOMB_SPIDER_DEMO_START in Aim (back to Wait) */
+            if (msg == SLM_DEMO_START && s->nrv == SL_AIM) { sls_end_cmd(i); s->bound = 0; sth_send_msg(STH_HANG_END, s->row); sls_set(s, SL_WAIT); }
             continue;
         }
         if (s->nrv == SL_LAND || s->nrv == SL_WAIT) { if (sls_ride == i) sls_cancel_wait(i); continue; }
@@ -40118,8 +40279,16 @@ static int sls_try(Player *m) /* Mario's sensor touching its bind sensor: ACTMES
     if (!sth.on || sls_ride >= 0) return 0;
     for (int i = 0; i < nsls; i++) {
         Sls *s = &sls[i];
-        if (s->nrv != SL_FREE) continue; /* FreeInvalid refuses it; the rest have their rider */
         V3 b = v3(s->pos.x, s->pos.y, sth_pos_z()); /* updateHitSensor: the web's Z */
+        if (s->kino >= 0 && s->nrv != SL_FREEINVALID) { /* mIsKinopioAttached: he only touches the web */
+            if (mario_rush_near(b, 80.0f) && sth_touch_actor(m->pos, vadd(m->hvel, vmul(m->up, m->vup)))) {
+                Inst *k = row_inst(s->kino);
+                sls_se(s, SE_OJ_SPIDER_THREAD_BOUND_L);
+                if (k) se_start(SE_SV_KINOPIO_POINTING, &k->m[12]);
+            }
+            continue;
+        }
+        if (s->nrv != SL_FREE) continue; /* FreeInvalid refuses it; the rest have their rider */
         if (!mario_rush_near(b, 80.0f)) continue;
         sth_touch_actor(m->pos, vadd(m->hvel, vmul(m->up, m->vup)));
         sls_start_bind(i);
@@ -40151,31 +40320,42 @@ static void update_sls(void)
         switch (s->nrv) {
         case SL_FREE: /* exeFree */
             s->pos = sls_base(s);
+            if (s->kcam && sls_ride != i && (s->kino = kino_ride_find(s->pos, 150.0f)) >= 0) { /* attackSensor: its npc sensor (150) on a Kinopio: startBind */
+                Inst *k = row_inst(s->kino);
+                s->pz = k ? k->m[14] : s->pos.z;
+                sls_actor_mtx(s);
+                sls_set(s, SL_LAND);
+                printf("SpiderAttachPoint %d: Kinopio row %d bound%c", s->row, s->kino, 10);
+                break;
+            }
             if (sls_ride >= 0 && !s->kcam) sls_set(s, SL_FREEINVALID); /* isPlayerInBind */
             break;
         case SL_FREEINVALID:
             s->pos = sls_base(s);
             if (sls_ride >= 0 && !s->kcam) sls_set(s, SL_FREEINVALID); /* exeFree: setNerve again while Mario is bound */
-            if (s->step > 30 && mario->grounded) sls_set(s, SL_FREE); /* sStepFreeInvalid, isOnGroundPlayer */
+            if (s->step > 30 && (s->kwas || mario->grounded)) { s->kwas = 0; sls_set(s, SL_FREE); } /* sStepFreeInvalid, mIsKinopioAttached || isOnGroundPlayer */
             break;
         case SL_LAND:
+            if (s->kino >= 0) { float m[16]; sls_mtx(s, m); kino_ride_pose(s->kino, m, "cocoonland", 0); s->vel = v3(0, 0, 0); sls_set(s, SL_WAIT); break; } /* startBckWithInterpole(mRider, CocoonLand) */
             if (s->step == 0) { sls_bck("spidercocoonland", 1); sls_cam(s, "プレーヤー射出者[ウェイト]"); s->vel = v3(0, 0, 0); }
             if (sls_update_wait(i, trig)) break;
             if (!mario_anim || mario_anim->done) { sls_set(s, SL_WAIT); break; } /* isBckStopped(mRider) */
             if (s->step > 10) sls_try_cancel(i); /* sStepToEnableBindCancel */
             break;
         case SL_WAIT:
-            if (s->step == 0) sls_bck("spidercocoonwait", -1);
-            if (!sls_update_wait(i, trig)) sls_try_cancel(i);
+            if (s->step == 0 && s->kino < 0) sls_bck("spidercocoonwait", -1);
+            if (s->step == 0 && s->kino >= 0) { float m[16]; sls_mtx(s, m); kino_ride_pose(s->kino, m, "spidercocoonwait", 1); } /* startBck(mRider) */
+            if (!sls_update_wait(i, trig) && s->kino < 0) sls_try_cancel(i);
             break;
         case SL_AIM: {
-            if (s->step == 0) { mario_se(SE_PV_CATCH); s->bound = 1; sls_se(s, SE_OJ_SPACE_COCOON_ATTACH); } /* onBind */
+            if (s->step == 0) { if (s->kino < 0) mario_se(SE_PV_CATCH); s->bound = 1; sls_se(s, SE_OJ_SPACE_COCOON_ATTACH); } /* onBind */
             float d = vlen(vsub(s->pos, sls_neutral(s)));
             if (d >= 100.0f) { float at[3] = {s->pos.x, s->pos.y, s->pos.z}; s->lv = se_level(SE_OJ_LV_SPACE_COCOON_DRAG, at, s->lv); }
             if (sls_try_release(i, a)) break;
             if (!a) { /* (tryRelease has taken every A let go) */
                 sls_end_cmd(i);
-                sls_cam_end(); sls_cam(s, "プレーヤー射出者[ウェイト]");
+                sls_cam_end();
+                if (s->kino < 0) sls_cam(s, "プレーヤー射出者[ウェイト]");
                 s->bound = 0;
                 sth_send_msg(STH_HANG_END, s->row);
                 sls_set(s, SL_WAIT);
@@ -40188,8 +40368,7 @@ static void update_sls(void)
             if (sls_try_attack_map(s) || s->step == 120) { /* sStepBindAttack */
                 printf("SpiderAttachPoint %d: flight ends at %d (%s), Mario at %.0f %.0f %.0f\n", s->row, s->step,
                        s->step == 120 ? "time" : "map", s->pos.x, s->pos.y, s->pos.z);
-                sls_cam_end();
-                sls_player_end(0);
+                if (s->kino < 0) { sls_cam_end(); sls_player_end(0); }
                 sls_end_bind(i);
             }
             break;
@@ -40198,9 +40377,7 @@ static void update_sls(void)
             if (s->step == 1) { scene_stop = s->last_dmg ? 30 : 15; s->last_dmg = 0; } /* sStepToStopScene: sStepStopSceneLastDamage / AttackSuccess */
             if (s->step == 2) {
                 if (s->pass) { s->vel = s->avel; s->pass = 0; sls_set(s, SL_ATTACK); break; }
-                sls_cam_end();
-                sls_bck("airrotation", -1);
-                sls_player_end(0);
+                if (s->kino < 0) { sls_cam_end(); sls_bck("airrotation", -1); sls_player_end(0); }
                 sls_end_bind(i);
             }
             break;
@@ -40222,6 +40399,7 @@ static void update_sls(void)
         else { V3 x, y, z; Sls t = *s; sls_calc_base(s, &x, &y, &z); t.bx = x; t.by = y; t.bz = z; t.pos = sls_base(s); sls_mtx(&t, m); }
         Inst *in = row_inst(s->row);
         if (in) memcpy(in->m, m, 64);
+        if (s->kino >= 0) { sls_actor_mtx(s); float km[16]; sls_mtx(s, km); kino_ride_pose(s->kino, km, NULL, 0); } /* calcAnim: updateActorMtx, setBaseTRMtx(mRider) */
     }
 }
 static void sls_scene(const Scene *s) /* every SpiderAttachPoint: initAfterPlacement (startActorBindToSpiderThread) */
@@ -40234,6 +40412,7 @@ static void sls_scene(const Scene *s) /* every SpiderAttachPoint: initAfterPlace
         memset(p, 0, sizeof *p);
         p->row = (int)i;
         p->kcam = s->objs[i].arg[3] != -1 ? s->objs[i].arg[3] : 0; /* getJMapInfoArg3NoInit */
+        p->kino = -1;
         sth_start_actor_bind((int)i, row_pos(&s->objs[i]), v3(0, 0, 0), &p->pt, &p->part);
         p->pos = sls_base(p);
         sls_calc_base(p, &p->bx, &p->by, &p->bz);
@@ -54720,6 +54899,89 @@ static int kino_event(int k, u32 v)
     if (g->n != 3) { g->n = 3; g->st = 0; printf("kinopio row %d: TakeOutStar%c", row, 10); }
     return 0;
 }
+/* Kinopio::receiveOtherMsg's event nerves for a SpaceCocoon / SlingShooter rider (smg-native NPC/Kinopio.cpp:536-563,
+ * 475-505): NPC_EVENT_START (the ride's attackSensor on its npc body, 50 x 1.2 at 60 x 1.2 up): Event, its base matrix
+ * the ride's each frame (calcAnim: setBaseTRMtx(mRider, mBaseMtx)) and its clip the ride's (startBck mRider);
+ * NPC_EVENT_END: EventFall with the ride's velocity, gravity x 0.6 (sFallGravity) then x 0.98 (sFallFrictionRate) a
+ * frame, a wall or roof stops it, on the ground after 3 steps (sLandingTime) it stands up (turnQuatYDirRate -gravity, 1)
+ * and Waits; 180 steps in the air: killed (tryCancelEvent). gap n 5 Event, 6 EventFall (u its velocity).
+ * ponytail: no talk while bound (EventAndTalk: tryTalkRequest, within 600) nor tryForwardNode at the landing (its
+ * talk is a placed Kinopio's once down); no faceToPlayer while it falls */
+static struct { int row; float m[16]; const char *clip; int loop; } kride[4];
+static const Scene *kride_sc;
+static int kride_slot(int row, int make)
+{
+    if (kride_sc != sc) { kride_sc = sc; for (int k = 0; k < 4; k++) kride[k].row = -1; }
+    for (int k = 0; k < 4; k++) if (kride[k].row == row) return k;
+    if (!make) return -1;
+    for (int k = 0; k < 4; k++) if (kride[k].row < 0) { kride[k].row = row; kride[k].clip = NULL; return k; }
+    return -1;
+}
+static int kino_ride_find(V3 at, float r)
+{
+    int ty = scene_type(sc, "Kinopio");
+    for (u32 i = 0; ty >= 0 && i < sc->nobjs; i++) {
+        const Row *q = &sc->objs[i];
+        if ((int)q->type != ty || row_dead[i] || !row_shown((int)i) || kride_slot((int)i, 0) >= 0) continue;
+        GapSt *g = gap_st((int)i);
+        if (g->n >= 5) continue; /* (an event of its own already) */
+        V3 p = row_pos(q), up = up_at(p, v3(0, 1.0f, 0)), body = vadd(p, vmul(up, 60.0f));
+        if (vlen(vsub(body, at)) > r + 60.0f) continue;
+        g->n = 5; g->st = 0; /* NPC_EVENT_START: offRootNodeAutomatic, Event */
+        kride_slot((int)i, 1);
+        printf("kinopio row %d: Event (a ride's rider)%c", (int)i, 10);
+        return (int)i;
+    }
+    return -1;
+}
+static void kino_ride_pose(int row, const float m[16], const char *clip, int loop)
+{
+    int k = kride_slot(row, 0);
+    if (k < 0) return;
+    memcpy(kride[k].m, m, 64);
+    if (clip) { kride[k].clip = clip; kride[k].loop = loop; }
+}
+static void kino_ride_end(int row, V3 vel)
+{
+    int k = kride_slot(row, 0);
+    if (k < 0) return;
+    GapSt *g = gap_st(row);
+    g->n = 6; g->st = 0; g->u = vel; /* NPC_EVENT_END: EventFall */
+    g->p = v3(kride[k].m[12], kride[k].m[13], kride[k].m[14]); g->v.y = 1.0f;
+    kride[k].row = -1;
+    printf("kinopio row %d: EventFall%c", row, 10);
+}
+static int kinopio_event_nerve(Inst *in) /* 1 while Event / EventFall hold it */
+{
+    GapSt *g = gap_st(in->row);
+    if (g->n == 5) {
+        int k = kride_slot(in->row, 0);
+        if (k < 0) return 1;
+        for (int j = 0; j < 16; j++) in->m[j] = kride[k].m[j] * (j % 4 != 3 && j < 12 ? in->s : 1.0f);
+        if (kride[k].clip) obj_play(in, kride[k].clip, kride[k].loop, 0);
+        return 1;
+    }
+    if (g->n != 6) return 0;
+    V3 up = up_at(g->p, v3(in->m[4], in->m[5], in->m[6])), hp, n;
+    g->u = vmul(vadd(g->u, vmul(up, -0.6f)), 0.98f); /* calcGravity: sFallGravity, sFallFrictionRate */
+    int on = 0;
+    if (kcl_line(vadd(g->p, vmul(up, 30.0f)), vadd(g->p, g->u), &hp, &n, NULL)) {
+        if (vdot(n, up) > 0.5f) { g->p = hp; on = 1; g->u = v3(0, 0, 0); }
+        else g->u = v3(0, 0, 0); /* isBindedWall / isBindedRoof */
+    } else g->p = vadd(g->p, g->u);
+    in->m[12] = g->p.x; in->m[13] = g->p.y; in->m[14] = g->p.z;
+    g->st++;
+    if (!on && g->st > 180) { row_kill(in->row); g->n = 2; printf("kinopio row %d: killed in its fall%c", in->row, 10); return 1; } /* tryCancelEvent */
+    if (on && g->st > 3) { /* sLandingTime: upright, Wait */
+        V3 f = vnorm(vtangent(v3(in->m[8], in->m[9], in->m[10]), up));
+        if (vlen(f) < 0.5f) f = vnorm(vtangent(v3(0, 0, 1.0f), up));
+        basis_matrix(in->m, g->p, up, f, 0);
+        for (int j = 0; j < 12; j++) if (j % 4 != 3) in->m[j] *= in->s;
+        g->n = 2; g->st = 0;
+        printf("kinopio row %d: landed, Wait%c", in->row, 10);
+    }
+    return 1;
+}
 static int kinopio_nerve(Inst *in, int talking) /* 1 while Escape / TakeOutStar hold it */
 {
     const Row *r = &sc->objs[in->row];
@@ -54770,6 +55032,7 @@ static void update_npc_turn(void) /* the NPCs' wait nerves: tryStartTalkAction /
         if (!strcmp(sc->types + 32 * sc->objs[in->row].type, "PenguinCoach") && coach_takeout(in)) continue; /* its TakeOutStar */
         if (in->talkcls == 14 && (care_takeout(in) || care_busy(in->row))) continue; /* Caretaker's TakeOutStar, its mission's nerves (their own actions) */
         const NpcTurn *t = &npc_turns[in->npc - 1];
+        if (in->talkcls == 3 && !strcmp(sc->types + 32 * sc->objs[in->row].type, "Kinopio") && kinopio_event_nerve(in)) continue; /* a ride's Event / EventFall */
         if (strcmp(t->cls, "HoneyBee") && npc_reaction(in, sc->types + 32 * sc->objs[in->row].type)) continue; /* the Reaction nerve (the bees: update_bees) */
         V3 p = v3(in->m[12], in->m[13], in->m[14]), to = vsub(mario->pos, p);
         float d = vlen(to);
