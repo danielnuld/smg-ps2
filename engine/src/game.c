@@ -58500,7 +58500,7 @@ static struct {
     /* MiniatureGalaxy, AstroDomeOrbit */
     int ng;
     struct { int row, type, state, idx, zoom_out, level, sel_app, sel_f; float scale, uscale, rot_y, radius, angle;
-             V3 orbit_rot, pos; Dn n; char name[32]; const Model *md, *unknown, *unknown_new, *koopa, *plate[2]; } g[DOME_MAX];
+             V3 orbit_rot, pos; Dn n; char name[32]; const Model *md, *unknown, *unknown_new, *koopa, *plate[2][3], *pulse[2][3]; } g[DOME_MAX];
     const Model *m_select, *m_shadow;
     /* AstroDomeCameraController */
     Dn cc; V3 start; V3 zs, ze, zc, ts, te, tc, us, ue, uc; float ease;
@@ -58819,6 +58819,15 @@ static void dm_comet_update(void)
     }
 }
 
+/* MiniatureGalaxy's unknown model and star plate BRKs loop 120 frames (Hatena / Koopa New / the plates: a pulse up to
+ * frame 60 and back), baked at frames 0, 30, 60 (tools/slice.py mini_extra "~k" + 2 x phase): the phase now.
+ * ponytail: one clock for every galaxy (each BRK starts at its appearUnknownModel), steps of 30 frames (pack RAM) */
+static int dm_pulse(void)
+{
+    int f = (int)(game_frame % 120u);
+    return (60 - (f > 60 ? f - 60 : 60 - f) + 15) / 30;
+}
+
 static void dm_galaxy_update(int i)
 {
     typeof(&dm.g[0]) g = &dm.g[i];
@@ -58900,6 +58909,11 @@ static void dm_galaxy_update(int i)
     in->s = s;
     in->md = g->state < 3 && g->unknown && !dn_is(&g->n, MG_OPEN) ? (g->state == 2 ? g->unknown_new : g->unknown) :
              dn_is(&g->n, MG_OPEN) && g->n.step < 75 && g->unknown ? g->unknown_new : g->koopa ? g->koopa : g->md; /* New: its New BRK */
+    if (in->md == g->unknown || in->md == g->unknown_new) { /* a looping BRK (MiniHatenaGalaxy's, the Koopa one's New):
+                                                              * its phase's bake (dm_pulse) */
+        const Model *pm = g->pulse[in->md == g->unknown_new][dm_pulse()];
+        if (pm) in->md = pm;
+    }
     in->invisible = dn_is(&g->n, MG_NOTSELECTED);
     /* EyeLight: the Koopa face model's while it shows (Open, isUseKoopaFaceModel), the unknown Koopa model's with it
      * (showUnknownModel / hideUnknownModel); deleted at NotSelected and kill */
@@ -59326,14 +59340,18 @@ static void dome_init(void)
                 g->unknown = scene_model(sc, un) ? scene_model(sc, un) : scene_model(sc, u);
                 snprintf(un, sizeof un, "%s~1", u);
                 g->unknown_new = scene_model(sc, un) ? scene_model(sc, un) : g->unknown;
+                for (int k = 0; k < 6; k++) { /* "~2".."~5": phases 1-2 of each (none for a one-frame BRK) */
+                    snprintf(un, sizeof un, "%s~%d", u, k);
+                    g->pulse[k & 1][k >> 1] = k < 2 ? NULL : scene_model(sc, un);
+                }
             }
             g->koopa = g->type == 2 && (strstr(n, "KoopaBattleVs") || !gd_visited_any(g->name)) ? scene_model(sc, "MiniKoopaGalaxy") : NULL;
-            for (int k = 0; k < 2 && g->type != 1; k++) { /* initPartsModel's スター数モデル (none for a Hatena one): the
+            for (int k = 0; k < 6 && g->type != 1; k++) { /* initPartsModel's スター数モデル (none for a Hatena one): the
                                                            * count's digits baked per galaxy, "~0" Unknown / "~1" New BRK
                                                            * (slice.py mini_extra) */
                 char pn[40];
                 snprintf(pn, sizeof pn, "MiniatureGalaxyStarNumber~%d$%d", k, gd_stars_to_open(g->name));
-                g->plate[k] = scene_model(sc, pn);
+                g->plate[k & 1][k >> 1] = scene_model(sc, pn); /* k > 1: its BRK's later phases (dm_pulse) */
             }
             dn_init(&g->n, MG_DEAD);
         }
@@ -59530,7 +59548,7 @@ static void dome_draw(void) /* AstroDomeOrbit's rings (additive), the pointed ga
         if (dm.m_select && a > 0.0f) render_model_fade(dm.m_select, mm, (u8)(a * 255.0f));
         /* スター数モデル: with the unknown model (showUnknownModel; Open kills it at cOpenDisappearStep), its BCK stopped
          * at frame 1 for a Koopa one (its root 2000 nearer the camera), the unknown model's scale */
-        const Model *pl = g->plate[g->state == 2];
+        const Model *pl = g->plate[g->state == 2][dm_pulse()] ? g->plate[g->state == 2][dm_pulse()] : g->plate[g->state == 2][0];
         if (pl && g->state < 3 && (dn_is(&g->n, MG_WAIT) || (dn_is(&g->n, MG_OPEN) && g->n.step < 75))) {
             float s = g->uscale;
             if (g->type == 2) { mm[12] += b.z.x * 2000.0f * s; mm[13] += b.z.y * 2000.0f * s; mm[14] += b.z.z * 2000.0f * s; }

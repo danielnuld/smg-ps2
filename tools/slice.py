@@ -204,6 +204,11 @@ MODEL_ARC = {"TrickRabbitFreeRunChild": "TrickRabbit",  # TrickRabbitSnow (Trick
 # "MiniatureGalaxyStarNumber~<0 / 1>$<n>"
 MINI_UNKNOWN = ("MiniatureGalaxyUnknown", "MiniHatenaGalaxy", "MiniatureGalaxyUnknownKoopa")
 MODEL_ARC.update({f"{m}~{k}": f"{m}~{b}:0" for m in MINI_UNKNOWN for k, b in enumerate(("unknown", "new"))})
+# their BRKs that loop (120 frames: a pulse up to frame 60 and back; MiniatureGalaxyUnknown's and the Koopa one's
+# Unknown are one frame): "~<kind + 2 p>" baked at frame 30 p, p 1..2 (game.c dm_pulse picks the phase)
+MINI_PULSE = {"MiniHatenaGalaxy": (0, 1), "MiniatureGalaxyUnknownKoopa": (1,)}
+MODEL_ARC.update({f"{m}~{k + 2 * p}": f"{m}~{('unknown', 'new')[k]}:{30 * p}" for m, ks in MINI_PULSE.items() for k in ks
+                  for p in (1, 2)})
 
 
 def mini_extra(t, n=None):
@@ -211,9 +216,11 @@ def mini_extra(t, n=None):
     m = MINI_UNKNOWN[t if t in (1, 2) else 0]
     plates = ()
     if t != 1 and n is not None:
-        plates = tuple(f"MiniatureGalaxyStarNumber~{k}${n}" for k in range(2))
-        MODEL_ARC.update({p: f"MiniatureGalaxyStarNumber${n}~{b}:0" for p, b in zip(plates, ("unknown", "new"))})
-    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
+        plates = tuple(f"MiniatureGalaxyStarNumber~{k}${n}" for k in range(6))  # (k > 1: the pulse's phases)
+        MODEL_ARC.update({p: f"MiniatureGalaxyStarNumber${n}~{('unknown', 'new')[k & 1]}:{30 * (k >> 1)}"
+                          for k, p in enumerate(plates)})
+    pulse = tuple(f"{m}~{k + 2 * p}" for k in MINI_PULSE.get(m, ()) for p in (1, 2))
+    return (f"{m}~0", f"{m}~1") + pulse + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
 
 
 # AstroCountDownPlate::setNumLeftStar's digits (game.c cdn_draw): "CdnPlate<R / G><O / T><d>", each the plate with
