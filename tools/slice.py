@@ -129,6 +129,7 @@ SKINNED_OBJ += ("SkeletalFishBoss", "SkeletalFishBossHeadA", "SkeletalFishGuard"
 SKINNED_OBJ += ("KoopaJrShip", "KoopaJrShipBreak", "KoopaJrShipPod", "KoopaJr", "DemoKoopaJrShip")  # KoopaJrShip.cpp: Arrival / Damage, its break and pod models (Break, Escape), KoopaJr's ShipBattle clips (game.c koopajr_ship.inc)
 SKINNED_OBJ += ("BeamGoRoundBeam",)  # BeamGoRoundPlanet::initBeam: its 16 beams' model (BTK BeamGoRoundBeam; game.c bgr_*)
 SKINNED_OBJ += ("GhostMario", "GhostLuigi")  # GhostPlayer::init: initModelManagerWithAnm GhostMario / GhostLuigi, posed by Mario's clips (game.c gh_*)
+SKINNED_OBJ += ("HatchWaterPlanet",)  # HatchWaterPlanet.cpp: its BCK HatchWaterPlanet at its demo's Open (game.c statics.inc st_hatch)
 SKINNED_OBJ += ("PoltaLeftArm", "PoltaRightArm", "PoltaBodyBreak", "PoltaArmBreak", "PoltaFormationRock", "PoltaGroundRockBreak")  # Polta.cpp / PoltaArm.cpp / PoltaGroundRock.cpp: their ModelObjs (startAction, BreakLevel / demo BVAs)
 # MapObjActor::initialize (tryStartAllAnim): a placed class whose model archive holds a BCK of the archive's name
 # plays it from the start; such classes are drawn skinned too (AUTO_SKINNED, class -> archive, filled by placement)
@@ -136,7 +137,7 @@ AUTO_SKINNED = {}
 # PlanetMap::init (PlanetMap.cpp:67): a planet whose archive holds animations of its name plays them all
 # (startAllAnim); the BCK ones skinned here (their BTKs play on every model: anim_btk). ponytail: PhantomHolePlanet
 # left static (its collision follows its BCK's Move joint: PlanetMap.cpp:56, no moving planet collision here);
-# HatchWaterPlanet is a class of its own (not ported); TeresaMansionPlanetB's BRK not played
+# HatchWaterPlanet is a class of its own (SKINNED_OBJ, statics.inc st_hatch); TeresaMansionPlanetB's BRK not played
 ANIM_PLANETS = ("PlanetRocket", "PlanetDisk", "ChoConveyorPlanetB", "BeamGoRoundPlanet")  # HomePlanet: its BCK moves no joint; BeamGoRoundPlanet: a MapObjActor (tryStartAllAnim), its Move collisions on move1 / move2
 # the demo camera sheets' anim cameras (DemoCameraKeeper AnimCameraName: a .canm of the target cast's archive): (class,
 # canm stem) per scenario, filled by demo_chunk and baked by canm_chunk (called after it)
@@ -461,6 +462,11 @@ EXTRA["CocoNut"] = EXTRA.get("CocoNut", ()) + ("Watermelon",)  # CocoNut::getMod
 EXTRA["MeteorStrike"] = EXTRA.get("MeteorStrike", ()) + ("MeteorStrikeBreak",)  # MeteorStrike::initModel: its broken model (game.c ms_move: a wreck)
 EXTRA["MeteorCannon"] = EXTRA.get("MeteorCannon", ()) + ("MeteorCannonBreak",)
 SKINNED_OBJ += ("MeteorCannonBreak",)  # its Break clip (MeteorStrikeBreak's is with Koopa's)
+EXTRA["Fluff"] = EXTRA.get("Fluff", ()) + ("FluffLeaf",)  # Fluff::init: its leaf (わたげの葉, game.c draw_fluff_leaves)
+SKINNED_OBJ += ("Fluff", "FluffLeaf")  # WaitAir / Fly / FlyWind / Spin1st-3rd; the leaf's Bloom / Wait / Spin
+EXTRA["Pole"] = EXTRA.get("Pole", ()) + ("PoleNoStop",)  # Pole::init: PoleTopStopMat_v hidden unless arg0 (mDisableHandstand) (game.c)
+MODEL_ARC["PoleNoStop"] = "Pole!PoleTopStopMat_v"
+SKINNED_OBJ += ("Pole", "PoleSquare", "PoleNoStop")  # its PoleTop / PoleBottom joints set by hand (game.c pole_joints)
 EXTRA["RainCloud"] = ("RainCloudCylinder",)  # RainCloud::makeArchiveList: its rain's cylinder (game.c rc_draw); RainCloudLow / RainCloudVolume not used
 ANIM_ARC["KirairaRail"] = "Kiraira"  # Kiraira::init: initModelManagerWithAnm("Kiraira") for a KirairaRail too
 EXTRA["Kiraira"] = ("KirairaChain", "KirairaFixPointTop", "KirairaFixPointBottom")  # KirairaChain: its SimpleJ3DModelDrawer and fix point ModelObjs (game.c kc_draw)
@@ -602,6 +608,7 @@ KCL_PARTS = {"SnowMan": {"headcol.kcl": "Head", "bodycol.kcl": "Body"},  # SnowM
              "DesertLandDownSwitch": {"move.kcl": "Move"}, "DesertLandUpSwitch": {"move.kcl": "Move"},  # TypicalDoor's Open collision too
              "ShellfishCoin": {"low.kcl": "Static"}, "ShellfishYellowChip": {"low.kcl": "Static"},  # Shellfish's Low (createCollisionPartsFromLiveActor): a still part
              "BossStinkBug": {"bodyground.kcl": "Ground", "bodyhipdrop.kcl": "HipDrop"},
+             "HatchWaterPlanet": {"hatchwaterplanetafter.kcl": "After"},  # createCollisionPartsFromLiveActor After (invalid until Open's end: st_hatch)
              "StinkBugParent": {"switch.kcl": "Switch"},
              "WaterBazooka": {"cannon1.kcl": "Cannon1"}, "ElectricBazooka": {"cannon1.kcl": "Cannon1"},  # initCollisionParts Cannon1 on its joint (AllRoot: its own, at the base)  # createCollisionPartsFromLiveActor Switch (its own: SwitchChildJ)  # initCollision: BodyGround, BodyHipDrop (Body is its own)
              "SandUpDownTriRock": {"move00.kcl": "Move00", "move01.kcl": "Move01", "move02.kcl": "Move02"},  # init: Move0<i> on its joint
@@ -619,6 +626,7 @@ KCL_PARTS = {"SnowMan": {"headcol.kcl": "Head", "bodycol.kcl": "Body"},  # SnowM
              "ScrewSwitchReverse": {"screwreversecol.kcl": "Screw"}, "ValveSwitch": {"valvecol.kcl": "Valve"},
              # BumpAppearPlanet::init: createCollisionPartsFromLiveActor BumpAppearPlanetB / C on the joints of those names
              "BumpAppearPlanet": {"bumpappearplanetb.kcl": ("BumpAppearPlanetB",), "bumpappearplanetc.kcl": ("BumpAppearPlanetC",)}}
+KCL_MAIN = {"HatchWaterPlanet": "hatchwaterplanetbefore.kcl"}  # initCollisionParts on another than <archive>.kcl
 JOINT_KCL_INDEXED = {"BeamGoRoundPlanet", "BumpAppearPlanet"}  # its joint parts named by index as JOINT_KCL_ONLY's, its own collision kept (MapObjActor::initialize)
 # the joint a MapObjActor's own collision follows (SKIN pad 1: game.c Inst.kmove), "Move" unless named here
 COLL_JOINT = {"Shellfish": "Lid"}  # initCollisionPartsAutoEqualScaleOne "Hi" on getJointMtx(Lid)
@@ -2041,7 +2049,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
         kcls[kn] = kcl_codes(kcls[kn], next((v for k, v in files.items() if k.lower().split("/")[-1] == kn[:-4] + ".pa"), b""))
     # the model's own collision: <archive>.kcl, else the first that is not a MoveLimit boundary (PuffballPlanetA lists
     # movelimit.kcl first: its ground was a missing invisible wall)
-    kcl = kcls.get(arc.stem.lower() + ".kcl") or kcls.get({"BossStinkBug": "body.kcl"}.get(arc.stem, "")) or next((v for k, v in kcls.items() if not k.startswith("movelimit")), None)
+    kcl = kcls.get(KCL_MAIN.get(arc.stem, "")) or kcls.get(arc.stem.lower() + ".kcl") or kcls.get({"BossStinkBug": "body.kcl"}.get(arc.stem, "")) or next((v for k, v in kcls.items() if not k.startswith("movelimit")), None)
     if arc.stem in JOINT_KCL_ONLY:  # no collision at the model: only its joint parts (KCL_PARTS)
         kcl = None
     if kcl and arc.stem in POSE and pose_world:  # its parts' collisions at their posed joints, one KCL
