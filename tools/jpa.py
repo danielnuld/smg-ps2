@@ -505,6 +505,8 @@ NAMED = ("LavaHomeFloaterB", "LavaFloatingStepA", "LavaFloatingStepB", "LavaFloa
 NAMED += ("MechaKoopaPartsHead",)  # its Explosion effects (statics.inc st_mkhead; its own line: the tuple above is edited by many)
 NAMED += ("AstroDomeEntrance",)  # AstroMapObj's Open and KitchenSmoke (setupEffect(_CC): the object name's rows; game.c update_doors)
 NAMED += ("",)  # the common rows (no GroupName): PointerTouch, WalkerStateBindStarPointer's addEffect where the class has no Touch (game.c b2p_core)
+NAMED += ("AstroCountDownPlate",)  # its Light (game.c update_astro_objs)
+NAMED += ("MiniatureGalaxyUnknown", "MiniatureGalaxyUnknownKoopa", "MiniHatenaGalaxy", "MiniKoopaGalaxy")  # MiniatureGalaxy's parts: Select, MiniatureGalaxyNewOpen(Sign), EyeLight (game.c dm_galaxy_update)
 NAMED_ONLY = {"": ("PointerTouch",), "TeresaMansionCandlestand": ("Extinguish02",), "CandlestandIceVolcano": ("Extinguish",),  # Candlestand::emitEffectExtinguishFire / exeFlicker (game.c update_candles)
               "Mario": ("SpinLight", "SpinLightBurst", "DieBuryBody", "DieBuryHand", "DieDeathMudBody", "DieDeathMudHand", "Invincible", "Ice", "Metamorphosis", "MetamorphosisEnd", "GetAgain", "WaterBound",
                         "SkateL", "SkateR", "IceJumpLand", "IceMarioSpinLight", "FooMarioHandGlowL", "FooMarioHandGlowR",

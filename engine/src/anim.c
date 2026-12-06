@@ -658,3 +658,27 @@ u32 anim_brkv(const Model *md, float frame, const u8 *src)
     }
     return n;
 }
+
+u32 anim_brks_set(const Model *md, const u8 *e, u32 s, u8 *dst, const u8 **cols)
+{
+    u32 ns = e[2], n = 0;
+    if (e[3] != md->vu_ngroups || s >= ns) return 0;
+    for (u32 g = 0; g < md->vu_ngroups; g++) {
+        const VuGroup *vg = &md->vu[g];
+        const u8 *k = e + 4 + 3 * ns * g + 3 * s, *d = vg->data, *col;
+        if (cols) cols[g] = dst ? dst + n : NULL;
+        for (u32 b = 0, ne; b < vg->nbatch; b++) {
+            d = brkv_batch(vg, b, d, &col, &ne);
+            if (!col) { if (cols) cols[g] = NULL; continue; } /* (a layer pass: its base's colours) */
+            for (u32 v = 0; dst && v < ne; v++) {
+                for (int c = 0; c < 3; c++) {
+                    u32 y = (col[4 * v + c] * k[c] + 64) >> 7;
+                    dst[n + 4 * v + c] = y > 255 ? 255 : (u8)y;
+                }
+                dst[n + 4 * v + 3] = col[4 * v + 3];
+            }
+            n += (4 * ne + 15) & ~15u;
+        }
+    }
+    return n;
+}

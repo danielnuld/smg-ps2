@@ -544,7 +544,9 @@ static void sv_update(void)
  * open System_Result008) the same window with no map; mIconAButton at AButtonPosition (openWithoutMessage in the
  * Display nerves, term on the way out), the information window's at AButtonPosC. ponytail: no effects
  * (ResultStarCounter, ResultPieceCounter), no CS_CLICK_CLOSE (the Wii remote's speaker); the map shows only where
- * its pack is loaded (map.bin: the Observatory, not the domes) */
+ * its pack is loaded (map.bin: the Observatory and the domes) */
+static int apl_ready; /* the Observatory's name plates (menu_astro_plate, below) */
+static void apl_update(void);
 struct Iab; /* IconAButton (below) */
 static void iab_open(struct Iab *b);
 static void iab_term(struct Iab *b);
@@ -1181,7 +1183,7 @@ typedef struct {
     LytInst *l;
     Nrv n;
     int kind, anim, mode, appear, appear_time, valid, guide_off, in, out_time, frozen, stream, blur_tex, nhidden;
-    int touch_timer, start_touch, new_touch;
+    int touch_timer, start_touch, new_touch, cs_out; /* cs_out: StarPointerCommandStream's mOffScreenTime */
     const void *touch_id, *new_id;
     u32 req;
     float x, y;
@@ -1352,6 +1354,10 @@ static void sp_control(void)
     lyt_show_pane(sp.l, "HandArrow", sp.kind == SPK_CROSS && (sp.anim == SPA_GUU || sp.anim == SPA_PAA) &&
                                      c != SPN_HIDE && c != SPN_HIDEIMM && c != SPN_OUTSCREEN);
     if (sp.kind != SPK_HAND && !sp.stream) { if (sp.in) sp_blur_point(sp.x, sp.y, 0); else sp_blur_hide(); } /* updateDecoration */
+    if (sp.kind != SPK_HAND && sp.stream) { /* StarPointerCommandStream::control: off the screen, every 32 frames from the 16th */
+        sp.cs_out = sp.in ? 0 : sp.cs_out + 1;
+        if ((sp.cs_out & 0x10) && !(sp.cs_out & 0xF)) se_start(SE_SY_DPD_DRAG_RANGE_OUT, NULL);
+    }
     sp.new_touch = 0; /* updateTouch (sTouchCount 1) */
     if (sp.start_touch) {
         if (!sp.touch_timer || sp.new_id != sp.touch_id) { sp.new_touch = 1; sp.touch_id = sp.new_id; }
@@ -1720,6 +1726,7 @@ void menu_init(const Scene *s)
         if (ret) sr.held = 1; else sr.delay = 60;
     }
     dmu_init();
+    apl_ready = 0;
     mlay_init();
     pms_init();
     oub_init();
@@ -2412,6 +2419,7 @@ int menu_update(void)
     fade_update();
     wipe_update();
     dmu_update();
+    apl_update();
     mlay_update();
     crb_update(); /* (before its PlayerMissLeft: CometRetryButton::control moves it after the nerve) */
     pms_update();
@@ -3249,9 +3257,8 @@ void menu_dome_plate(int i, const char *g, int type, int immediate, float x, flo
     p->last_immediate = (u8)immediate; p->shown = 1; p->type = (u8)type; p->z = z;
 }
 
-static void dmu_plate_movement(int i)
+static void plate_movement(DomePlate *p) /* GalaxyNamePlate's nerves */
 {
-    DomePlate *p = &dmu.plate[i];
     if (!p->alive) return;
     switch (nrv_begin(&p->n)) {
     case NP_APPEARREADY:
@@ -3276,6 +3283,48 @@ static void dmu_plate_movement(int i)
     nrv_end(&p->n);
     p->shown = 0; /* control */
     lyt_update(p->l);
+}
+static void dmu_plate_movement(int i) { plate_movement(&dmu.plate[i]); }
+
+/* the Observatory's name plates (AstroMapObj / AstroSimpleObj::control: AstroMapObjFunction::trySetAndShowNamePlate in
+ * an AstroOverlookArea, game.c astro_plates): GalaxyNamePlate (map.bin) show(msg, 2, upper, true) at setPos3D, drawn
+ * by depth with the game's 2D */
+#define ASTRO_PLATES 10
+static DomePlate apl[ASTRO_PLATES];
+static int apl_ready;
+void menu_astro_plate(int i, const char *label, int upper, float x, float y, float z)
+{
+    if (!apl_ready) {
+        apl_ready = 1;
+        memset(apl, 0, sizeof apl);
+        for (int k = 0; k < ASTRO_PLATES; k++) if ((apl[k].l = lyt_new("GalaxyNamePlate"))) lyt_start(apl[k].l, "OneLine", 2);
+    }
+    if (i < 0 || i >= ASTRO_PLATES || !apl[i].l) return;
+    DomePlate *p = &apl[i];
+    if (!p->alive) { p->alive = 1; p->n.next = -1; nrv_set(&p->n, NP_APPEAR); } /* show(.., true): Appear at once */
+    lyt_show_rec(p->l, upper ? "GalaxyNamePlate" : "GalaxyNamePlateU", 1);
+    lyt_show_rec(p->l, upper ? "GalaxyNamePlateU" : "GalaxyNamePlate", 0);
+    lyt_set_text_rec(p->l, "GalaxyName", msg_get(label));
+    lyt_set_frame(p->l, 2, lyt_text_width(p->l, "TxtGalaxyName")); /* setAnimFrameAndStopAdjustTextWidth (OneLine) */
+    lyt_set_rate(p->l, 2, 0);
+    lyt_start(p->l, "Unknown", 1);
+    lyt_set_frame(p->l, 1, 2.0f); /* show(.., 2, ..): open */
+    lyt_set_rate(p->l, 1, 0);
+    lyt_set_pos(p->l, (x - 320.0f) * (608.0f / 640.0f), (224.0f - y) * (456.0f / 448.0f));
+    p->shown = 1; p->type = 2; p->z = z;
+}
+static void apl_update(void) { for (int k = 0; apl_ready && k < ASTRO_PLATES; k++) plate_movement(&apl[k]); }
+static int apl_any(void) { for (int k = 0; apl_ready && k < ASTRO_PLATES; k++) if (apl[k].alive && apl[k].layout_shown) return 1; return 0; }
+static void apl_draw(void)
+{
+    int ord[ASTRO_PLATES], n = 0;
+    for (int i = 0; apl_ready && i < ASTRO_PLATES; i++) /* GalaxyNamePlateDrawer::draw: by depth, the farthest first */
+        if (apl[i].alive && apl[i].layout_shown) {
+            int k = n++;
+            for (; k > 0 && apl[ord[k - 1]].z < apl[i].z; k--) ord[k] = ord[k - 1];
+            ord[k] = i;
+        }
+    for (int k = 0; k < n; k++) lyt_draw(apl[ord[k]].l);
 }
 
 void menu_dome_open(void)
@@ -5272,15 +5321,14 @@ int menu_test_point_retry(int yes) /* tests: the pointer on its Yes / No button 
  * comet's scenario): its Color animation stopped at the comet's frame (setCometAnimFromId), drawn before the other
  * layouts (DrawType_CometScreenFilter: game.c, under the HUD) while _20 (off at endCometEvent) */
 static struct { LytInst *l; u8 on; } csf;
-/* ponytail: off (#661). The layout is not in the packs: its five materials are light colours over the whole screen
- * with dark ones in the corners (C0 alpha 0, C1 alpha 1 over one mirrored I8 vignette), a filter that multiplies the
- * frame; lyt.c blends by alpha or adds, and drew it as an opaque blob (seen in CosmosGardenGalaxy 4). It needs a
- * multiply blend (the GS: Cd x As a channel at a time under FBMSK) and then the layout in tools/lyt.py COMMON (326 KB
- * as it converts now: one 256 x 256 image a material) */
+/* its materials (Red, Blue, Yellow, Purple: GX_BL_DSTCLR / ZERO, the frame multiplied by lerp(C0, C1) over a mirrored
+ * I8 vignette; White, the Dark comet's: GX_BL_INVSRCALPHA / SRCALPHA, dark corners) go through lyt.c's filter_quad
+ * (lyt.py SCREEN_FILTER packs the vignette alone, render.c lerps the colours) */
 static void csf_init(void) { memset(&csf, 0, sizeof csf); }
 void menu_comet_filter(int id) /* getCometNameIdFromString's id (0 Red, 1 Ghost, 2 Dark, 3 Quick, 4 Purple / Black); -1 off */
 {
     static const float frame[5] = {0.0f, 4.0f, 1.0f, 2.0f, 3.0f}; /* getCometColorAnimFrameFromId */
+    if (!csf.l && id >= 0) csf.l = lyt_new("CometScreenFilter"); /* CometEventKeeper::init (menus.bin packed without it: none) */
     if (!csf.l) return;
     csf.on = id >= 0 && id < 5;
     if (!csf.on) return;
@@ -5972,6 +6020,7 @@ void menu_draw(void)
         if (sr.info && (sr.n.cur == SR_INFO || sr.n.cur == SR_INFOEND)) { lyt_draw(sr.info); iab_draw(sr_ab(1)); }
     }
     if (dmu.on) { render_world_done(); dmu_draw(); }
+    if (apl_any()) { render_world_done(); apl_draw(); }
     mlay_draw();
     if (tl.alive) { render_world_done(); lyt_draw(tl.l); } /* TimeLimitLayout */
     if (rcl.alive) { render_world_done(); lyt_draw(rcl.l); } /* RaceManagerLayout */

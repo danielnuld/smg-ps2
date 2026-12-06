@@ -3333,9 +3333,9 @@ static void st_mirror_draw(void)
 /* SwingLight.cpp after Petari (TeresaMansionLightA / B, SandRiverLightA): a MapObjActor with a rotator and a rail
  * mover (the instance's) whose SW_A does not hold them back (mp_running); its LightCylinder, the
  * "<...>GlaringLight<...>" model (getGlaringLightModelName; slice.py EXTRA) on the lamp's matrix (mHostMtx), dead
- * until appearLight (st_objs_update: g->on), then drawn with its own animations (tryStartAllAnim: the model's).
- * ponytail: no VolumeModelDrawer ("<class>LightVolume", colour 255 218 100 160: the destination-alpha light volume,
- * #790), no bloom model (TeresaMansionGlaringLightBBloom), drawn with the map objects */
+ * until appearLight (st_objs_update: g->on), then drawn with its own animations (tryStartAllAnim: the model's);
+ * TeresaMansionGlaringLightB's bloom model ("<model>Bloom", slice.py EXTRA) in the bloom pass; its light volume:
+ * st_light_volumes. ponytail: drawn with the map objects */
 static void st_swlights_draw(void)
 {
     for (int i = 0; i < ninsts; i++) {
@@ -3344,8 +3344,67 @@ static void st_swlights_draw(void)
         const char *n = sc->types + 32 * sc->objs[in->row].type;
         const Model *md = scene_model(sc, !strcmp(n, "TeresaMansionLightA") ? "TeresaMansionGlaringLightA" :
                                           !strcmp(n, "TeresaMansionLightB") ? "TeresaMansionGlaringLightB" : "SandRiverGlaringLightA");
-        if (md && !render_clip_judge(&in->m[12], 2000.0f, 1e9f)) render_model(md, in->m, 0x80, 0x80, 0x80); /* setupClippingRadius(2000) */
+        if (!md || render_clip_judge(&in->m[12], 2000.0f, 1e9f)) continue; /* setupClippingRadius(2000) */
+        render_model(md, in->m, 0x80, 0x80, 0x80);
+        const Model *bm = !strcmp(n, "TeresaMansionLightB") ? scene_model(sc, "TeresaMansionGlaringLightBBloom") : NULL;
+        if (bm) render_bloom_model(bm, in->m);
     }
+}
+/* LightCylinder::draw (DrawType_VolumeModel): its VolumeModelDrawer, "<class>LightVolume" (slice.py VOLM) on the
+ * host's matrix (its base matrix: the instance's, its scale taken out), a SwingLight's once its light appeared
+ * (colour Color8(0): 255 218 100 160), a GravityLight's always (170 170 255 140); the eye counts as inside within 100
+ * of every face (the near plane). Drawn after the opaque scene (game.c), ClipArea's pass long done (render.c
+ * render_light_volume). LIGHT_VOLUME_OFF: none (a box over the volume's screen extent set, then filled, a light) */
+static void st_light_volumes(V3 eye)
+{
+#ifndef LIGHT_VOLUME_OFF
+    u32 sz = 0;
+    const u8 *vb = scene_blob_g ? blob_chunk(scene_blob_g, "VOLM", &sz) : NULL;
+    if (!vb || sz < 4 || !*(const u32 *)vb) return;
+    static float w[320][3];
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        int k = st_kind(sc->objs[in->row].type);
+        if ((k != 118 && k != 117) || in->invisible || !row_shown(in->row) || (k == 118 && !st_get(in->row)->on)) continue;
+        char key[40];
+        snprintf(key, sizeof key, "%sLightVolume", sc->types + 32 * sc->objs[in->row].type);
+        const u8 *e = vb + 4, *hit = NULL;
+        for (u32 j = 0; j < *(const u32 *)vb && !hit; j++) {
+            u32 nv = *(const u16 *)(e + 32), nt = *(const u16 *)(e + 34), len = 36 + 12 * nv + 6 * nt;
+            if (!strcmp((const char *)e, key)) hit = e;
+            else e += len + (-len & 3);
+        }
+        if (!hit) continue;
+        u32 nv = *(const u16 *)(hit + 32), nt = *(const u16 *)(hit + 34);
+        if (nv > 320) nv = 320;
+        const float *p = (const float *)(hit + 36);
+        const u16 *ix = (const u16 *)(hit + 36 + 12 * nv);
+        V3 ax[3];
+        for (int c = 0; c < 3; c++) ax[c] = vnorm(v3(in->m[4 * c], in->m[4 * c + 1], in->m[4 * c + 2]));
+        V3 cen = v3(0, 0, 0);
+        for (u32 v = 0; v < nv; v++) {
+            V3 q = vadd(v3(in->m[12], in->m[13], in->m[14]), vadd(vmul(ax[0], p[3 * v]), vadd(vmul(ax[1], p[3 * v + 1]), vmul(ax[2], p[3 * v + 2]))));
+            w[v][0] = q.x; w[v][1] = q.y; w[v][2] = q.z;
+            cen = vadd(cen, q);
+        }
+        cen = vmul(cen, 1.0f / (float)nv);
+        float rad = 0.0f;
+        for (u32 v = 0; v < nv; v++) { float d = vlen(vsub(v3(w[v][0], w[v][1], w[v][2]), cen)); if (d > rad) rad = d; }
+        if (!render_visible(&cen.x, rad)) continue;
+        int inside = 1;
+        for (u32 t = 0; t < nt && inside; t++) {
+            V3 a = v3(w[ix[3 * t]][0], w[ix[3 * t]][1], w[ix[3 * t]][2]), b = v3(w[ix[3 * t + 1]][0], w[ix[3 * t + 1]][1], w[ix[3 * t + 1]][2]),
+               c = v3(w[ix[3 * t + 2]][0], w[ix[3 * t + 2]][1], w[ix[3 * t + 2]][2]);
+            V3 n = vcross(vsub(b, a), vsub(c, a));
+            float l = vlen(n);
+            if (l > 1e-6f && vdot(vmul(n, 1.0f / l), vsub(eye, a)) > 100.0f) inside = 0;
+        }
+        static const u8 swing[4] = {255, 218, 100, 160}, grav[4] = {170, 170, 255, 140};
+        render_light_volume((const float (*)[3])w, (int)nv, ix, (int)nt, inside, k == 117 ? grav : swing);
+    }
+#else
+    (void)eye;
+#endif
 }
 static void st_draw(void)
 {

@@ -24,6 +24,8 @@ void render_set_texture(u32 t, const TexEntry *e, const u8 *base);
 void render_begin(const float eye[3], const float target[3], const float up[3]);
 /* Draw a model with world matrix `world` (column-major 4x4), flat-shaded with a base colour. */
 void render_model(const Model *md, const float world[16], u8 r, u8 g, u8 b);
+/* render_model with its blended groups' constant alpha x a / 255 (16 steps: a BRK's alpha fade on a static model) */
+void render_model_fade(const Model *md, const float world[16], u8 a);
 /* Draw a skinned model with its draw matrices (anim.c Anim.drw). */
 void render_skinned(const Model *md, const float world[16], const float (*drw)[16]);
 /* render_model / render_skinned would draw it: not wholly outside the view (their culling; a skinned draw can skip
@@ -32,6 +34,9 @@ int render_model_visible(const Model *md, const float world[16]);
 /* render_skinned for a draw render_model_visible just passed (same model and world): its culling not done twice */
 void render_skinned_visible(const Model *md, const float world[16], const float (*drw)[16]);
 void render_group_tint(const Model *md, u8 r, u8 g, u8 b);
+/* the next skinned draws' colour streams from cols[g] a group (anim_brks_set's: an instance's BRK sample), NULL
+ * their own; the buffers stay until the frame is drawn */
+void render_skin_colours(const u8 *const *cols);
 /* the light lit materials are drawn with from here on (LightFunction::loadActorLightInfo): two lights at world
  * positions (each draw takes its direction from the instance), their colours and the ambient, 0..1; the ambient's
  * alpha and Alpha2 (GX_LIGHT2's at the camera: camera-lit alpha groups, VU1Air) */
@@ -91,12 +96,19 @@ void render_grid(const float (*pos)[3], const float (*shift)[3], float k_shift, 
 /* render_mesh on the screen: x 0..640, y 0..448 (HUD units), over everything; colour 0xAABBGGRR (0x80 = 1.0)
  * modulating the texture, additive (Cs x As + Cd) or blended */
 void render_mesh2d(const float (*xy)[2], const float (*uv)[2], int nvert, const u16 *idx, int ntri, u16 tex, u32 rgba, int add);
+/* a screen filter's material over the frame: tex an intensity (PSMT8, index I), lerp(c0, c1, I) multiplying it (mode
+ * 2) or weighing it by its alpha (mode 3: Cs (1 - As) + Cd As) */
+void render_mesh2d_filter(const float (*xy)[2], const float (*uv)[2], int nvert, const u16 *idx, int ntri, u16 tex,
+                          const u8 c0[4], const u8 c1[4], int mode);
 /* ClipArea / FallOutFieldDraw (render.c): begin (every pixel outside), each volume's front then back faces (world
  * triangles, outward winding: its front then back faces; inside: the camera in it), nearest volume first, then the
  * fill (black, far depth) */
 void render_clip_begin(void);
 void render_clip_volume(const float (*pos)[3], int nvert, const u16 *idx, int ntri, int inside);
 void render_clip_fill(void);
+/* VolumeModelDrawer: a closed volume (world triangles wound outward; inside: the eye in it) lighting the scene's
+ * surfaces within it by c0.rgb x (c0.a / 255)^2, added (the frame's alpha bit: after ClipArea's pass) */
+void render_light_volume(const float (*pos)[3], int nvert, const u16 *idx, int ntri, int inside, const u8 c0[4]);
 void render_text(float x, float y, const char *s);
 /* a fatal error printed and shown on screen for good (printf format); it does not return */
 void render_fatal(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
