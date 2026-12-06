@@ -9,10 +9,12 @@
  * collision) or Mario invincible: HipDropDown (Death) then kill: three star pieces (or its dead switch), Death,
  * EXPLODE_S. Mario standing on its back: Panic (Loss) for 90, then ShakeStart (Repel, 40) -> Shake (him on it: flipped
  * off); off it in Panic: Recover (60). Its SW_A: ForceFall (2 a frame along gravity).
- * ponytail: no WalkerStateBindStarPointer / DPDSwoon (the 2P pointer), no Death BRK (its colour), the collision's
+ * The 2P pointer's A on it (130 x s at 50 x s up), but in HipDropDown: DPDSwoon (control: w_bind2p on its
+ * AnimScaleController), then Back.
+ * ponytail: no Death BRK (its colour), the collision's
  * own sensor messages (FloorTouch, HipDropFloor) as Mario's ground instance */
 enum { SBS_WAIT, SBS_SEARCH, SBS_DASHSIGN, SBS_DASHSIGNEND, SBS_DASH, SBS_DASHEND, SBS_BACK, SBS_HIPDROPDOWN, SBS_ATTACK, SBS_SPINREACTION,
-       SBS_SHAKESTART, SBS_SHAKE, SBS_PANIC, SBS_RECOVER, SBS_FORCEFALL };
+       SBS_SHAKESTART, SBS_SHAKE, SBS_PANIC, SBS_RECOVER, SBS_FORCEFALL, SBS_DPDSWOON };
 #define SB_B0 lva[0]     /* _B0: its turn range (degrees) */
 #define SB_RADIUS lva[1] /* mRadius */
 static float sb_s(const Kuribo *k) { return sc->objs[k->row].scale[0]; } /* mScale.x */
@@ -123,7 +125,12 @@ static void stink_update(Kuribo *k)
     float s = sb_s(k);
     if (!k->front.x && !k->front.y && !k->front.z) sb_init(k);
     int st = ++k->step; /* (a nerve set by a message below starts at its first step next frame) */
+    V3 tp = vsub(k->pos, vmul(k->grav, 50.0f * s)); /* initStarPointerTarget(130 x scale, (0, 50 x scale, 0)) */
+    if (k->nrv != SBS_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
     switch (k->nrv) {
+    case SBS_DPDSWOON:
+        if (w_bind2p(k, tp, 130.0f * s, 1)) w_nrv(k, SBS_BACK);
+        break;
     case SBS_WAIT:
         if (st == 0 && k->SB_B0 == 0.0f && strcmp(k->act, "Search")) w_act(k, "Search"); /* tryStartBck */
         sb_fix_init_pos(k);
@@ -223,7 +230,9 @@ static void stink_update(Kuribo *k)
 #endif
     /* control */
     if (in_death(k->pos)) { sb_kill(k); return; }
-    if (k->nrv != SBS_FORCEFALL && r->sw[SW_A] >= 0 && sw_on(r, SW_A)) w_nrv(k, SBS_FORCEFALL); /* tryForceFall */
+    wa_update(k, asc_def); /* mScaleController->updateNerve */
+    if (k->nrv != SBS_HIPDROPDOWN && k->nrv != SBS_DPDSWOON && p2_press(tp, 130.0f * s)) w_nrv(k, SBS_DPDSWOON); /* tryDPDSwoon */
+    else if (k->nrv != SBS_FORCEFALL && r->sw[SW_A] >= 0 && sw_on(r, SW_A)) w_nrv(k, SBS_FORCEFALL); /* tryForceFall */
     else if (k->nrv != SBS_FORCEFALL) {
         if (k->nrv != SBS_DASH && k->nrv != SBS_BACK) k->bind_off = 1; /* offBind */
         else {

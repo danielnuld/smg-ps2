@@ -2611,11 +2611,13 @@ place: {
  * (mSlideSpeed = 0.5: Petari's bug kept), else a push; Sliding pushes him; both blow the walkers they touch
  * (sendMsgToEnemyAttackBlow) and break on one. Mario standing on it: Wait. A hip drop, a death area, water: kill:
  * BREAK, STAR_PIECE_BURST, its 3 star pieces 50 up (10 / 40), Break.
- * ponytail: no 2P pointer (Pointed), no box-against-box reflection (AttributeGroupReflectSpinningBox), no electric
+ * The 2P pointer's A on it (110 at 80 up) waiting, sliding or spinning: Pointed (still, its turn x 0.8 a frame, Touch,
+ * SE_EM_LV_DPD_POINT; Wait once let go).
+ * ponytail: no box-against-box reflection (AttributeGroupReflectSpinningBox), no electric
  * floor (isBindedDamageElectric), no shadow volume, no black hole, the slide SE's level parameter, no map object
  * sensors (only walkers) hit */
 #define ST_SBOX_MAX 8
-enum { SB_FALL, SB_WAIT, SB_SLIDING, SB_SPINNING };
+enum { SB_FALL, SB_WAIT, SB_SLIDING, SB_SPINNING, SB_POINTED };
 typedef struct { int row, nrv, st, ground, onground, wall; float rot, slide, spin; V3 pos, vel, grav, gn, wn, slidedir, qy, qz; u32 lv; } StSb;
 static StSb st_sbs[ST_SBOX_MAX];
 static int st_nsbs;
@@ -2720,7 +2722,16 @@ static void st_sboxes_update(void)
         }
         /* its nerve */
         V3 n;
+        V3 sbt = vsub(b->pos, vmul(b->grav, 80.0f)); /* initStarPointerTarget(110, (0, 80, 0)) */
+        if (b->nrv != SB_FALL && b->nrv != SB_POINTED && p2_press(sbt, 110.0f)) { st_sb_nrv(b, SB_POINTED); st = ++b->st; }
         switch (b->nrv) {
+        case SB_POINTED:
+            if (st == 0) { b->vel = v3(0, 0, 0); dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); }
+            fx_named("SpinningBox", "Touch", in->m, NULL, &b->wall);
+            b->rot *= 0.8f; /* hPointedRotDamp */
+            b->lv = se_level(SE_EM_LV_DPD_POINT, &b->pos.x, b->lv);
+            if (!p2_press(sbt, 110.0f)) st_sb_nrv(b, SB_WAIT);
+            break;
         case SB_FALL:
             st_sb_rebound(b);
             st_sb_damp(b, b->grav, 3.0f, 0.6f, 0.6f, 0.6f, 10.0f);
@@ -3098,10 +3109,11 @@ static void st_bell_joints(Inst *in) /* polySurface2 (the bell, also its base) a
  * DashEnd (AttackEnd, 95 frames), killed (Death, EXPLOSION SE) at its end or out of water (its body: 100 at 60 up,
  * x its scale). Its body pushes Mario in Wait's first 82 frames, else hurts him (sendMsgEnemyAttackMaximum, a push if
  * not taken); a thrown shell kills it, a star piece starts its AnimScaleController's hit reaction (default
- * AnimScaleParam). ponytail: its binder (100) does not stop it on the map, the 2P pointer bind (StarPointerBind) left
- * out, no light control */
-enum { BF_DEAD, BF_WAIT, BF_DASH, BF_DASHEND, BF_GONE };
-typedef struct { int row, nrv, st, nbs, ascn, asct; float s, ascy, ascv; V3 pos, vel, x, y, z, g; u32 lv; } StBf;
+ * AnimScaleParam). The 2P pointer's A on it (110 at 80 up) waiting or dashing binds it (StarPointerBind: still, its clip
+ * held, its AnimScaleController's DpdVibration, Touch, SE_EM_LV_DPD_POINT), then back to that nerve where it was
+ * (mNerveBeforeBind). ponytail: its binder (100) does not stop it on the map, no light control */
+enum { BF_DEAD, BF_WAIT, BF_DASH, BF_DASHEND, BF_GONE, BF_BIND };
+typedef struct { int row, nrv, st, nbs, ascn, asct, prevn; float s, ascy, ascv; V3 pos, vel, x, y, z, g; u32 lv; } StBf; /* prevn: mNerveBeforeBind */
 #define ST_BFS 8
 static StBf st_bfs[ST_BFS];
 static int st_nbfs;
@@ -3182,7 +3194,15 @@ static void st_bfs_update(void)
         asc_core(&o->ascn, &o->asct, &o->ascy, &o->ascv, st_bf_asc); /* control */
         int st = ++o->st;
         o->g = vmul(up_at(o->pos, o->y), -1.0f);
-        if (o->nrv == BF_WAIT) {
+        V3 bft = vadd(o->pos, vmul(o->y, 80.0f)); /* initStarPointerTarget(110, (0, 80, 0)) */
+        if (o->nrv != BF_BIND && p2_press(bft, 110.0f)) { o->prevn = o->nrv; o->nrv = BF_BIND; o->st = st = 0; } /* (exeWait / exeDash's end) */
+        if (o->nrv == BF_BIND) { /* exeStarPointerBind */
+            if (st == 0) { dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); if (o->ascn == ASC_STOP) { o->ascy = 1.0f; o->ascv = 0.0f; } o->ascn = ASC_DPD; o->asct = -1; }
+            if (in) { fx_named("Balloonfish", "Touch", in->m, NULL, &o->prevn); if (in->anim) in->anim->speed = 0.0f; }
+            o->lv = se_level(SE_EM_LV_DPD_POINT, &o->pos.x, o->lv);
+            o->vel = v3(0, 0, 0);
+            if (!p2_press(bft, 110.0f)) { o->nrv = o->prevn; o->st = 1; o->ascn = ASC_ANIM; o->asct = -1; if (in && in->anim) in->anim->speed = 1.0f; } /* setNerve(mNerveBeforeBind): not its first step again */
+        } else if (o->nrv == BF_WAIT) {
             if (st == 0) { o->vel = v3(0, 0, 0); o->nbs = 0; if (in) obj_play(in, "appearance", 0, 0); se_start(SE_EM_BLNFISH_PRE_DASH, &o->pos.x); }
             V3 t = vsub(vadd(msens.c, vmul(vadd(mario->hvel, vmul(mario->up, mario->vup)), 10.0f)), o->pos);
             float ratio = (float)o->nbs / 120.0f;

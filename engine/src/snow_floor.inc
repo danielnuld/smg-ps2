@@ -10,7 +10,7 @@
  * written, back faces culled. Clipped as Petari (sphere 1448, far 100 m). SnowplowSwitch: hidden under the snow until
  * the depth over its sensor (70) sums under 100 x 70: then its SW_A.
  * ponytail: the pointer's world position is the cursor ray on the snow's cylinder (getStarPointerWorldPosUsingDepth
- * reads the depth buffer), no 2P pointer; the level SEs at full volume (digDpd's volume: the dig played only while it
+ * reads the depth buffer), both pointers dig; the level SEs at full volume (digDpd's volume: the dig played only while it
  * moves snow); other enemy sensors digging at their feet (attackSensor's getBaseMtx case: no SnowCapsule enemy
  * reaches the snow); each strip split in 8 along the axis (the GS drops triangles past its guard band); the fill-back
  * loop skips rows settled within 0.01 of their limit (Petari's creep there is under a float step, the texel the
@@ -277,16 +277,20 @@ static void snow_control(typeof(snow.f[0]) *f)
     } else if (hip_hit) { /* isPlayerHipDropLand */
         if (snow_erase(f, mario->pos, 50.0f, 1000.0f)) f->lv = se_level(SE_OJ_LV_SNOW_ERASE, &f->pos.x, f->lv);
     }
-    if (cur_idle < 300) { /* isStarPointerInScreen(0): the cursor ray on the cylinder of mRadius, the nearest hit */
-        V3 o, d;
-        cursor_ray(&o, &d);
-        V3 oc = vtangent(vsub(o, f->pos), f->axis), dc = vtangent(d, f->axis);
-        float a = vdot(dc, dc), b = vdot(oc, dc), c = vdot(oc, oc) - f->radius * f->radius, disc = b * b - a * c;
-        if (a > 1e-6f && disc >= 0.0f) {
-            float t = (-b - sqrtf(disc)) / a;
-            if (t < 0.0f) t = (-b + sqrtf(disc)) / a;
-            if (t >= 0.0f && snow_local(f, vadd(o, vmul(d, t)), &l)) snow_dig_dpd(f, l);
+    for (int ch = 0; ch < 2; ch++) { /* isStarPointerInScreen(0), then (1): its ray on the cylinder of mRadius, the nearest hit */
+        if (ch) cur_swap(); /* (the 2P pointer in cur_*) */
+        if (cur_idle < 300) {
+            V3 o, d;
+            cursor_ray(&o, &d);
+            V3 oc = vtangent(vsub(o, f->pos), f->axis), dc = vtangent(d, f->axis);
+            float a = vdot(dc, dc), b = vdot(oc, dc), c = vdot(oc, oc) - f->radius * f->radius, disc = b * b - a * c;
+            if (a > 1e-6f && disc >= 0.0f) {
+                float t = (-b - sqrtf(disc)) / a;
+                if (t < 0.0f) t = (-b + sqrtf(disc)) / a;
+                if (t >= 0.0f && snow_local(f, vadd(o, vmul(d, t)), &l)) snow_dig_dpd(f, l);
+            }
         }
+        if (ch) cur_swap();
     }
     /* the snow falls back: only rows dug since they settled (a row settles once each cell is within 0.01 under its
      * limit, 50 over its base, or at or over it: Petari's then creeps up by less than a float step, its texel the same) */

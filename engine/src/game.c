@@ -121,7 +121,7 @@ typedef struct { V3 pos, vel, up; int state, timer, row, kind; int phase, dir; f
     short ml; /* trySetMoveLimitCollision: the MoveLimit part's row + 1 it binds, -1 none, 0 not looked yet */
     V3 mm[8]; /* Meramera (meramera.inc): _144, _174, _180, _198, _18C, mExtinguishMtx (place, up), its binder's fix */
     u8 pushable; /* Karikari mIsPushable */
-    u8 b2p; /* WalkerStateBindStarPointer alive (w_bind2p): its kill when the host's nerve leaves it */
+    u8 b2p, b2pn; /* WalkerStateBindStarPointer alive (w_bind2p: its kill when the host's nerve leaves it), its mUpdateCounter */
     u8 on_roof, pressed; /* w_bind: its binder's roof (isBindedRoof), pressed between roof and ground (isPressedRoofAndGround) */
     int gattr; short ginst; /* w_bind: its ground face's codes and instance (the binder's ground: isBindedGround*) */
     short host; /* a BossBegoman follower (initWithoutIter: no placement of its own; its row the boss's): the boss's slot + 1;
@@ -130,6 +130,9 @@ typedef struct { V3 pos, vel, up; int state, timer, row, kind; int phase, dir; f
 enum { KURIBO_WALK, KURIBO_STUN, KURIBO_DEAD };
 enum { ASC_STOP, ASC_ANIM, ASC_HIT, ASC_DPD }; /* AnimScaleController's nerves (asc_core; ASC_DPD DpdVibration) */
 static void asc_core(int *nrv, int *t, float *y, float *v, const float p[7]);
+static void w_bind2p_end(Kuribo *k, int asc); /* WalkerStateBindStarPointer (the walker kit) */
+static int w_bind2p(Kuribo *k, V3 tp, float r, int asc);
+static int b2p_core(int first, int *cnt, V3 tp, float r, V3 at, const char *cls, const void *key, u32 *lv);
 /* a walker's an / at / ay / av AnimScaleController: started (_C.y is 1 whenever it is in Stop), updated (its _C.y
  * drawn by game_draw while it runs) */
 static void wa_start(Kuribo *k, int nrv)
@@ -208,7 +211,7 @@ static void mkoopa_update(Kuribo *k, V3 to, float d); static int mkm_star(Kuribo
 static int mm_down_force(Kuribo *k, V3 from), mm_star(Kuribo *k), mm_fire(Kuribo *k, V3 from);
 /* Petari.cpp's nerves (petari_update) */
 enum { PT_LURK, PT_JUMPOUT, PT_WAIT, PT_APPROACH, PT_ESCAPE, PT_SWOONSTART, PT_SWOON, PT_SWOONEND, PT_LAND, PT_SMASH,
-       PT_SPINOUT, PT_KICKOUT };
+       PT_SPINOUT, PT_KICKOUT, PT_FREEZE };
 static int petari_solid(const Kuribo *k);
 static void petari_blow(Kuribo *k, V3 from, int nrv);
 static int walker_blow(Kuribo *e, V3 from);
@@ -935,9 +938,27 @@ static int cur_idle;                    /* test builds: always pointing */
 /* The 2P star pointer (WPAD_CHAN1, co-star) on the second pad, as the 1P one on the first (update_cursor2) */
 static float cur2_x = 320, cur2_y = 224, cur2_vx, cur2_vy;
 static int cur2_idle = 1000;
+static int test_p2a; /* test builds: the 2P pointer's A held (its pad stood in for: game_test_freeze, game_test_kari_point) */
+static void test_point2(V3 p) /* test builds: the 2P pointer onto p's screen spot, its A held */
+{
+    V3 ce, cw, cu;
+    float fovy;
+    camera_pose(&ce, &cw, &cu, &fovy);
+    V3 fw = vnorm(vsub(cw, ce)), s = vnorm(vcross(fw, cu)), u = vcross(s, fw), to = vsub(p, ce);
+    float z = vdot(to, fw), f = 224.0f / tanf(fovy * 3.14159265f / 360.0f);
+    if (z <= 0) return;
+    cur2_x = 320.0f + f * vdot(to, s) / z; cur2_y = 224.0f - f * vdot(to, u) / z; cur2_idle = 0; test_p2a = 1;
+}
 static int p2_pointing(V3 p, float rad); /* MR::isStarPointerPointing2P: its ray within rad of p */
 static int p2_press(V3 p, float rad);    /* MR::isStarPointerPointing2POnPressButton (A held) */
 static int p2_mario(int trig);           /* MarioActor's target (80 at 80 up) pointed by 2P; trig: with A pressed */
+static int p2_trig(V3 p, float rad);     /* MR::isStarPointerPointing2POnTriggerButton (A pressed) */
+static float p2_speed(void);             /* MR::getStarPointerScreenSpeed(1) */
+static int p2_plane_dir(V3 base, V3 n, V3 *dir); /* MR::calcStarPointerWorldVelocityDirectionOnPlane(.., 1) */
+static void p2_attack_sound(void);       /* MR::start2PAttackAssistSound */
+static int p2_world_dir(V3 *d);          /* MR::getStarPointerWorldVelocityDirection(.., 1): its stroke in the view's plane */
+static int cur_ch;                       /* the pointer cur_* holds: 0 the 1P one, 1 the 2P one (cur_swap) */
+static void cur_swap(void);
 static struct { int phase, t, target; V3 vel; float power, k; V3 pos, e4, f0, fc; Quat bc; float gap, cpx, cpy; } gcap; /* GCapture (gcap_update); k: _128 the ribbon's reach; pos its mPosition while bound, e4 / gap _E4 / _124 (the gap fill), bc / f0 / fc _BC / _F0 / _FC (Mario's pose and its spin), cpx / cpy the pointer last frame */
 static int test_r2; /* test builds: R2 held */
 static int test_noclip; /* test builds: the walkers move though clipped (game_test_unclip) */
@@ -1063,9 +1084,9 @@ static struct {
     int mseq, lseq[4], lt[4], lnrv[4], ldrawn[4], mdrawn; /* restart counters, the feet's nerve frames / nerve (0
                                       * hidden, 1 Wait, 2 Damage, 3 AppearDemo, 4 DownDemo) */
     V3 pos, up, f, f0;               /* f: its front now, f0: its placed front */
-    struct { V3 pos, vel, grav, up; int state, t, rally, alt; } ball[OTA_BALLS]; /* CocoNutBall: 0 dead, 1 Throw, 2
+    struct { V3 pos, vel, grav, up, fpos, fvel; int state, t, rally, alt, fc, fst; } ball[OTA_BALLS]; /* CocoNutBall: 0 dead, 1 Throw, 2
                                       * HitBackToHost, 3 HitBackToPlayer, 4 Rebound; rally _9C, alt _BD, grav _90 */
-    struct { V3 pos, vel, up; int alive; } fire[OTA_FIRES];                     /* FireBall (Throw) */
+    struct { V3 pos, vel, up; int alive, t, refl; } fire[OTA_FIRES];                     /* FireBall (Throw) */
     struct { V3 pos, vel, front; int state, t, act, chase; } bub[OTA_BUBBLES];  /* FireBubble: 0 dead, 1 Appear, 2
                                       * Wait, 3 Chase, 4 Down */
     int ascn[5], asct[5]; float ascy[5], ascv[5]; /* mScaleController of it [0] and of mLongFeet [1..4] (defaults) */
@@ -1190,8 +1211,8 @@ enum { OR_WAIT, OR_THROWCOCO, OR_THROWFIRE, OR_DOWN, OR_HIDE, OR_HIDEWAIT, OR_SH
 static struct {
     int row, nrv, t, wait, cnt;
     V3 pos, up, f;
-    struct { V3 pos, vel, grav, up; int state, t, rally; } ball[4]; /* CocoNutBall: 0 dead, 1 Throw, 2 HitBackToHost, 4 Rebound */
-    struct { V3 pos, vel, up; int alive; } fire[3];
+    struct { V3 pos, vel, grav, up, fpos, fvel; int state, t, rally, fc, fst; } ball[4]; /* CocoNutBall: 0 dead, 1 Throw, 2 HitBackToHost, 4 Rebound */
+    struct { V3 pos, vel, up; int alive, t, refl; } fire[3];
 } orocks[MAX_OROCKS];
 static int norocks;
 static int orock_of(int row);
@@ -1201,9 +1222,9 @@ static V3 hhp_joint(const Inst *in, int k, int j, float x);
 static const Model *m_pleaf; /* HammerHeadPackun's leaf */
 #define MAX_HHPS 4
 enum { HH_WAIT, HH_SEARCH, HH_ATTACK, HH_REST, HH_RECOVER, HH_DAMAGE, HH_RISE, HH_HIT, HH_CROW, HH_SMASHKILL,
-       HH_BLOWKILL };
+       HH_BLOWKILL, HH_NUMB };
 static struct {
-    int row, nrv, step, imm, ct, clen, spun;
+    int row, nrv, step, imm, ct, clen, spun, numb; /* numb: mNumbTime */
     V3 pos, up, f; /* _94, _A0 */
     u32 lv; /* its level sound */
 } hhps[MAX_HHPS];
@@ -5777,8 +5798,11 @@ static void update_birikyu(void)
  * head on the ground), 60 more to come back; landing on it pushes it 5 down. row_turn 0 wait, 1 swing, 2 punched,
  * 3 brake, 4 crushed, 5 crushed end; row_step its frames. Drawn skinned: its Ball joint at the head, its Y turned
  * from the base to it (ballMtxCallBack), the stalk bending between Root and Ball. ponytail: the head keeps its
- * height over the base plane, not over the ground (addVelocityKeepHeight's shadow); no collision for the head, no 2P
- * pointer snap, no breakables hit, no anim scale
+ * height over the base plane, not over the ground (addVelocityKeepHeight's shadow); no collision for the head, no
+ * breakables hit, no anim scale. The 2P pointer's A on its head (70) swept over it faster than 5 in Wait (not the
+ * frame before, nor within 30 of the last) snaps it 35 along the stroke on the ground's plane (PointSnaped, row_turn 6:
+ * 6 frames as Punched, then Swing; the blow sound, start2PAttackAssistSound, a weak rumble of the 2P pad); its cool
+ * down and _B8 in lv[1]
  * Its attackSensor (PunchingKinoko.cpp:143-190): swinging faster than 30 it flips Mario (45: maximum) and scatters 10
  * of his star pieces, 15 a weak flip, slower a push; swinging or punched it blows walkers (sendMsgToEnemyAttackBlow);
  * a hit: its Hit effect between them, its velocity reflected (x 1.6 along the hit) and x 0.3, Wait; in CrushedEnd it
@@ -5835,6 +5859,7 @@ static void update_punch(void)
         V3 base = v3(in->m0[12], in->m0[13], in->m0[14]), up = up_at(base, v3(in->m0[4], in->m0[5], in->m0[6]));
         V3 rest = vadd(base, vmul(up, 130.0f)), off = vsub(rest, in->head);
         ++*t;
+        if (in->lv[1] & 0xFF) in->lv[1]--; /* control: mStarPointerHitCoolDown */
         V3 to = vsub(in->head, c);
         float d = vlen(to), speed = vlen(in->hvel);
         if (*ph == 4) { /* Crushed: flat on the ground */
@@ -5863,7 +5888,29 @@ static void update_punch(void)
             mario_trample();
         }
         switch (*ph) {
+        case 6: /* PointSnaped */
+            in->lv[0] = se_level(SE_OJ_LV_PNC_KINOKO_PUNCHED, &in->m0[12], in->lv[0]);
+            { float h = vdot(vsub(in->head, base), up), dv = (130.0f - h) * 0.5f; /* addVelocityKeepHeight */
+              dv = dv > 60.0f ? 60.0f : dv < -60.0f ? -60.0f : dv;
+              in->hvel = vmul(vadd(vtangent(in->hvel, up), vmul(up, dv)), 0.99f); }
+            if (*t > 6) { *ph = 1; *t = 0; }
+            break;
         case 0: case 5: /* Wait, CrushedEnd */
+            if (*ph == 0) { /* exeWait: the 2P pointer's snap */
+                u32 *pk = &in->lv[1]; /* mStarPointerHitCoolDown (low byte), _B8 (bit 8) */
+                int cool = *pk & 0xFF, b8 = (*pk >> 8 & 1) || *t == 1;
+                if (p2_press(in->head, 70.0f)) {
+                    V3 sd;
+                    if (!cool && !b8 && p2_speed() > 5.0f && p2_plane_dir(in->head, up, &sd)) {
+                        in->hvel = vadd(in->hvel, vmul(sd, 35.0f));
+                        se_start(SE_PM_SPIN_HIT, &in->m0[12]); p2_attack_sound(); pad2_rumble(RUMBLE_WEAK);
+                        *pk = 30; *ph = 6; *t = 0;
+                        break;
+                    }
+                    b8 = 1;
+                } else b8 = 0;
+                *pk = (u32)cool | (u32)b8 << 8;
+            }
             in->hvel = vmul(vadd(in->hvel, vmul(off, 0.008f)), 0.94f);
             if (*ph == 5 && *t == 10) se_start(SE_OJ_PNC_KINOKO_RECOVER, &in->m0[12]); /* exeCrushedEnd: step 10 */
             if (*ph == 5 && *t >= 60) { *ph = 0; *t = 0; }
@@ -8372,21 +8419,15 @@ int game_test_meteor(void)
     return -1;
 }
 
-int game_test_freeze(int on) /* test builds: R2 held with the cursor on the first flying bullet */
+int game_test_freeze(int on) /* test builds: the 2P pointer's A held on the first flying bullet */
 {
-    test_r2 = 0;
+    test_p2a = 0;
     if (!on) return 0;
     for (int i = 0; i < nkillers; i++) {
         const Killer *k = &killers[i];
         if (row_turn[k->row] != 1 && row_turn[k->row] != 2) continue;
-        V3 ce, cw, cu;
-        float fovy;
-        camera_pose(&ce, &cw, &cu, &fovy);
-        V3 fw = vnorm(vsub(cw, ce)), s = vnorm(vcross(fw, cu)), u = vcross(s, fw), to = vsub(k->pos, ce);
-        float z = vdot(to, fw), f = 224.0f / tanf(fovy * 3.14159265f / 360.0f);
-        if (z <= 0) continue;
-        cur_x = 320.0f + f * vdot(to, s) / z; cur_y = 224.0f - f * vdot(to, u) / z;
-        test_r2 = 1;
+        test_point2(k->pos);
+        if (!test_p2a) continue;
         return k->row;
     }
     return -1;
@@ -8420,21 +8461,15 @@ int game_test_spidercoin(void) /* spidercoin test: Mario 600 before the first Sp
     return -1;
 }
 
-int game_test_kari_point(int on) /* test builds: R2 with the cursor on the first clinging Karikari */
+int game_test_kari_point(int on) /* test builds: the 2P pointer's A held on the first clinging Karikari */
 {
-    test_r2 = 0;
+    test_p2a = 0;
     if (!on) return 0;
     for (int i = 0; i < nkuribo; i++) {
         const Kuribo *k = &kuribo[i];
         if (k->kind != WALK_KARIKARI || k->phase != 2 || k->state == KURIBO_DEAD) continue;
-        V3 ce, cw, cu;
-        float fovy;
-        camera_pose(&ce, &cw, &cu, &fovy);
-        V3 fw = vnorm(vsub(cw, ce)), s = vnorm(vcross(fw, cu)), u = vcross(s, fw), to = vsub(k->pos, ce);
-        float z = vdot(to, fw), f = 224.0f / tanf(fovy * 3.14159265f / 360.0f);
-        if (z <= 0) continue;
-        cur_x = 320.0f + f * vdot(to, s) / z; cur_y = 224.0f - f * vdot(to, u) / z;
-        test_r2 = 1;
+        test_point2(vsub(k->pos, vmul(k->grav, 25.0f)));
+        if (!test_p2a) continue;
         return k->row;
     }
     return -1;
@@ -11649,6 +11684,14 @@ static void update_cocoons(void)
             in->hvel = vadd(in->hvel, vmul(vnorm(vtangent(vcross(d, up), up)), 5.0f));
             se_start(SE_OJ_SPACE_COCOON_BOUND, &in->head.x);
             row_turn[in->row] = 20; /* sTouchTimerMax */
+        } else if (coc.inst != i && !row_turn[in->row] && p2_speed() > 5.0f && p2_pointing(in->head, 300.0f)) { /* tryTouchPointer(WPAD_CHAN1):
+                * its stroke on the plane of its rest place (calcStarPointerWorldVelocityDirectionOnPlane) x sPointerSpeedAccelRate 5 */
+            V3 up = vnorm(v3(in->m0[4], in->m0[5], in->m0[6])), sd;
+            if (p2_plane_dir(v3(in->m0[12], in->m0[13], in->m0[14]), up, &sd)) {
+                in->hvel = vadd(in->hvel, vmul(sd, 5.0f));
+                se_start(SE_OJ_SPACE_COCOON_BOUND, &in->head.x);
+                row_turn[in->row] = 20;
+            }
         }
         if (row_turn[in->row] > 0) row_turn[in->row]--;
         cocoon_spring(in);
@@ -12599,7 +12642,7 @@ static void dino2_fire_mouth(void)
 
 /* the fires (DinoPackunFire: Shot, gravity 2, x 0.98, rebound 0.8 / 15 / 0.4, Ground once landed after 120, gone at 450
  * or 20 grounded; DinoPackunTrackFire: Wait, gravity 2, x 0.992, Ground once landed, 75 there or 300 in the air):
- * both burn Mario (sendMsgEnemyAttackFire: 150 / 60). ponytail: the 2P pointer's kill of a track fire */
+ * both burn Mario (sendMsgEnemyAttackFire: 150 / 60). The 2P pointer's A on a track fire (60) puts it out (control: kill) */
 static void dino2_fires(V3 c)
 {
     static u32 lv[DINO_FIRES];
@@ -12659,6 +12702,7 @@ static void dino2_fires(V3 c)
             else if (st > 300) { f->alive = 0; continue; }
             f->pos = p;
         } else if (st > 75) { f->alive = 0; continue; }
+        if (p2_press(f->pos, 60.0f)) { f->alive = 0; continue; } /* control: isStarPointerPointing2POnPressButton, kill */
         if (vlen(vsub(c, f->pos)) < 60.0f + HIT_BODY_R) mario_attack(ATK_FIRERUN, f->pos);
     }
 }
@@ -13359,11 +13403,59 @@ static void coco_hitback(V3 pos, V3 up, V3 host, V3 body, V3 *vel, V3 *grav)
     }
 }
 
+/* FireBall::exeThrow's 2P reflect: past cReflectFrame 30, the 2P pointer's A on it (cStarWandRadius3d 150) swept faster
+ * than cReflectCursorSpeed 30: Reflect (its stroke, its up part killed, up x random 0..1, x cReflectSpeed 100;
+ * start2PAttackAssistSound, SE_EM_FIRE_BUBBLE_REFLECT), x cReflectReduceRate 0.96 a frame, killed at
+ * cReflectInvalidFrame 60. 1: kill it */
+static int fball_2p(V3 pos, V3 *vel, V3 up, int *t, int *refl)
+{
+    ++*t;
+    if (*refl) { *vel = vmul(*vel, 0.96f); return *t >= 60; }
+    if (*t > 30 && p2_press(pos, 150.0f) && p2_speed() > 30.0f) { /* calcReflectVelocity */
+        V3 d;
+        if (!p2_world_dir(&d)) d = up;
+        else {
+            d = vadd(vtangent(d, up), vmul(up, mr_random_f(0.0f, 1.0f)));
+            d = vlen(d) > 1e-6f ? vnorm(d) : up;
+        }
+        *vel = vmul(d, 100.0f);
+        *refl = 1; *t = 0;
+        p2_attack_sound(); se_start(SE_EM_FIRE_BUBBLE_REFLECT, &pos.x);
+    }
+    return 0;
+}
+/* CocoNutBall's Freeze (processApproachToPlayer: Throw / HitBackToPlayer past 20 frames, or just released): the 2P
+ * pointer's A on it (150): still at its place shaking along the camera's X (7.5 x cos(75 n) x (20 - step) / 20, its
+ * Touch effect, startDPDHitSound the first time, SE_EM_LV_DPD_POINT), the step back to 0 while pointed; 20 frames on
+ * FreezeRelease: its place and velocity back. fc: 0 not frozen, else _A0 + 1; fst its nerve step; 1 while frozen */
+static int coco_2p(V3 *pos, V3 *vel, V3 *fpos, V3 *fvel, int state, int *t, int *fc, int *fst, u32 *lv)
+{
+    if (!*fc) {
+        if ((state != 1 && state != 3) || *t <= 20 || !p2_press(*pos, 150.0f)) return 0;
+        *fpos = *pos; *fvel = *vel; *fc = 1; *fst = 0; /* freeze */
+        dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK);
+    }
+    V3 ce, cw, cu;
+    float fovy;
+    camera_pose(&ce, &cw, &cu, &fovy);
+    V3 camx = vnorm(vcross(vnorm(vsub(cw, ce)), cu));
+    float sh = 7.5f * cosf(fmodf(*fc * 75.0f, 360.0f) * 0.0174533f) * (20 - *fst) / 20.0f;
+    ++*fc;
+    *pos = vadd(*fpos, vmul(camx, sh));
+    float m[16];
+    mat_identity(m); m[12] = pos->x; m[13] = pos->y; m[14] = pos->z;
+    fx_named("CocoNut", "Touch", m, NULL, fc);
+    *lv = se_level(SE_EM_LV_DPD_POINT, &fpos->x, *lv);
+    if (p2_press(*fpos, 150.0f)) *fst = 0;
+    else if (++*fst >= 20) { *pos = *fpos; *vel = *fvel; *fc = 0; *t = 21; } /* FreezeRelease: refreezable at once */
+    return 1;
+}
 static void update_ota_balls(V3 c, V3 body, V3 face)
 {
     for (int b = 0; b < OTA_BALLS; b++) {
         typeof(&ota.ball[0]) k = &ota.ball[b];
         if (!k->state) continue;
+        { static u32 clv[OTA_BALLS]; if (coco_2p(&k->pos, &k->vel, &k->fpos, &k->fvel, k->state, &k->t, &k->fc, &k->fst, &clv[b])) continue; }
         k->t++;
         if (k->state == 2 && k->t >= 1) k->vel = vadd(k->vel, k->grav); /* exeHitBackToHost: + _90 */
         if (k->state == 4) k->vel = vadd(k->vel, vmul(k->up, -2.0f)); /* exeRebound: twice the gravity */
@@ -13416,6 +13508,7 @@ static void update_ota_fire(V3 c)
 {
     for (int i = 0; i < OTA_FIRES; i++) { /* FireBall::exeThrow: straight on, gone on the map or 5000 off; a touch burns */
         if (!ota.fire[i].alive) continue;
+        if (fball_2p(ota.fire[i].pos, &ota.fire[i].vel, ota.fire[i].up, &ota.fire[i].t, &ota.fire[i].refl)) { se_start(SE_OJ_FIRE_BALL_BREAK, &ota.fire[i].pos.x); ota.fire[i].alive = 0; continue; }
         ota.fire[i].pos = vadd(ota.fire[i].pos, ota.fire[i].vel);
         Hit h[1];
         if (kcl_query(ota.fire[i].pos, 60.0f, h, 1) > 0 || vlen(vsub(ota.fire[i].pos, mario->pos)) > 5000.0f) {
@@ -13427,7 +13520,20 @@ static void update_ota_fire(V3 c)
         if (!q->state) continue;
         q->t++;
         V3 up = up_at(q->pos, ota.up);
-        if (q->state == 1) q->vel = vadd(q->vel, vmul(up, -0.75f));
+        { /* the 2P reflect (FireBubble::tryReflect: 150, a stroke faster than 10): 5 Reflect, 6 ReflectLand, 7 ReflectWait */
+            int refl = p2_press(vadd(q->pos, vmul(up, 40.0f)), 150.0f) && p2_speed() > 10.0f;
+            if (q->state == 6 || q->state == 7) {
+                if (++q->chase > q->act) { q->state = 4; q->t = 0; se_start(SE_EM_FIRE_BUBBLE_DIE, &q->pos.x); } /* tryChaseEnd */
+                else if (refl) { q->state = 5; q->t = 0; }
+            } else if ((q->state == 3 || (q->state == 2 && vlen(vsub(mario->pos, q->pos)) < 2000.0f)) && refl) { q->state = 5; q->t = 0; }
+        }
+        if (q->state == 5) { /* exeReflect */
+            V3 to = vtangent(vsub(mario->pos, q->pos), up);
+            if (q->t == 0) { q->vel = vadd(vmul(up, 40.0f), vmul(vlen(to) > 1e-4f ? vnorm(to) : q->front, -15.0f)); se_start(SE_EM_FIRE_BUBBLE_REFLECT, &q->pos.x); p2_attack_sound(); }
+            if (vlen(to) > 1e-3f) turn_on_plane(&q->front, to, up, cosf(0.0174533f));
+            q->chase++;
+            q->vel = vadd(q->vel, vmul(up, -1.5f)); /* cReflectGravity */
+        } else if (q->state == 1) q->vel = vadd(q->vel, vmul(up, -0.75f));
         else if (q->state == 3 || q->state == 4) {
             V3 to = vtangent(vsub(vadd(mario->pos, vmul(mario->up, 40.0f)), q->pos), up);
             if (vlen(to) > 1e-3f) { /* updateChaseFrontVec: 1 degree a frame */
@@ -13442,7 +13548,10 @@ static void update_ota_fire(V3 c)
         int wall = 0, ground = collide_n(&cc, up, 40.0f, &gn, &wn, &wall);
         q->pos = vsub(cc, vmul(up, 40.0f));
         if (ground) q->vel = vtangent(q->vel, up);
-        if (q->state == 1 && ground && q->t > 2) { q->state = 2; q->t = 0; q->act = mr_random_i(600, 721); se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeAppear */
+        if (q->state == 5 && ground && q->t > 0) { q->state = 6; q->t = 0; q->vel = v3(0, 0, 0); } /* ReflectLand */
+        else if (q->state == 6 && q->t >= 30) { q->state = 7; q->t = 0; } /* (DPDHitDown 30) ReflectWait */
+        else if (q->state == 7 && q->t >= 60) { q->state = 3; q->t = 0; } /* cReflectWaitFrame: Chase */
+        else if (q->state == 1 && ground && q->t > 2) { q->state = 2; q->t = 0; q->act = mr_random_i(600, 721); se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeAppear */
         else if (q->state == 2) {
             if (q->t > 30 && vlen(vsub(q->pos, mario->pos)) < 2000.0f) { q->state = 3; q->t = 0; q->act = mr_random_i(300, 421); q->chase = 0; se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeWait */
             else if (q->t >= q->act) { q->state = 4; q->t = 0; se_start(SE_EM_FIRE_BUBBLE_DIE, &q->pos.x); } /* exeDown */
@@ -13462,10 +13571,14 @@ static void update_ota_fire(V3 c)
  * no sensor) to its clip's end, then WaitToAppear (the Down effect, hidden, 120 frames) and Appear again at its place.
  * Its body (30) burns Mario (EnemyAttackFire) out of Appear / Down / WaitToAppear, and it is gone (WaitToAppear); a
  * star piece: a coin and the same. binder 40.
- * ponytail: the 2P pointer's Reflect nerves, its clips (drawn as OtaKing's: the still model; Down lasts 60 frames),
+ * The 2P pointer's A on it (cStarWandRadius 150) swept faster than cReflectCursorSpeed 10 in Wait (Mario within 2000),
+ * Chase, ReflectLand or ReflectWait reflects it: Reflect (cReflectVelocity (0, 40, -15) from Mario, its front turned,
+ * gravity 1.5, SE_EM_FIRE_BUBBLE_REFLECT, start2PAttackAssistSound) to the ground, ReflectLand (still), ReflectWait
+ * (60), Chase; its chase counter runs on through them (tryChaseEnd: Down).
+ * ponytail: its clips (drawn as OtaKing's: the still model; Down lasts 60 frames, DPDHitDown 30),
  * its Body joint (the sensor at its binder's centre) */
 #define MAX_FBUBS 24
-enum { FBP_OFF, FBP_APPEAR, FBP_WAIT, FBP_CHASE, FBP_DOWN, FBP_WAITTOAPPEAR };
+enum { FBP_OFF, FBP_APPEAR, FBP_WAIT, FBP_CHASE, FBP_DOWN, FBP_WAITTOAPPEAR, FBP_REFLECT, FBP_REFLECTLAND, FBP_REFLECTWAIT };
 static struct { int row, nrv, t, act, chase, bind, ground; V3 pos, vel, front, home, hfront, gn; } fbubs[MAX_FBUBS];
 static void fbub_fx(int i, const char *name, int keep)
 {
@@ -13537,7 +13650,36 @@ static void update_fbubs(void)
         int st = ++q->t;
         V3 up = up_at(q->pos, v3(0, 1, 0)), g = vmul(up, -1.0f);
         if (q->nrv == FBP_WAITTOAPPEAR) { if (st == 120) fbub_appear(i); continue; } /* cAppearInterval */
+        V3 bodyp = vadd(q->pos, vmul(up, 40.0f));
+        int refl = p2_press(bodyp, 150.0f) && p2_speed() > 10.0f; /* tryReflect */
+        if (q->nrv == FBP_REFLECTLAND || q->nrv == FBP_REFLECTWAIT) {
+            if (++q->chase > q->act) { q->nrv = FBP_DOWN; q->t = -1; continue; } /* tryChaseEnd */
+            if (refl) { q->nrv = FBP_REFLECT; q->t = st = 0; }
+        } else if ((q->nrv == FBP_CHASE || (q->nrv == FBP_WAIT && vlen(vsub(mario->pos, q->pos)) < 2000.0f)) && refl) { q->nrv = FBP_REFLECT; q->t = st = 0; }
         switch (q->nrv) {
+        case FBP_REFLECT: {
+            V3 tp = vtangent(vsub(mario->pos, q->pos), up);
+            if (st == 0) { /* calcReflectVelocity: makeMtxUpFront(up, to Mario) x (0, 40, -15) */
+                V3 f = vlen(tp) > 1e-4f ? vnorm(tp) : q->front;
+                q->vel = vadd(vmul(up, 40.0f), vmul(f, -15.0f));
+                fbub_fx(i, "WaitS", 0);
+                se_start(SE_EM_FIRE_BUBBLE_REFLECT, &q->pos.x); p2_attack_sound();
+            }
+            V3 to = vsub(vadd(mario->pos, vmul(mario->up, 40.0f)), q->pos); /* updateChaseFrontVec */
+            if (vlen(vtangent(to, g)) > 1e-4f) turn_on_plane(&q->front, to, g, cosf(0.0174533f));
+            q->chase++;
+            if (q->ground && st > 0) { q->nrv = FBP_REFLECTLAND; q->t = -1; q->vel = v3(0, 0, 0); }
+            else q->vel = vadd(q->vel, vmul(g, 1.5f)); /* cReflectGravity */
+            break;
+        }
+        case FBP_REFLECTLAND:
+            q->vel = v3(0, 0, 0);
+            if (st >= 30) { q->nrv = FBP_REFLECTWAIT; q->t = -1; } /* setNerveAtBckStopped(DPDHitDown) */
+            break;
+        case FBP_REFLECTWAIT:
+            q->vel = v3(0, 0, 0);
+            if (st == 60) { q->nrv = FBP_CHASE; q->t = -1; } /* cReflectWaitFrame */
+            break;
         case FBP_APPEAR:
             if (q->bind && q->ground && vdot(q->vel, q->gn) <= 0.0f) { se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); q->nrv = FBP_WAIT; q->t = -1; break; }
             q->vel = vadd(q->vel, vmul(g, 0.75f)); /* cAppearGravity */
@@ -13572,7 +13714,7 @@ static void update_fbubs(void)
             q->gn = q->ground ? gn : up;
             q->pos = vsub(cc, vmul(up, 40.0f));
         } else { q->pos = vadd(q->pos, q->vel); q->ground = 0; }
-        if ((q->nrv == FBP_WAIT || q->nrv == FBP_CHASE) && vlen(vsub(mc, vadd(q->pos, vmul(up, 40.0f)))) < 30.0f + HIT_BODY_R &&
+        if (q->nrv >= FBP_WAIT && q->nrv != FBP_DOWN && q->nrv != FBP_WAITTOAPPEAR && vlen(vsub(mc, vadd(q->pos, vmul(up, 40.0f)))) < 30.0f + HIT_BODY_R &&
             mario_attack(ATK_FIRERUN, q->pos)) fbub_gone(i); /* attackSensor: sendMsgEnemyAttackFire taken */
     }
 }
@@ -13668,7 +13810,7 @@ static void update_orocks(void)
                     for (int b = 0; b < 4; b++) if (!o->ball[b].state) {
                         typeof(&o->ball[0]) q = &o->ball[b];
                         float a = mr_random_f(5.0f, 10.0f); a *= (mr_half() ? 1.0f : -1.0f) * 0.0174533f;
-                        q->pos = m; q->up = up_at(m, o->up); q->state = 1; q->t = 0; q->rally = 0;
+                        q->pos = m; q->up = up_at(m, o->up); q->state = 1; q->t = 0; q->rally = 0; q->fc = 0;
                         se_start(SE_OJ_COCONUT_BALL_SPIT_OUT, &m.x); /* CocoNutBall::exeThrow */
                         V3 tg = vadd(mario->pos, vmul(q->up, 120.0f)), d = rot_axis(vsub(tg, m), q->up, a);
                         q->vel = vmul(vnorm(d), 15.0f); /* setVelocityToPlayer(15, angle) */
@@ -13677,7 +13819,7 @@ static void update_orocks(void)
                     o->cnt++;
                 } else { /* throwFireBall: 15 at 120 over Mario */
                     for (int f = 0; f < 3; f++) if (!o->fire[f].alive) {
-                        o->fire[f].pos = m; o->fire[f].up = up_at(m, o->up); o->fire[f].alive = 1;
+                        o->fire[f].pos = m; o->fire[f].up = up_at(m, o->up); o->fire[f].alive = 1; o->fire[f].t = 0; o->fire[f].refl = 0;
                         o->fire[f].vel = vmul(vnorm(vsub(vadd(mario->pos, vmul(o->fire[f].up, 120.0f)), m)), 15.0f);
                         break;
                     }
@@ -13721,6 +13863,7 @@ static void update_orocks(void)
         for (int b = 0; b < 4; b++) { /* its CocoNutBalls */
             typeof(&o->ball[0]) q = &o->ball[b];
             if (!q->state) continue;
+            { static u32 clv[4]; if (coco_2p(&q->pos, &q->vel, &q->fpos, &q->fvel, q->state, &q->t, &q->fc, &q->fst, &clv[b])) continue; }
             q->t++;
             if (q->state == 2 && q->t >= 1) q->vel = vadd(q->vel, q->grav);
             if (q->state == 4) q->vel = vadd(q->vel, vmul(q->up, -2.0f));
@@ -13761,6 +13904,7 @@ static void update_orocks(void)
         }
         for (int f = 0; f < 3; f++) { /* its FireBalls */
             if (!o->fire[f].alive) continue;
+            if (fball_2p(o->fire[f].pos, &o->fire[f].vel, o->fire[f].up, &o->fire[f].t, &o->fire[f].refl)) { se_start(SE_OJ_FIRE_BALL_BREAK, &o->fire[f].pos.x); o->fire[f].alive = 0; continue; }
             o->fire[f].pos = vadd(o->fire[f].pos, o->fire[f].vel);
             Hit h[1];
             if (kcl_query(o->fire[f].pos, 60.0f, h, 1) > 0 || vlen(vsub(o->fire[f].pos, mario->pos)) > 5000.0f) {
@@ -13883,7 +14027,7 @@ static void update_ota(void)
             for (int b = 0; b < OTA_BALLS; b++) if (!ota.ball[b].state) {
                 typeof(&ota.ball[0]) k = &ota.ball[b];
                 k->pos = ota_joint(11, v3(-50.0f, 0, 0)); k->up = up_at(k->pos, ota.up);
-                k->alt = mr_half(); k->rally = 0; k->t = 0; k->state = 1;
+                k->alt = mr_half(); k->rally = 0; k->t = 0; k->state = 1; k->fc = 0;
                 float rnd = ota_rnd(2.5f, 5.0f);
                 ota_ball_aim(b, 15.0f, throw_ang + (ota.ec % 2 == ota.hits % 2 ? rnd : -rnd));
                 ota.ec++;
@@ -13915,7 +14059,7 @@ static void update_ota(void)
             for (int i = 0, n = 0; i < OTA_FIRES && n < 3; i++) if (!ota.fire[i].alive) {
                 float off = n == 0 ? 0.0f : (n % 2 == 0 ? 30.0f : -30.0f) * ((n + 1) / 2);
                 V3 up = up_at(tp, ota.up);
-                ota.fire[i].pos = tp; ota.fire[i].up = up; ota.fire[i].alive = 1;
+                ota.fire[i].pos = tp; ota.fire[i].up = up; ota.fire[i].alive = 1; ota.fire[i].t = 0; ota.fire[i].refl = 0;
                 ota.fire[i].vel = ota_rot(vmul(vnorm(vsub(vadd(mario->pos, vmul(up, 120.0f)), tp)), 15.0f), up, throw_ang + off);
                 n++;
             }
@@ -17514,8 +17658,8 @@ static void update_screws(void)
 static int sw_start_jet(Player *m, int type);
 static int bk_jet_hit(V3 p);
 static void km_down(Kuribo *k, V3 from);
-enum { GE_FROMBOX, GE_WAIT, GE_SEARCH, GE_WALKCHARGE, GE_WALK, GE_SINK, GE_LOST, GE_ATTACK, GE_PUNCHDOWN, GE_COMEBACK, GE_ROTATE };
-enum { SN_WAYLAY, SN_WAIT, SN_FORWARD, SN_REST, SN_BACK, SN_TURTLEDOWN };
+enum { GE_FROMBOX, GE_WAIT, GE_SEARCH, GE_WALKCHARGE, GE_WALK, GE_SINK, GE_LOST, GE_ATTACK, GE_PUNCHDOWN, GE_COMEBACK, GE_ROTATE, GE_DPDSWOON };
+enum { SN_WAYLAY, SN_WAIT, SN_FORWARD, SN_REST, SN_BACK, SN_TURTLEDOWN, SN_DPDSWOON };
 static int poihana_shock(Kuribo *k);
 static void ge_knock(Kuribo *k, V3 from);
 static void w_nrv(Kuribo *k, int n);
@@ -28397,7 +28541,9 @@ static int unizo_breaking(const Kuribo *k);
  * nerve, step its step, len mFrame, to its roll angle, jc mJumpCount, timer mSpinAnimTimer. On a Damage / DamageFire
  * floor JumpDown (30 up, its break model, BREAK, killed at 50); Mario's spin storm pulls it (doSpin: 0.02 x the spin
  * pull, its speed kept past 6, Shock every 50); its BTPs Normal / Angry / Blink (every 200 at a random 100-200, twice
- * in CollideEnemy). ponytail: no shoal water ripples, no star pointer bind, the break model's BRK not played (its
+ * in CollideEnemy). The 2P pointer's A on it (115.2 at 126.36 up) in Wait / Jump / Chase / Attack / Collide* binds it
+ * (control: tryPointBind; Pointing: w_bind2p on its AnimScaleController), then Wait.
+ * ponytail: no shoal water ripples, the break model's BRK not played (its
  * BCK's end kills it), the roll turns about the current velocity (no quaternion kept), its EnemyAttack on other
  * enemies left out */
 static void w_nrv(Kuribo *k, int n);
@@ -28405,7 +28551,7 @@ static void w_act(Kuribo *k, const char *name);
 static int w_bck_stopped(const Kuribo *k);
 static int w_akey(const Kuribo *k);
 static const char *walker_cls(const Kuribo *k);
-enum { UZ_WAIT, UZ_JUMP, UZ_CHASE, UZ_ATTACK, UZ_COLLIDEPLAYER, UZ_COLLIDEENEMY, UZ_BREAK, UZ_FIREDOWN, UZ_JUMPDOWN };
+enum { UZ_WAIT, UZ_JUMP, UZ_CHASE, UZ_ATTACK, UZ_COLLIDEPLAYER, UZ_COLLIDEENEMY, UZ_BREAK, UZ_FIREDOWN, UZ_JUMPDOWN, UZ_POINTING };
 enum { UZB_NONE, UZB_NORMAL, UZB_BLINK, UZB_ANGRY }; /* its BTP (snrv, frame sstep; bshow mBlinkCount, from mBlinkFrame) */
 static V3 mm_pull(V3 p); /* MarioActor::tryPullTrans (meramera.inc) */
 static void uz_btp(Kuribo *k, int b) { k->snrv = b; k->sstep = 0; } /* MR::startBtp */
@@ -28594,7 +28740,13 @@ static void unizo_update(Kuribo *k, V3 to, float d)
     k->pos = vsub(nc, vmul(up, R));
     if (k->nrv == UZ_WAIT && (int)k->from == k->step % 200) uz_btp(k, UZB_BLINK); /* udpateBlink */
     if (k->nrv == UZ_COLLIDEENEMY && uz_btp_stopped(k) && k->bshow > 0) { k->bshow--; uz_btp(k, UZB_BLINK); }
+    V3 tp = vadd(k->pos, vmul(up, R)); /* initStarPointerTarget(115.2 x mRadiusScale, (0, 126.36 x it, 0)) */
+    if (k->nrv != UZ_POINTING) w_bind2p_end(k, 1); /* endPointing */
+    if (k->nrv <= UZ_COLLIDEENEMY && p2_press(tp, 115.2f)) w_nrv(k, UZ_POINTING); /* control: tryPointBind (isEnablePointBind) */
     switch (k->nrv) {
+    case UZ_POINTING:
+        if (k->step >= 0 && w_bind2p(k, tp, 115.2f, 1)) w_nrv(k, UZ_WAIT);
+        break;
     case UZ_WAIT:
         if (!k->jc && d < 1500.0f && !mario->hurt_timer && grounded) { /* doJump */
             k->jc = 1;
@@ -30196,7 +30348,7 @@ int game_test_creeper(void) /* creeper 0: Mario rising into it a third of the wa
  * Rise <= 30): a hip drop (Mario sent off) or a trample, SmashKill (Down 36); a spin, Damage (SwoonStart 92, Swoon,
  * Rise at 180: SwoonEnd 185) or Rise after 3 (mImmunityTime, reset in Rest). A PunchingKinoko on its blow sensor, a
  * jet turtle, a fire ball or a blow from an enemy: BlowKill (BlowDown 60, stopScene 8). kill: its dead switch, 9
- * star pieces from its Head (10, 40). A star piece is reflected. ponytail: no 2P pointer (Numb), no JointRumbler,
+ * star pieces from its Head (10, 40). A star piece is reflected. The 2P pointer's A on its head (169) numbs it (Numb, 20 frames after it is let go). ponytail: in Numb its clips run on, no JointRumbler,
  * no camera shake / rumble / sound, no hit or PointerTouchManual effects, no shadow; Mario's spin hits it once a
  * spin (his sensor messages are not per frame here) */
 
@@ -30337,10 +30489,23 @@ static void update_hhps(void)
         typeof(&hhps[0]) o = &hhps[k];
         if (in->md && in->md->skin) in->anim = obj_anim(in->row, in->md, "HammerHeadPackun");
         Anim *la = m_pleaf && m_pleaf->skin ? obj_anim((int)sc->nobjs + in->row, m_pleaf, "PackunLeaf") : NULL;
+        V3 hd = hhp_joint(in, k, 5, 120.0f); /* initStarPointerTargetAtJoint(Head, 169, (120, 0, 0)) */
+        if (o->nrv != HH_HIT && o->nrv < HH_SMASHKILL && p2_press(hd, 169.0f)) hhp_set(k, HH_NUMB); /* tryShiftNumb */
         int st = ++o->step;
         o->ct++;
         V3 d;
         switch (o->nrv) {
+        case HH_NUMB: { /* exeNumb: its clips held, PointerTouchManual (1.5) */
+            if (!st) { dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); o->numb = 0; }
+            float m[16];
+            mat_identity(m); m[12] = hd.x; m[13] = hd.y; m[14] = hd.z;
+            for (int j = 0; j < 12; j++) if (j % 4 != 3) m[j] *= 1.5f;
+            fx_named("", "PointerTouch", m, NULL, o);
+            o->lv = se_level(SE_EM_LV_DPD_POINT, &o->pos.x, o->lv); /* startDPDFreezeLevelSound */
+            if (p2_press(hd, 169.0f)) o->numb = 0;
+            if (++o->numb >= 20) hhp_set(k, HH_WAIT);
+            break;
+        }
         case HH_WAIT:
             if (!st) hhp_bck(in, k, 0);
             if (hhp_in_range(k)) hhp_set(k, HH_SEARCH);
@@ -30613,30 +30778,45 @@ static void w_se_lv(Kuribo *k, u32 id) { float at[3] = {k->pos.x, k->pos.y, k->p
  * the clip stopped (setBckRate 0), its AnimScaleController's DpdVibration (asc: the walker has one, an / ay), still
  * (zeroVelocity), SE_EM_LV_DPD_POINT; let go more than sPointCanceBindTime 5 frames: its kill (1: the host's next
  * nerve). Run on the host's nerve (updateActorStateAndNextNerve: appear on its first step); w_bind2p_end its kill when
- * the host leaves that nerve otherwise (endBindStarPointer). sstep is mUpdateCounter */
+ * the host leaves that nerve otherwise (endBindStarPointer). b2pn is mUpdateCounter */
+/* the state's core for any host: its first step (startDPDHitSound), the Touch effect kept at `at` (the class's own,
+ * else the common PointerTouch: jpa.py NAMED ""), SE_EM_LV_DPD_POINT, mUpdateCounter (*cnt); 1 once let go more than
+ * 5 frames */
+static int b2p_core(int first, int *cnt, V3 tp, float r, V3 at, const char *cls, const void *key, u32 *lv)
+{
+    if (first) { *cnt = 0; dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); } /* (tryStartPointBind's "弱" on the 2P remote) */
+    float m[16];
+    mat_identity(m);
+    m[12] = at.x; m[13] = at.y; m[14] = at.z;
+    if (!fx_named(cls, "Touch", m, NULL, key)) fx_named("", "PointerTouch", m, NULL, key);
+    float a[3] = {at.x, at.y, at.z};
+    *lv = se_level(SE_EM_LV_DPD_POINT, a, *lv); /* startDPDFreezeLevelSound */
+    if (p2_press(tp, r)) *cnt = 0; else ++*cnt;
+    return *cnt > 5; /* sPointCanceBindTime */
+}
+/* a walker's AnimScaleController: asc 1 its an / at / ay / av (wa_*), 2 phase / timer / from / to (asc_update), 3
+ * BombBird's lvt[2] / timer / len / lva[0], 0 none */
+static void w_asc_set(Kuribo *k, int asc, int nrv)
+{
+    if (asc == 1) wa_start(k, nrv);
+    else if (asc == 2) { if (k->phase == ASC_STOP) { k->from = 1.0f; k->to = 0.0f; } k->phase = nrv; k->timer = -1; }
+    else if (asc == 3) { if (k->lvt[2] == ASC_STOP) { k->len = 1.0f; k->lva[0] = 0.0f; } k->lvt[2] = nrv; k->timer = -1; }
+}
 static void w_bind2p_end(Kuribo *k, int asc)
 {
     if (!k->b2p) return;
     k->b2p = 0;
-    if (asc) wa_start(k, ASC_ANIM); /* mScaleController->startAnim */
+    w_asc_set(k, asc, ASC_ANIM); /* mScaleController->startAnim */
     k->act_rate = 1.0f;           /* setBckRate 1 (the effect goes as it is no longer kept) */
 }
 static int w_bind2p(Kuribo *k, V3 tp, float r, int asc)
 {
-    if (k->step == 0) { /* appear, exeBind's first step */
-        k->b2p = 1; k->sstep = 0;
-        dpd_hit_sound();
-        k->act_rate = 0.0f;
-        if (asc) wa_start(k, ASC_DPD); /* startDpdHitVibration */
-    }
-    float m[16];
-    mat_identity(m);
-    m[12] = k->pos.x; m[13] = k->pos.y; m[14] = k->pos.z;
-    if (!fx_named(walker_cls(k), "Touch", m, NULL, &k->b2p)) fx_named(walker_cls(k), "PointerTouch", m, NULL, &k->b2p);
-    w_se_lv(k, SE_EM_LV_DPD_POINT); /* startDPDFreezeLevelSound */
-    k->vel = v3(0, 0, 0);
-    if (p2_press(tp, r)) k->sstep = 0; else k->sstep++;
-    if (k->sstep > 5) { w_bind2p_end(k, asc); return 1; }
+    int first = k->step == 0; /* appear, exeBind's first step */
+    if (first) { k->b2p = 1; k->act_rate = 0.0f; w_asc_set(k, asc, ASC_DPD); } /* startDpdHitVibration */
+    int c = k->b2pn, dead = b2p_core(first, &c, tp, r, k->pos, walker_cls(k), &k->b2p, &k->lv);
+    k->b2pn = (u8)c;
+    k->vel = v3(0, 0, 0); /* zeroVelocity */
+    if (dead) { w_bind2p_end(k, asc); return 1; }
     return 0;
 }
 /* emitEffectHitBetweenSensors(this, its sensor (s, r), Mario's body, 0, nullptr): addEffectHitNormal's HitMarkNormal at
@@ -31347,10 +31527,11 @@ static void update_exts(void)
  * pieces; invincible Mario's touch blows it down; a star piece makes its scale react; ToEnemyAttackBlow / ShockWave
  * stagger it; a black hole kills it with no item. kill: SW_DEAD, its KeySwitch where it is if it has SW_A (else
  * ItemGenerator: a coin, or the kick's six star pieces). AttackSuccess and Trample are never set in Petari (left out).
- * ponytail: BindStarPointer (the 2P pointer's isStarPointerPointing2POnPressButton: no 2P pointer here), no move limit
+ * The 2P pointer's A on its target (350 at its Body joint's (350, 0, 0)) in Wander / FindPlayer / Chase binds it
+ * (BindStarPointer: w_bind2p on its AnimScaleController), then Wander. ponytail: no move limit
  * collision (trySetMoveLimitCollision), no camera register vector (arg7: declareCameraRegisterVec), its
  * shadow the walker kit's */
-enum { KC_WANDER, KC_FINDPLAYER, KC_CHASE, KC_STAGGER, KC_BLOWDOWN, KC_BLOWDOWNLAND };
+enum { KC_WANDER, KC_FINDPLAYER, KC_CHASE, KC_STAGGER, KC_BLOWDOWN, KC_BLOWDOWNLAND, KC_BINDSTARPOINTER };
 #define KC_G1 1.5f, 0.99f, 0.93f
 #define KC_G2 1.5f, 0.99f, 0.6f
 static const float kc_asc[7] = {0.1f, 0.91f, 0.2f, 1.8f, 0.06f, 0.1f, 0.91f};
@@ -31405,11 +31586,17 @@ static void kchief_update(Kuribo *k)
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     int st = k->step;
+    V3 tp = w_joint(k, walker_new_model(k->row), 3, v3(350.0f, 0, 0)); /* initStarPointerTargetAtJoint(Body, 350, (350, 0, 0)) */
+    if (k->nrv != KC_BINDSTARPOINTER) w_bind2p_end(k, 2); /* endBindStarPointer */
     switch (k->nrv) {
+    case KC_BINDSTARPOINTER:
+        if (w_bind2p(k, tp, 350.0f, 2)) w_nrv(k, KC_WANDER);
+        break;
     case KC_WANDER:
         w_state(k, ap_wander);
         ws_wander(k, KC_G1, 120, 300, 0.1f, 1.0f);
         if (w_sight_fan(k, 1400.0f, 80.0f, 40.0f)) w_nrv(k, KC_FINDPLAYER); /* tryFind */
+        else if (p2_press(tp, 350.0f)) w_nrv(k, KC_BINDSTARPOINTER); /* tryPointBind */
         break;
     case KC_FINDPLAYER:
         w_state(k, ap_find);
@@ -31418,12 +31605,14 @@ static void kchief_update(Kuribo *k)
         else {
             if (k->snrv == WF_JUMP && k->sstep == 1) w_se(k, SE_EM_KURIBOCHIEF_FIND);    /* isFindJumpBegin */
             if (k->snrv == WF_JUMPEND && k->sstep == 1) w_se(k, SE_EM_KURIBOCHIEF_LAND); /* isLandStart */
+            if (p2_press(tp, 350.0f)) w_nrv(k, KC_BINDSTARPOINTER); /* tryPointBind */
         }
         break;
     case KC_CHASE:
         w_state(k, ap_chase);
         ws_chase(k, KC_G1, 0.2f, 1400.0f, 80.0f, 40.0f);
         if (k->sdead) { w_nrv(k, KC_WANDER); k->tcenter = k->pos; } /* setWanderCenter */
+        if (p2_press(tp, 350.0f)) w_nrv(k, KC_BINDSTARPOINTER); /* tryPointBind */
         break;
     case KC_STAGGER:
         if (st == 0 && k->snrv != WS_STAGGER) ap_stagger(k);
@@ -32002,9 +32191,10 @@ static void kari_director(void)
  * strongly unless he hip-drops (HitWaitForAttack: Impact, Hit); a trample or hip drop: TrampleDown (Press, a coin);
  * a spin: PunchDown (its head PackunPetitHead flies 20 out, 40 up under 2.5: three star pieces at step 20 or where it
  * strikes, dead at 30); a star piece: SwoonStart, Swoon 250 (a spin then punches it down), SwoonToThreat. arg0 1: it
- * never turns. ponytail: no star pointer (DPDSwoon), no hit mark effect */
+ * never turns. The 2P pointer's A on its head (100 at its Head joint) but swooning or down: DPDSwoon (control: w_bind2p
+ * on its AnimScaleController), then Wait beyond 1700, else Threat (selectNrvWait). ponytail: no hit mark effect */
 enum { PN_NONACTIVE, PN_WAIT, PN_FIND, PN_THREAT, PN_LEFTTURN, PN_RIGHTTURN, PN_ATTACKSTART, PN_ATTACK, PN_ATTACKBACK,
-       PN_HITWAITFORATTACK, PN_HIT, PN_TRAMPLEDOWN, PN_PUNCHDOWN, PN_SWOONSTART, PN_SWOON, PN_SWOONTOTHREAT };
+       PN_HITWAITFORATTACK, PN_HIT, PN_TRAMPLEDOWN, PN_PUNCHDOWN, PN_SWOONSTART, PN_SWOON, PN_SWOONTOTHREAT, PN_DPDSWOON };
 static int packun_face(const Kuribo *k, float deg) /* isFaceToPlayerHorizontalDegree */
 {
     V3 a = vnorm(vtangent(vsub(mario->pos, k->pos), k->grav)), b = vnorm(vtangent(k->front, k->grav));
@@ -32063,8 +32253,16 @@ static void packun_update(Kuribo *k)
         w_nrv(k, PN_WAIT); k->step = 0;
     }
     float dm = vlen(vsub(mario->pos, k->pos));
+    V3 tp = w_joint(k, m_packun, 5, v3(0, 0, 0)); /* initStarPointerTargetAtJoint(Head, 100) */
+    wa_update(k, asc_def); /* control: mScaleController->updateNerve */
+    if (k->nrv != PN_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
+    if (k->nrv != PN_DPDSWOON && k->nrv != PN_SWOONSTART && k->nrv != PN_SWOON && k->nrv != PN_TRAMPLEDOWN && k->nrv != PN_PUNCHDOWN &&
+        p2_press(tp, 100.0f)) w_nrv(k, PN_DPDSWOON); /* control: tryDPDSwoon */
     int st = k->step;
     switch (k->nrv) {
+    case PN_DPDSWOON:
+        if (st >= 0 && w_bind2p(k, tp, 100.0f, 1)) w_nrv(k, dm >= 1700.0f ? PN_WAIT : PN_THREAT); /* selectNrvWait */
+        break;
     case PN_NONACTIVE:
         if (dm < 5000.0f) w_nrv(k, PN_WAIT);
         break;
@@ -32365,7 +32563,9 @@ static void butterfly_update(Kuribo *k)
  * Swooning, a spin: SpinOut (Damage, blown 10 away), a trample or hip drop: Smash (Press); both throw its star pieces
  * (arg1, 20) 2 every 5 frames from Head3 (20, 40), the rest at the end, then kill (its dead switch). Its body (60, 60
  * up) pushes Mario while shown (isSolidBody); a jet turtle or fire ball then: KickOut, an enemy's blow: SpinOut.
- * Its up turns 0.1 a frame to the ground's normal (control). ponytail: no 2P pointer (Freeze), no
+ * Its up turns 0.1 a frame to the ground's normal (control). The 2P pointer's A on it (100 at 70 up) waiting,
+ * approaching or escaping freezes it (Freeze: still, PointerTouchManual 0.8, its AnimScaleController's DpdVibration,
+ * SE_EM_LV_DPD_POINT; Wait once let go). ponytail: no
  * footprints (FootPrint decals) or smoke effects, no move limit collision; Mario's spin hits once a spin.
  * A star piece in Swoon (which starts over), SwoonStart, SwoonEnd or a shown Wait: its AnimScaleController's hit
  * reaction (defaults) */
@@ -32460,7 +32660,21 @@ static void petari_update(Kuribo *k)
     int st = k->step;
     float dm = vlen(vsub(mario->pos, k->pos));
     k->tcenter = vsub(k->pos, vmul(k->grav, 60.0f)); /* calcCenter */
+    V3 tp = vsub(k->pos, vmul(k->grav, 70.0f)); /* initStarPointerTarget(100, (0, 70, 0)) */
+    if (k->nrv != PT_FREEZE && k->b2p) { k->b2p = 0; wa_start(k, ASC_ANIM); } /* endFreeze: startAnim */
+    if ((k->nrv == PT_WAIT || k->nrv == PT_APPROACH || k->nrv == PT_ESCAPE) && st >= 0 && p2_press(tp, 100.0f)) { w_nrv(k, PT_FREEZE); st = k->step = 0; } /* reflectStarPointer2P */
     switch (k->nrv) {
+    case PT_FREEZE: {
+        if (st == 0) { dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); k->vel = v3(0, 0, 0); wa_start(k, ASC_DPD); k->b2p = 1; } /* startDpdHitVibration */
+        float m[16];
+        mat_identity(m); m[12] = k->pos.x; m[13] = k->pos.y; m[14] = k->pos.z;
+        for (int j = 0; j < 12; j++) if (j % 4 != 3) m[j] *= 0.8f;
+        fx_named("", "PointerTouch", m, NULL, &k->b2p); /* PointerTouchManual (its PointerTouch row's particles) */
+        petari_move(k, k->ttarget, 0.0f, 1.3f, 0.92f, 3.0f);
+        w_se_lv(k, SE_EM_LV_DPD_POINT);
+        if (!p2_press(tp, 100.0f)) w_nrv(k, PT_WAIT);
+        break;
+    }
     case PT_LURK: {
         if (st == 0) k->vel = v3(0, 0, 0);
         float sx, sy;
@@ -32687,7 +32901,8 @@ _Static_assert(WALK_KINDS <= KPROF_KINDS, "kprof: a slot a walker kind (kinds pa
  * Its up turns 0.5 a frame on its front's plane to its target (calcAndSetUpVecTarget); out of the water it does not
  * rise. Its body (100) hurts Mario strongly (Attack: 25 back, Ink, 240); a spin or explosion knocks it out (30 away,
  * PunchDown 20 or bound: Death, a coin); a star piece spins it (StarPiece). Out of sight or 10000 off for 300 frames it
- * goes home (Wait). Arg0 0 with an appear switch: FromBox. ponytail: no star pointer swoon */
+ * goes home (Wait). Arg0 0 with an appear switch: FromBox. The 2P pointer's A on it (100) but punched down or
+ * rotating: DPDSwoon (control, before clipAndInitPos: w_bind2p on its AnimScaleController; its attack off), then Wait */
 static V3 ge_side(const Kuribo *k) { return vnorm(vcross(k->qy, k->front)); } /* calcSideVec */
 static void ge_vel(Kuribo *k, float side, float up, float front) /* calcAndSetVelocity */
 {
@@ -32732,13 +32947,19 @@ static void gesso_update(Kuribo *k)
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     V3 up = vmul(k->grav, -1.0f);
     float near = vlen(vsub(mario->pos, k->pos));
-    /* clipAndInitPos */
+    wa_update(k, asc_def); /* control: mScaleController->updateNerve */
+    if (k->nrv != GE_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
+    if (k->nrv != GE_DPDSWOON && k->nrv != GE_PUNCHDOWN && k->nrv != GE_ROTATE && p2_press(k->pos, 100.0f)) w_nrv(k, GE_DPDSWOON); /* tryDPDSwoon */
+    else /* clipAndInitPos */
     if (near > 10000.0f || k->clipped) {
         if (k->timer >= 300) { k->pos = k->tcenter; k->vel = v3(0, 0, 0); w_nrv(k, GE_WAIT); k->timer = 0; return; }
         k->timer++;
     } else k->timer = 0;
     int st = ++k->step;
     switch (k->nrv) {
+    case GE_DPDSWOON:
+        if (w_bind2p(k, k->pos, 100.0f, 1)) w_nrv(k, GE_WAIT);
+        break;
     case GE_FROMBOX:
         if (st == 0) { w_act(k, "FromBox"); w_se(k, SE_EM_GESSO_SWIM_L); k->pos = vadd(k->pos, vmul(k->grav, -100.0f)); k->gup = k->qy = vnorm(v3(0, 1, 0.3f)); }
         if (st < 10) ge_vel(k, 0.0f, 10.0f, 5.0f); else k->vel = v3(0, 0, 0);
@@ -32846,7 +33067,7 @@ static void gesso_update(Kuribo *k)
     if (k->nrv == GE_PUNCHDOWN) return;
     int msg = mario_offence(k, k->pos, 100.0f, k->grav);
     if (msg == MSG_HITALL) { m_punch(k, k->pos, 0); ge_knock(k, mario->pos); return; }
-    if (vlen(vsub(msens.c, k->pos)) < 100.0f + HIT_BODY_R && !mario->hurt_timer) { /* attackSensor */
+    if (vlen(vsub(msens.c, k->pos)) < 100.0f + HIT_BODY_R && !mario->hurt_timer && k->nrv != GE_DPDSWOON) { /* attackSensor (not in DPDSwoon) */
         mario_attack(ATK_STRONG, k->pos); /* sendMsgEnemyAttackStrong */
         w_hit_mark(k, k->pos, 100.0f);
         k->vel = vmul(vnorm(vsub(k->pos, mario->pos)), 25.0f);
@@ -33176,10 +33397,13 @@ static float w_rail_nearest(const float *p, u32 n, V3 q) /* moveCoordToNearestPo
  * The bomb: Hold (Normal), then Wait 150 (Signal): gravity 1.2, rebounds 0.4 above 5 (SE_EM_BOMBBIRDBOMB_LAND from
  * 5.5; on an AreaMove / RailMove floor it takes the floor's move instead: SE_EM_BOMBBIRDBOMB_LAND_SAND); swooning the
  * bird is carried by such a floor too (area_rail_vel); touching Mario it explodes on him; then Explosion (its sensor eased out to 280 in 10, killed after 20; a strong
- * rumble / camera shake by distance 800 / 1200 / 2000). ponytail: no star pointer bind (WalkerStateBindStarPointer),
+ * rumble / camera shake by distance 800 / 1200 / 2000). The 2P pointer's A on it (100 at 50 up) flying on its rail,
+ * searching or attacking binds it (control: w_bind2p on its AnimScaleController, its bombs killed), then FlyOnRail.
+ * ponytail:
  * the ground under it a line probe (bb_ground), the bomb's BRKs
  * (Normal / Signal: BRKs are baked) and its turning quaternion (_9C stays zero) */
-enum { BD_FLY, BD_SEARCH, BD_ATTACK, BD_BLOW, BD_ESCAPE, BD_DAMAGE, BD_FALL, BD_SWOONSTART, BD_SWOON, BD_SWOONEND, BD_TRAMPLE, BD_SINKDOWN };
+enum { BD_FLY, BD_SEARCH, BD_ATTACK, BD_BLOW, BD_ESCAPE, BD_DAMAGE, BD_FALL, BD_SWOONSTART, BD_SWOON, BD_SWOONEND, BD_TRAMPLE, BD_SINKDOWN,
+       BD_BINDSTARPOINTER };
 enum { BDB_HOLD, BDB_WAIT, BDB_EXPLOSION };
 static V3 sbm_turn(V3 v, V3 to, float deg);
 static void w_move_turn(Kuribo *k, V3 dir, float accel, float grav, float fric, float turn);
@@ -33289,11 +33513,18 @@ static void bbd_update(Kuribo *k)
     }
     asc_core(&k->lvt[2], &k->timer, &k->len, &k->lva[0], bbd_asc); /* control: mScaleController->updateNerve */
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
-    if (k->nrv != BD_BLOW && k->nrv != BD_TRAMPLE && k->nrv != BD_SINKDOWN && k->on_ground && (k->lvt[1] & 0x3F) == 25) w_nrv(k, BD_SINKDOWN); /* isBindedGroundSinkDeath */
+    V3 tp = vsub(k->pos, vmul(k->grav, 50.0f)); /* initStarPointerTarget(body 100, (0, 50, 0)) */
+    if (k->nrv != BD_BINDSTARPOINTER) w_bind2p_end(k, 3); /* endBindStarPointer */
+    if (k->nrv <= BD_ATTACK && p2_press(tp, 100.0f)) w_nrv(k, BD_BINDSTARPOINTER); /* control: tryStartPointBind */
+    else if (k->nrv != BD_BLOW && k->nrv != BD_TRAMPLE && k->nrv != BD_SINKDOWN && k->on_ground && (k->lvt[1] & 0x3F) == 25) w_nrv(k, BD_SINKDOWN); /* isBindedGroundSinkDeath */
     else if (k->nrv != BD_TRAMPLE && k->pressed) w_nrv(k, BD_TRAMPLE); /* isPressedRoofAndGround */
     int swb = r->sw[SW_B] >= 0 && sw_on(r, SW_B), demo = pd.name != NULL;
     int st = ++k->step;
     switch (k->nrv) {
+    case BD_BINDSTARPOINTER:
+        bbd_kill_bombs(k); /* killAllBomb */
+        if (w_bind2p(k, tp, 100.0f, 3)) w_nrv(k, BD_FLY);
+        break;
     case BD_FLY:
         if (st == 0) w_act(k, "Wait");
         bbd_fly(k);
@@ -33495,9 +33726,9 @@ static void draw_bbd_bombs(void)
  * (SearchOn), then Threat (SearchWait) facing him (its front turned 0.5 a frame on its side's plane, within 30 of
  * horizontal), or ThreatWith(Left / Right)Turn (SearchRotate) when he is 35 off its front; past 1500 Wait. Its body
  * (100 at 30 up) hurts Mario strongly (Attack); a spin or explosion knocks it out (40 away, Death 30 or bound: its
- * effect, a coin); a star piece: its AnimScaleController's hit reaction (defaults). ponytail: no point light, no star
- * pointer swoon */
-enum { JF_WAIT, JF_WAITR, JF_WAITL, JF_FIND, JF_THREAT, JF_THREATR, JF_THREATL, JF_DEATH, JF_ATTACK, JF_RAILGOAL };
+ * effect, a coin); a star piece: its AnimScaleController's hit reaction (defaults). The 2P pointer's A on it (100) but
+ * dying: DPDSwoon (control: w_bind2p), then Wait. ponytail: no point light */
+enum { JF_WAIT, JF_WAITR, JF_WAITL, JF_FIND, JF_THREAT, JF_THREATR, JF_THREATL, JF_DEATH, JF_ATTACK, JF_RAILGOAL, JF_DPDSWOON };
 static V3 jf_side(const Kuribo *k) { return vnorm(vcross(vmul(k->grav, -1.0f), k->front)); }
 static void jf_face(Kuribo *k) /* faceToMario */
 {
@@ -33559,8 +33790,13 @@ static void jelly_update(Kuribo *k)
         w_nrv(k, JF_WAIT);
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
+    if (k->nrv != JF_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
+    if (k->nrv != JF_DPDSWOON && k->nrv != JF_DEATH && p2_press(k->pos, 100.0f)) w_nrv(k, JF_DPDSWOON); /* control: tryDPDSwoon */
     int st = ++k->step;
     switch (k->nrv) {
+    case JF_DPDSWOON:
+        if (w_bind2p(k, k->pos, 100.0f, 1)) w_nrv(k, JF_WAIT);
+        break;
     case JF_WAIT: case JF_WAITR: case JF_WAITL:
         if (st == 0 && k->nrv == JF_WAIT && strcmp(k->act, "Wait")) w_act(k, "Wait");
         if (k->nrv != JF_WAIT) k->front = rot_axis(k->front, vnorm(k->grav), (k->nrv == JF_WAITR ? 0.2f : -0.2f) * 0.0174533f);
@@ -33662,10 +33898,10 @@ static void jelly_update(Kuribo *k)
  * (sendMsgEnemyAttackElectric: HitMarkNormal, Attack); a spin on it shocks him too. A JetTurtle or an explosion
  * knocks it out: Damage (then DangerWait), the second time (or an invincible Mario at once) Death (stopScene 5, the
  * binder (400) on, PRE_DEAD; at 30 or bound: DEAD, a coin); a star piece: its AnimScaleController's hit reaction
- * (setParamTight). ponytail: no point light, no star pointer swoon
- * (WalkerStateBindStarPointer: the 2P pointer), no
+ * (setParamTight). The 2P pointer's A on it (400) but damaged, dying, attacking or at its rail's goal: DPDSwoon
+ * (control: w_bind2p), then Wait. ponytail: no point light, no
  * BRK / BTK clips (Wait / Damage / DangerWait colours), no DangerBrk BAS, no changeShowModelFlagSyncNearClipping 700 */
-enum { JE_WAIT, JE_WAITR, JE_WAITL, JE_DAMAGE, JE_DEATH, JE_ATTACK, JE_RAILGOAL };
+enum { JE_WAIT, JE_WAITR, JE_WAITL, JE_DAMAGE, JE_DEATH, JE_ATTACK, JE_RAILGOAL, JE_DPDSWOON };
 static int je_dying(const Kuribo *k) { return k->nrv == JE_DEATH; }
 static void je_knock(Kuribo *k) /* knockOut */
 {
@@ -33686,8 +33922,13 @@ static void jelec_update(Kuribo *k)
         w_nrv(k, JE_WAIT);
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
+    if (k->nrv != JE_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
+    if (k->nrv <= JE_WAITL && p2_press(k->pos, 400.0f)) w_nrv(k, JE_DPDSWOON); /* control: tryDPDSwoon */
     int st = ++k->step;
     switch (k->nrv) {
+    case JE_DPDSWOON:
+        if (w_bind2p(k, k->pos, 400.0f, 1)) w_nrv(k, JE_WAIT);
+        break;
     case JE_WAIT: case JE_WAITR: case JE_WAITL:
         if (st == 0 && k->nrv == JE_WAIT) {
             if (!k->phase && strcmp(k->act, "Wait")) w_act(k, "Wait");
@@ -34053,7 +34294,7 @@ static void kanina_update(Kuribo *k)
  * off flips it (SwoonStart, Swoon 120, SwoonEnd back into the hole); a trample or hip drop on it then: StampDeath
  * (60: Death, a coin, SW_DEAD), a spin: HitBlow (30 away, 50 up, 20: three star pieces); a star piece while it is
  * up (Appear, Search, Throw) flips it, one while it swoons starts its AnimScaleController's hit reaction (defaults).
- * Its body (150 at its head) pushes Mario. ponytail: no 2P pointer, the stone's
+ * Its body (150 at its head) pushes Mario. The 2P pointer's A pressed on it in Appear / Search / Turn / Throw swoons it (start2PAttackAssistSound). ponytail: the stone's
  * spin only its Rotate clip */
 enum { MG_HIDEWAIT, MG_HIDE, MG_APPEAR, MG_SEARCH, MG_TURN, MG_THROW, MG_SWOONSTART, MG_SWOONEND, MG_SWOON, MG_HIPREACT,
        MG_STAMPDEATH, MG_HITBLOW };
@@ -34166,12 +34407,14 @@ static void mogu_update(Kuribo *k)
             V3 h = vtangent(vsub(mario->pos, k->pos), k->qy);
             if (vlen(h) > 1e-6f) k->front = vnorm(h); /* turnVecToVecRadian(pi): at once */
         }
+        if (p2_trig(vsub(k->pos, vmul(k->grav, 50.0f)), 100.0f)) { p2_attack_sound(); pad2_rumble(RUMBLE_STRONG); w_nrv(k, MG_SWOONSTART); break; } /* the 2P pointer's A pressed on it (100 at 50 up): "強" */
         if (st > 30 && mg_hip_near(k)) { w_nrv(k, MG_SWOONSTART); break; }
         if (near < 400.0f || mg_player_up(k)) { w_nrv(k, MG_HIDE); break; }
         if (w_bck_stopped(k)) w_nrv(k, MG_SEARCH);
         break;
     case MG_SEARCH: case MG_TURN:
         if (st == 0) w_act(k, k->nrv == MG_TURN ? "Turn" : "Wait");
+        if (p2_trig(vsub(k->pos, vmul(k->grav, 50.0f)), 100.0f)) { p2_attack_sound(); pad2_rumble(RUMBLE_STRONG); w_nrv(k, MG_SWOONSTART); break; }
         if (mg_hip_near(k)) { w_nrv(k, MG_SWOONSTART); break; }
         if (k->nrv == MG_TURN) { V3 h = vtangent(vsub(mario->pos, k->pos), k->qy); if (vlen(h) > 1e-6f) turn_on_plane(&k->front, h, k->qy, cosf(0.03f)); }
         if (near < 400.0f || mg_player_up(k) || near > 2000.0f) { w_nrv(k, MG_HIDE); break; }
@@ -34182,6 +34425,7 @@ static void mogu_update(Kuribo *k)
     case MG_THROW:
         if (st == 0) { w_act(k, "Throw"); k->bshow = 1; w_se(k, SE_EM_MOGU_TAKE_ITEM); }
         if (k->bshow == 1) k->bpos = w_joint(k, walker_new_model(k->row), 9, v3(67.38f, 0, 0)); /* FixedPosition ArmR2 */
+        if (p2_trig(vsub(k->pos, vmul(k->grav, 50.0f)), 100.0f)) { if (k->bshow == 1) k->bshow = 0; p2_attack_sound(); pad2_rumble(RUMBLE_STRONG); w_nrv(k, MG_SWOONSTART); break; }
         if (mg_hip_near(k)) { if (k->bshow == 1) k->bshow = 0; w_nrv(k, MG_SWOONSTART); break; }
         if (st == 47 && k->bshow == 1) { /* emit at 15 */
             V3 up = k->qy, c = vsub(msens.c, k->bpos), h = vtangent(c, up);
@@ -34300,8 +34544,10 @@ static void draw_mogu_extras(void) /* its hole (MoguHole) and its stone (MoguSto
  * (AppearDown: SwoonStart, Down 30 swooning, Dive back), and then a spin (after step 10 of AppearDown) blows it out
  * (Scatter: 50 up less 1.2 a frame and 23 away, 15 frames; Die: a coin, Death, SW_DEAD); a trample bounces on it.
  * A mound pushes Mario; his hip drop landing within 300, a trample or star piece breaks it, a spin breaks it and its
- * neighbours. ponytail: mounds drawn as placed without their Lead / Fade clips (crumbling: gone after 40 frames), no
- * 2P pointer stop, the counter-spin a push */
+ * neighbours. Strolling, the 2P pointer's A on its head (83 at Head (40, 0, -8)) stops it (reflectStarPointer2P: its
+ * speed 0, startDPDHitSound and PointerTouchManual once, SE_EM_LV_DPD_POINT; mIsStoppedByP2 in b2p).
+ * ponytail: mounds drawn as placed without their Lead / Fade clips (crumbling: gone after 40 frames), the counter-spin a
+ * push */
 #define MAX_MOGUCCHI 16
 #define MHILL_N 20
 static struct { int k, n, next, appear, cc, prev[3]; V3 reserve; V3 pos[MHILL_N], up[MHILL_N], f[MHILL_N]; int model[MHILL_N], age[MHILL_N], alive[MHILL_N]; } *mhills; /* (game_init: mhill_alloc) */
@@ -34423,9 +34669,21 @@ static void mogucchi_update(Kuribo *k)
     int st = ++k->step;
     switch (k->nrv) {
     case MC_STROLL:
-        if (st == 0) { w_act(k, "Walk"); k->len = maxsp; mhills[h].reserve = k->pos; mhills[h].cc = 1; }
+        if (st == 0) { w_act(k, "Walk"); k->len = maxsp; mhills[h].reserve = k->pos; mhills[h].cc = 1; k->b2p = 0; }
         w_se_lv(k, SE_EM_LV_MOGHILL_MOVE);
         if (k->len < maxsp) { k->len += 0.1f; if (k->len > maxsp) k->len = maxsp; } /* updateStrollSpeed */
+        { /* reflectStarPointer2P */
+            V3 hp = w_joint(k, walker_new_model(k->row), 6, v3(40.0f, 0, -8.0f));
+            if (p2_press(hp, 83.0f)) {
+                float m[16];
+                mat_identity(m); m[12] = hp.x; m[13] = hp.y; m[14] = hp.z;
+                for (int j = 0; j < 12; j++) if (j % 4 != 3) m[j] *= 1.4f; /* emitEffectWithScale 1.4 */
+                if (!k->b2p) { k->b2p = 1; dpd_hit_sound(); }
+                fx_named("", "PointerTouch", m, NULL, &k->b2p); /* (PointerTouchManual: its PointerTouch row's particles) */
+                k->len = 0.0f;
+                k->lv2[1] = se_level(SE_EM_LV_DPD_POINT, m + 12, k->lv2[1]); /* startDPDFreezeLevelSound (beside its move SE) */
+            } else k->b2p = 0;
+        }
         k->lva[1] += k->len; /* moveCoord */
         if (cl) k->lva[1] = fmodf(k->lva[1], len); else if (k->lva[1] > len) k->lva[1] = len;
         mc_place(k, rail, rn);
@@ -34553,10 +34811,11 @@ static void w_move_turn(Kuribo *k, V3 dir, float accel, float grav, float fric, 
  * (Attack, Rest); a trample or hip drop: Guard (the hip drop countered) unless it swoons (then TrampleDown: a coin);
  * a spin: SwoonStart (45 off, mostly up), SwoonLand, SwoonSpin, SwoonWait 150, Recover; invincible Mario or an
  * explosion: BlowDown (SpinHitController 20 / 20 / 4, 0.2, 40 / 20, three star pieces); a star piece guards. Dead in a
- * death area or water. Velocity at most 30 (not swooning / down). ponytail: no star pointer swoon, no SE version,
+ * death area or water. Velocity at most 30 (not swooning / down). The 2P pointer's A on it (100) but swooning, down or
+ * recovering: DPDSwoon (w_bind2p on its AnimScaleController, setParamTight), then Wait. ponytail: no SE version,
  * no group clipping, no dark matter */
 enum { MB_NONACTIVE, MB_WAIT, MB_WALKAROUND, MB_SEARCH, MB_CHASESTART, MB_CHASE, MB_GUARD, MB_TRAMPLEDOWN, MB_BLOWDOWN,
-       MB_ATTACK, MB_REST, MB_SWOONSTART, MB_SWOONLAND, MB_SWOONSPIN, MB_SWOONWAIT, MB_RECOVER };
+       MB_ATTACK, MB_REST, MB_SWOONSTART, MB_SWOONLAND, MB_SWOONSPIN, MB_SWOONWAIT, MB_RECOVER, MB_DPDSWOON };
 static int mb_down(const Kuribo *k) { return k->nrv == MB_TRAMPLEDOWN || k->nrv == MB_BLOWDOWN; }
 static int mb_swoon(const Kuribo *k) { return k->nrv >= MB_SWOONSTART && k->nrv <= MB_SWOONWAIT; }
 static int mb_normal(const Kuribo *k) { return k->nrv >= MB_WAIT && k->nrv <= MB_CHASE; }
@@ -34600,9 +34859,11 @@ static void mb_kill(Kuribo *k)
  * unless he is over it (isPlayerExistUp 0.25), hip dropping, or it is waiting / landing / powerless (a push). A
  * trample or hip drop: StampFall / StampDeath (Press, 20 frames, a coin); a spin: HitBlow (SpinHitController 15 / 10 /
  * 3: 40 out, 20 up, three star pieces); a star piece: NoPowerStart / Land / Wait (240) / End. Its dead switch.
- * EyeLight kept while it is drawn. ponytail: no 2P pointer (DpdPointed: its Touch effect and scale controller) */
+ * EyeLight kept while it is drawn. The 2P pointer's A on it (110 at 80 up) but down or hit by a star piece:
+ * DpdPointed (still, its clip held, Touch, its AnimScaleController's DpdVibration, SE_EM_LV_DPD_POINT); let go:
+ * DpdPointedEnd (NoPowerStart), DpdPointedLand (NoPowerLand), NoPowerEnd */
 enum { JS_WAIT, JS_PREJUMP, JS_JUMP, JS_JUMPEND, JS_HITTOPLAYER, JS_STAMPFALL, JS_STAMPDEATH, JS_HITBLOW, JS_STARPIECEHIT,
-       JS_STARPIECEHITLAND, JS_STARPIECEHITWAIT, JS_NOPOWEREND };
+       JS_STARPIECEHITLAND, JS_STARPIECEHITWAIT, JS_NOPOWEREND, JS_DPDPOINTED, JS_DPDPOINTEDEND, JS_DPDPOINTEDLAND };
 static V3 hn_turn(V3 from, V3 to, float rad);
 static int js_down(const Kuribo *k) { return k->nrv == JS_HITBLOW || k->nrv == JS_STAMPDEATH || k->nrv == JS_STAMPFALL; }
 static void js_damp(Kuribo *k, float g, float gd, float ah, float av, float jv) /* applyVelocityDampAndGravity */
@@ -34661,8 +34922,20 @@ static void jspider_update(Kuribo *k)
         w_nrv(k, JS_WAIT);
     }
     float near = vlen(vsub(mario->pos, k->pos));
+    V3 tp = vsub(k->pos, vmul(k->grav, 80.0f)); /* initStarPointerTarget(110, (0, 80, 0)) */
+    wa_update(k, asc_def); /* control: mScaleController->updateNerve */
+    if (k->nrv != JS_DPDPOINTED && k->b2p) { k->b2p = 0; k->act_rate = 1.0f; wa_start(k, ASC_ANIM); } /* endDpdPointed */
+    if (k->nrv != JS_STAMPFALL && k->nrv != JS_STAMPDEATH && k->nrv != JS_HITBLOW && k->nrv != JS_DPDPOINTED && k->nrv != JS_STARPIECEHIT &&
+        k->nrv != JS_STARPIECEHITLAND && k->nrv != JS_STARPIECEHITWAIT && p2_press(tp, 110.0f)) w_nrv(k, JS_DPDPOINTED); /* control */
     int st = ++k->step;
     switch (k->nrv) {
+    case JS_DPDPOINTED:
+        if (st == 0) { dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); k->act_rate = 0.0f; wa_start(k, ASC_DPD); k->b2p = 1; } /* stopBck, startDpdHitVibration */
+        { float m[16]; mat_identity(m); m[12] = k->pos.x; m[13] = k->pos.y; m[14] = k->pos.z; fx_named("JumpSpider", "Touch", m, NULL, &k->b2p); }
+        w_se_lv(k, SE_EM_LV_DPD_POINT);
+        if (!p2_press(tp, 110.0f)) w_nrv(k, JS_DPDPOINTEDEND);
+        else k->vel = v3(0, 0, 0);
+        break;
     case JS_WAIT:
         if (st == 0) w_act(k, "Wait");
         if (near < 1000.0f) { w_se(k, SE_EV_JUMPSPIDER_FIND); w_nrv(k, JS_PREJUMP); }
@@ -34708,19 +34981,19 @@ static void jspider_update(Kuribo *k)
         k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
         if (spin_hit_exec(k, 15, 10, 3, 0.0f, 3, 0, k->timer)) { w_se(k, SE_EM_EXPLODE_S); js_kill(k); return; }
         break;
-    case JS_STARPIECEHIT: /* exeNoPowerStart */
+    case JS_STARPIECEHIT: case JS_DPDPOINTEDEND: /* exeNoPowerStart */
         if (st == 0) { w_act(k, "NoPowerStart"); k->vel = v3(0, 0, 0); }
         js_damp(k, 0.8f, 0.8f, 0.98f, 0.98f, 1.0f);
         if (w_on_ground(k) && w_bck_stopped(k)) {
             k->pos = k->tcenter; k->vel = v3(0, 0, 0);
             w_se(k, SE_EM_JUMPSPIDER_LAND);
-            w_act(k, "NoPowerLand"); w_nrv(k, JS_STARPIECEHITLAND);
+            w_act(k, "NoPowerLand"); w_nrv(k, k->nrv == JS_STARPIECEHIT ? JS_STARPIECEHITLAND : JS_DPDPOINTEDLAND);
         }
         break;
-    case JS_STARPIECEHITLAND:
+    case JS_STARPIECEHITLAND: case JS_DPDPOINTEDLAND: /* exeNoPowerLand */
         if (st == 0) k->vel = v3(0, 0, 0);
         k->pos = k->tcenter;
-        if (w_bck_stopped(k)) w_nrv(k, JS_STARPIECEHITWAIT);
+        if (w_bck_stopped(k)) w_nrv(k, k->nrv == JS_STARPIECEHITLAND ? JS_STARPIECEHITWAIT : JS_NOPOWEREND);
         break;
     case JS_STARPIECEHITWAIT:
         if (st == 0) { w_act(k, "NoPowerWait"); k->vel = v3(0, 0, 0); }
@@ -34777,10 +35050,11 @@ static void jspider_update(Kuribo *k)
  * scale). Its body (100 x scale, 100 up) hurts Mario (Hit, then Wait) or pushes him; a trample / hip drop: StampFall /
  * StampDeath (Press, 35 frames, a coin); a spin: HitBlow (SpinHitController 15 / 10 / 3, three star pieces); a star
  * piece: StarPieceHit (a hit reaction if already in it), a kick in it blows it; a SinkDeath floor: BuryDeath (Sink).
- * kill: Death, SE_EM_EXPLODE_S, its dead switch. ponytail: no BindStarPointer (WalkerStateBindStarPointer's
- * tryStartPointBind is the 2P pointer's only) */
+ * kill: Death, SE_EM_EXPLODE_S, its dead switch. The 2P pointer's A on it (100 at 50 up) in Wait / PrePursue / Pursue /
+ * PursueEnd / HitToPlayer binds it (control: w_bind2p on its AnimScaleController), then BindStarPointerEnd (Wait,
+ * falling to the ground) and Wait */
 enum { SH_WAITUNDER, SH_HIDE, SH_APPEAR, SH_APPEARIMM, SH_WAIT, SH_PREPURSUE, SH_PURSUE, SH_PURSUEEND, SH_HITTOPLAYER,
-       SH_STARPIECEHIT, SH_STAMPFALL, SH_STAMPDEATH, SH_HITBLOW, SH_BURYDEATH };
+       SH_STARPIECEHIT, SH_STAMPFALL, SH_STAMPDEATH, SH_HITBLOW, SH_BURYDEATH, SH_BINDSTARPOINTER, SH_BINDSTARPOINTEREND };
 static const float sh_asc[7] = {0.2f, 0.91f, 0.2f, 1.8f, 0.06f, 0.12f, 0.91f}; /* AnimScaleParam's defaults (nullptr) */
 static int sh_out(const Kuribo *k) /* HitBlow, StampDeath, StampFall, WaitUnderGround, Hide: no messages */
 {
@@ -34847,9 +35121,20 @@ static void sh_update(Kuribo *k)
         Tri t; /* isBindedGroundSinkDeath (CollisionFloorCode_SinkDeath 25) */
         if (map_poly(vadd(k->pos, vmul(k->gn, 20.0f)), vmul(k->gn, -60.0f), NULL, &t) && (tri_attr(&t) & 0x3F) == 25) w_nrv(k, SH_BURYDEATH);
     }
+    V3 tp = vsub(k->pos, vmul(k->grav, 50.0f)); /* initStarPointerTarget(100, (0, 50, 0)) */
+    if (k->nrv != SH_BINDSTARPOINTER) w_bind2p_end(k, 2); /* endBindStarPointer */
+    if (k->nrv >= SH_WAIT && k->nrv <= SH_HITTOPLAYER && p2_press(tp, 100.0f)) w_nrv(k, SH_BINDSTARPOINTER); /* control: tryStartPointBind */
     float near = vlen(vsub(mario->pos, k->pos));
     int st = ++k->step;
     switch (k->nrv) {
+    case SH_BINDSTARPOINTER:
+        if (w_bind2p(k, tp, 100.0f, 2)) w_nrv(k, SH_BINDSTARPOINTEREND);
+        break;
+    case SH_BINDSTARPOINTEREND:
+        if (st == 0) w_act(k, "Wait");
+        sh_still(k);
+        if (k->on_ground) w_nrv(k, SH_WAIT);
+        break;
     case SH_WAITUNDER:
         if (st == 0) { w_act(k, "AppearMini"); k->pos = k->tcenter; k->lvt[0] = 0; }
         if (r->sw[SW_A] < 0 || sw_on(r, SW_A)) {
@@ -35012,13 +35297,14 @@ int game_test_sambo(void) /* SamboHeads in turn: Mario 600 off (it appears, chas
  * between it and the tongue, or Mario refusing it: AttackTongueFailed (Return, the tongue back over 40). A star piece
  * or Mario invincible: Disperse (MisFire, 40). After: arg1 -1 back to its place (ReadyRestart: Hide 120, Appear), else
  * killed (its dead switch). Its tongue joints (Tongue1 / Tongue2) stretched to _C4 (rootTongueMtxCallBack /
- * endTongueMtxCallBack, bt_tongue at the draw). ponytail: no BindStarPointer (WalkerStateBindStarPointer: the 2P
- * pointer), no BRK (Normal / CountDown), no ShadowAppear / BallAppear (appearShadow: Polta's), no Shock / blow
+ * endTongueMtxCallBack, bt_tongue at the draw). The 2P pointer's A on it (85 x scale) in Wait / Wander / Chase /
+ * AttackTongueFailed / DirectTackle(Sign) / DriftRelease binds it (control: w_bind2p on its AnimScaleController), then
+ * Wait. ponytail: no BRK (Normal / CountDown), no ShadowAppear / BallAppear (appearShadow: Polta's), no Shock / blow
  * messages (no shock wave senders), the binded sensor only the map objects explosion_breaks_inst breaks (KoopaStatue).
  * Its body (85 x scale) on the enemies' sensors is walker_push_pass's: Drift / DriftRelease send them
  * EnemyAttackExplosion (taken: it explodes), else sendMsgPush; pushed by an enemy it takes 3 apart */
 enum { BT_APPEAR, BT_WAIT, BT_WANDER, BT_CHASE, BT_TONGUEFAILED, BT_TACKLESIGN, BT_TACKLE, BT_DRIFT, BT_DRIFTRELEASE,
-       BT_EXPLOSION, BT_DISPERSE, BT_READYRESTART, BT_SHADOWAPPEAR, BT_SHOCK };
+       BT_EXPLOSION, BT_DISPERSE, BT_READYRESTART, BT_SHADOWAPPEAR, BT_SHOCK, BT_BINDSTARPOINTER };
 int bt_test_sq; /* game_test_bomb_teresa: a swing (isPadSwing) this frame */
 static float bt_rate(const Kuribo *k, int max) { return max <= 0 ? 1.0f : fminf(fmaxf((float)k->step / max, 0.0f), 1.0f); } /* calcNerveRate */
 static float bt_ease_io(float t, float a, float b) { return a + (b - a) * (1.0f - cosf(t * 3.14159265f)) * 0.5f; } /* getEaseInOutValue */
@@ -35116,8 +35402,15 @@ static void bt_update(Kuribo *k)
     V3 mc = mw.c; /* getPlayerCenterPos */
     float near = vlen(vsub(mario->pos, k->pos));
     if (k->nrv == BT_WAIT || k->nrv == BT_WANDER || k->nrv == BT_CHASE) w_se_lv(k, SE_EM_LV_BOMBTERE_MOVE); /* control */
+    float tr = 85.0f * w_scale(k); /* initStarPointerTarget(mScale.x x 85) */
+    wa_update(k, asc_def); /* mScaleController->updateNerve */
+    if (k->nrv != BT_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if (((k->nrv >= BT_WAIT && k->nrv <= BT_TACKLE) || k->nrv == BT_DRIFTRELEASE) && p2_press(k->pos, tr)) w_nrv(k, BT_BINDSTARPOINTER); /* isEnablePointBind, tryStartPointBind */
     int st = ++k->step;
     switch (k->nrv) {
+    case BT_BINDSTARPOINTER:
+        if (w_bind2p(k, k->pos, tr, 1)) w_nrv(k, BT_WAIT);
+        break;
     case BT_APPEAR:
         if (st == 0) { k->lvt[0] = 0; k->lvt[1] = 0; w_act(k, "Appear"); bt_fx(k, "Appear", NULL); w_se(k, SE_EM_BOMBTERE_APPEAR); k->from = 0.0f; }
         k->bpos = k->pos;
@@ -35419,8 +35712,14 @@ static void metbo_update(Kuribo *k)
     if (!k->front.x && !k->front.y && !k->front.z) { kuribo_init(k); k->tcenter = k->pos; k->ttarget = v3(0, 0, 0); w_nrv(k, MB_WAIT); k->item = 0; }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     float near = vlen(vsub(mario->pos, k->pos));
+    wa_update(k, asc_tight); /* control: mAnimScaleController->updateNerve */
+    if (k->nrv != MB_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
+    if (k->nrv != MB_DPDSWOON && k->nrv != MB_RECOVER && !mb_swoon(k) && !mb_down(k) && p2_press(k->pos, 100.0f)) w_nrv(k, MB_DPDSWOON); /* tryDPDSwoon */
     int st = ++k->step;
     switch (k->nrv) {
+    case MB_DPDSWOON:
+        if (w_bind2p(k, k->pos, 100.0f, 1)) w_nrv(k, MB_WAIT);
+        break;
     case MB_NONACTIVE:
         if (st == 0) { k->vel = v3(0, 0, 0); k->bind_off = 1; }
         if (near < 3000.0f) { k->bind_off = 0; w_nrv(k, MB_WAIT); }
@@ -35571,8 +35870,10 @@ static void metbo_update(Kuribo *k)
  * (EnemyAttack: Hit, knocked 10 away and 13 up) unless he is above it (isPlayerExistUp 80, 0.25) or hip dropping; a
  * trample or hip drop: TrampleFall (Press, after 5 a coin, dead); a spin or a star piece: Spinned 480 frames (30 off
  * the hit, turning -0.6 x (1 - rate) a frame about its Y); a spin while spinned, invincible Mario or an explosion: Blow
- * (SpinHitController 15 / 10 / 3: 40 out, 20 up, 3 star pieces), the string gone. ponytail: no 2P pointer (reactDPD,
- * DpdGripped), no hit-reaction scale or stamp, the root not carried by moving maps (FixedPosition), no swing / spin
+ * (SpinHitController 15 / 10 / 3: 40 out, 20 up, 3 star pieces), the string gone. reactDPD: the 2P pointer's A on it
+ * (80) swept at 20 or more (not the frame before, nor within 30 of the last: _B8 / _BC in b2p / b2pn) knocks it 15 along
+ * the stroke (getStarPointerWorldVelocityDirection), its hit mark, start2PAttackAssistSound: Spinned.
+ * ponytail: no DpdGripped, no hit-reaction scale or stamp, the root not carried by moving maps (FixedPosition), no swing / spin
  * level-sound volumes (played at full) */
 enum { SR_WAIT, SR_DOWNSTART, SR_DOWNEND, SR_DOWN, SR_UP, SR_SEARCH, SR_ATTACK, SR_HIT, SR_SPINNED, SR_TRAMPLEFALL, SR_BLOW };
 /* walker fields: from _B0 (its length), to _B4 (out now), tcenter the root, dir 1 with arg1 2 (ttarget _C0, velh _C4),
@@ -35671,6 +35972,20 @@ static void strspider_update(Kuribo *k)
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     V3 mc = msens.c, body = ss_body(k);
     float near = vlen(vsub(mario->pos, k->pos));
+    if (ss_down(k)) { k->b2p = 0; k->b2pn = 0; } /* reactDPD */
+    else {
+        if (k->b2pn) k->b2pn--;
+        if (p2_press(k->pos, 80.0f)) {
+            V3 wd;
+            if (!k->b2p && !k->b2pn && p2_speed() >= 20.0f && p2_world_dir(&wd)) {
+                k->vel = vadd(k->vel, vmul(wd, 15.0f));
+                hit_mark_at(walker_cls(k), vadd(k->pos, vmul(wd, 80.0f * s))); /* emitEffectHit at its body's edge */
+                k->b2pn = 30; p2_attack_sound();
+                w_nrv(k, SR_SPINNED);
+            }
+            k->b2p = 1;
+        } else k->b2p = 0;
+    }
     if (!ss_down(k)) { /* the sensors before the nerve: Mario's attacks, then its attackSensor */
         int msg = mario_offence(k, body, 80.0f * s, k->grav);
         if (player_mode == PM_INVINCIBLE && mario_touch(body, 80.0f * s)) { m_invincible_hit(body); ss_blow(k, mario->pos); printf("string spider row %d blown\n", k->row); }
@@ -35873,8 +36188,10 @@ int game_strspider_state(void) /* the first live StringSpider's nerve (SS_*), it
  * drop throws him up (forceJumpPlayer); a spin or star piece knocks it away (Blow: 40 along the hit, 10 up; 20 frames,
  * then Turn and Tired); blown into an electric rail it dies (ElectricDeath 20, BrokenPiece: BegomanBrokenPiece's
  * Broken01, a coin 80 up, dead); else a rail pushes it off (8; after 40 frames on one StepBack). Water: InWater (60,
- * DeathWater), a death area or a press between a roof and the ground kills it. Its SW_B breaks it. ponytail: no star
- * pointer bind, no hit-reaction scale,
+ * DeathWater), a death area or a press between a roof and the ground kills it. Its SW_B breaks it. The 2P pointer's A
+ * on it (Spike / Spring / Baby; ponytail: its body radius at its body for 0.75 x its model's bounding radius) in
+ * NoCalcWait / Wait / SignAttack / Pursue / Turn / Brake / Return / Provoke / KeepDistance binds it (control:
+ * tryAndSetStarPointerBind; w_bind2p on its AnimScaleController, setParamTight), then Wait. ponytail: no hit-reaction scale,
  * no demo cast, no pushes between Begomans (sendMsgToEnemyAttackBlow blows the walkers it touches) */
 /* BegomanBaby.cpp after Petari (walker kind WALK_BEGOBABY, begospike_update with `baby`): BegomanBase's nerves with its
  * own values: sensors 40 at Locator1 (pushed_rail 80), binder 45, BABYBEGO sounds, KeepDistance 600 / 400; a trample:
@@ -35890,7 +36207,7 @@ enum { BG_NOCALCWAIT, BG_WAIT, BG_SIGNATTACK, BG_PURSUE, BG_TURN, BG_BRAKE, BG_S
        BG_TRAMPLEREACTION, BG_HITREACTION, BG_TIRED, BG_BLOW, BG_ELECTRICDEATH, BG_BROKENPIECE, BG_INWATER, BG_KEEPDISTANCE,
        BG_LAUNCH /* a BossBegoman follower: Launch / LaunchFromGuarder (BegomanBase::exeLaunch) */,
        BG_AFTERLAUNCH, BG_AFTERLAUNCHONGROUND, /* a BegomanBabyLauncher's baby (appearFromLaunch) */
-       BG_SHAKE, BG_TRAMPLE, BG_HIDE, BG_HOP /* BegomanSpring's */ };
+       BG_SHAKE, BG_TRAMPLE, BG_HIDE, BG_HOP /* BegomanSpring's */, BG_BINDSTARPOINTER };
 static int bg_shaking(const Kuribo *k) { return k->nrv == BG_SHAKE; }
 enum { BBG_PREDEMOWAIT, BBG_FIRSTCONTACTDEMO, BBG_READY, BBG_NOCALCWAIT, BBG_WAIT, BBG_SIGNATTACK, BBG_PURSUE, BBG_TURN, BBG_ONWEAK, BBG_ONWEAKTURN,
        BBG_BRAKE, BBG_STEPBACK, BBG_STEPBACKONWEAK, BBG_RETURN, BBG_PROVOKE, BBG_TRAMPLEREACTION, BBG_AWARE, BBG_HITREACTION, BBG_BLOW,
@@ -36230,10 +36547,17 @@ static void begospike_update(Kuribo *k)
         }
         bg_send_enemies(k, body, br * s);
     }
+    wa_update(k, asc_tight); /* mScaleControler->updateNerve (setParamTight) */
+    if (k->nrv != BG_BINDSTARPOINTER) w_bind2p_end(k, 1); /* finishBindStarPointer */
+    if ((k->nrv <= BG_BRAKE || k->nrv == BG_RETURN || k->nrv == BG_PROVOKE || k->nrv == BG_KEEPDISTANCE) && p2_press(body, br * s))
+        w_nrv(k, BG_BINDSTARPOINTER); /* control: tryAndSetStarPointerBind */
     int st = ++k->step;
     V3 tgt = k->ttarget;
     if (spring && k->jc >= 2 && ++k->jc > 2 + bg_hopend()) k->jc = 0; /* BegomanSpringHead::exeHopEnd: Wait at its clip's end */
     switch (k->nrv) {
+    case BG_BINDSTARPOINTER:
+        if (w_bind2p(k, body, br * s, 1)) w_nrv(k, BG_WAIT);
+        break;
     case BG_NOCALCWAIT:
         if (st == 0) k->bind_off = 1;
         bg_rotate(k, 0.15f, 0.5f); k->vel = v3(0, 0, 0);
@@ -37244,8 +37568,9 @@ int game_test_bbego(int frame) /* bbego test (XF=-DBBEGO_TEST, BattleShipGalaxy/
 /* TeresaWater.cpp after Petari: a Boo swimming between its place and arg0 (800) along its front (moveAndTurnToTarget
  * 0.5, no gravity, 0.9, 1.5 degrees; its side velocity halved), turning back within 30 of either. Its body (60) hurts
  * Mario strongly (Hit: stops, ATTACK_SUCCESS, back to Move at its clip's end; else it pushes); a star piece stuns it
- * (Reaction). Only a searchlight kills it. ponytail: no star pointer swoon (DPDSwoon), no anim scale */
-enum { TW_MOVE, TW_HIT, TW_STUN };
+ * (Reaction). Only a searchlight kills it. The 2P pointer's A on it (100 at its SklRoot: its place) but stunned:
+ * DPDSwoon (control: w_bind2p on its AnimScaleController), then Move */
+enum { TW_MOVE, TW_HIT, TW_STUN, TW_DPDSWOON };
 static void tw_update(Kuribo *k)
 {
     const Row *r = &sc->objs[k->row];
@@ -37258,8 +37583,14 @@ static void tw_update(Kuribo *k)
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     V3 tgt;
+    wa_update(k, asc_def); /* control: _8C->updateNerve */
+    if (k->nrv != TW_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
+    if (k->nrv != TW_STUN && k->nrv != TW_DPDSWOON && p2_press(k->pos, 100.0f)) w_nrv(k, TW_DPDSWOON); /* tryDPDSwoon */
     int st = ++k->step;
     switch (k->nrv) {
+    case TW_DPDSWOON:
+        if (w_bind2p(k, k->pos, 100.0f, 1)) w_nrv(k, TW_MOVE);
+        break;
     case TW_MOVE:
         if (st == 0) w_act(k, "Wait");
         tgt = k->dir > 0 ? k->ttarget : k->tcenter;
@@ -37298,7 +37629,9 @@ static void tw_update(Kuribo *k)
  * SE_EV_SNAKEHEAD_DAMAGE, back to 300 at sGoHomeSpeed 20 / race 50), killed at the BCK's end: SE_EM_EXPLODE_UNDER_WATER,
  * Death, a small one 9 star pieces at its Head (SE_OJ_STAR_PIECE_BURST_W), a big one its 1-up at its Antenna.
  * Mario not taking the attack is pushed (from the jaw, or from the rail line's foot at 100 / 300 for the body).
- * ponytail: no star pointer swoon, no anim scale, no smoke effect. The big one's 1-up pops out (bitem_pop,
+ * The 2P pointer's A on it (500 at its front's 200, the small one 250 at 150) but in Waylay / TurtleDown: DPDSwoon
+ * (control: w_bind2p, its AnimScaleController), then MoveBack.
+ * ponytail: no smoke effect. The big one's 1-up pops out (bitem_pop,
  * Snakehead.cpp:196-203) */
 static const char *sn_clip(const Kuribo *k, int type, const char *what)
 {
@@ -37331,9 +37664,17 @@ static void snake_update(Kuribo *k)
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     V3 near = rail_at(rail, rn, w_rail_nearest(rail, rn, mario->pos));
     int nearp = vlen(vsub(near, mario->pos)) <= act; /* isNearPlayerFromRail */
+    V3 tp = vadd(k->pos, vmul(k->front, small ? 150.0f : 200.0f)); /* initStarPointerTarget(500 / 250, (0, 0, 200 / 150)) */
+    float tr = small ? 250.0f : 500.0f;
+    wa_update(k, asc_def); /* control: mController->updateNerve */
+    if (k->nrv != SN_DPDSWOON) w_bind2p_end(k, 1); /* endDPDSwoon */
+    if (k->nrv != SN_DPDSWOON && k->nrv != SN_WAYLAY && k->nrv != SN_TURTLEDOWN && p2_press(tp, tr)) w_nrv(k, SN_DPDSWOON); /* tryDPDSwoon */
     int st = ++k->step;
     const char *c;
     switch (k->nrv) {
+    case SN_DPDSWOON:
+        if (w_bind2p(k, tp, tr, 1)) w_nrv(k, SN_BACK);
+        break;
     case SN_WAYLAY:
         if (st == 0) { w_act(k, sn_clip(k, type, "Waylay")); k->act_rate = 0; } /* setBckFrameAndStop 0 */
         if (k->phase && nearp) { k->phase = 0; k->act_rate = 1.0f; k->act_t = 1.0f; } /* showModel, setBckFrame 1 */
@@ -37417,8 +37758,10 @@ static int sn_sensors(Kuribo *k, V3 *c, float *r, const V3 *foot_of, float *push
  * DropFires: a KabokuriFire there (16 at most) burns for 320 frames, Mario within 40 (90 up) burns (EnemyAttackFire),
  * his spin within 350 puts it out. Its attack (70 at 70 up) hurts Mario (Attacksuccess); a trample: Trampled; a star
  * piece: StarPieceHit; a hip drop or a spin breaks it (the Kuribo inside out). arg0: it floats (gravity its -up).
- * ponytail: the Kuribo inside is not spawned (its coin pops at once), no KabokuriBreak model, no swoon / anim scale */
-enum { KB_WAIT, KB_WALK, KB_DROPFIRE, KB_ATTACKSUCCESS, KB_TRAMPLED, KB_STARPIECE };
+ * The 2P pointer's A on it (90 x scale at as much up) in Wait / Walk / DropFire / AttackSuccess binds it (control:
+ * tryPointBind, w_bind2p on its AnimScaleController), then Walk.
+ * ponytail: the Kuribo inside is not spawned (its coin pops at once), no KabokuriBreak model, no swoon */
+enum { KB_WAIT, KB_WALK, KB_DROPFIRE, KB_ATTACKSUCCESS, KB_TRAMPLED, KB_STARPIECE, KB_BINDSTARPOINTER };
 #define MAX_KFIRES 16
 static struct { int alive, t; V3 pos, up; u32 lv; } kfs[MAX_KFIRES];
 static void kfire_start(V3 p, V3 up) /* KabokuriFireHolderFunc::generateFire */
@@ -37484,8 +37827,16 @@ static void kabo_update(Kuribo *k)
     if (!floating) k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     V3 rp = rail ? rail_at(rail, rn, k->lva[1]) : k->pos;
     float hz = vlen(vtangent(vsub(rp, k->pos), k->grav)); /* isRailReachedHorizonCurrentPos */
+    float ks = w_scale(k);
+    V3 tp = vsub(k->pos, vmul(k->grav, 90.0f * ks)); /* initStarPointerTarget(90 x scale, (0, 90 x scale, 0)) */
+    wa_update(k, asc_def); /* mAnimeScale->updateNerve */
+    if (k->nrv != KB_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if (k->nrv <= KB_ATTACKSUCCESS && p2_press(tp, 90.0f * ks)) w_nrv(k, KB_BINDSTARPOINTER); /* control: tryPointBind (isEnablePointBind) */
     int st = ++k->step;
     switch (k->nrv) {
+    case KB_BINDSTARPOINTER:
+        if (w_bind2p(k, tp, 90.0f * ks, 1)) w_nrv(k, KB_WALK);
+        break;
     case KB_WAIT:
         if (st == 0) { w_act(k, "Wait"); k->vel = v3(0, 0, 0); }
         if (st > 60) w_nrv(k, KB_WALK);
@@ -37555,8 +37906,10 @@ static void kabo_update(Kuribo *k)
  * bounding. Its body (60 at Center) hurts Mario strongly (BodyAttack in water) or pushes; a trample or hip drop
  * flattens it (Flat 30 frames: a coin), a spin blows it off (Rotate 15 frames, 35 / 20, x 0.6 in water: three star
  * pieces). ponytail: ParabolicPath as a lerp plus 4 h t (1 - t) along the up (its speed from the chord + 2 h), no
- * binder on the jumps, no eye BTPs, no WaterColumn / Land effects, no star pointer bind, no Pukupuku-on-Pukupuku hits */
-enum { PK_WAIT, PK_WATER, PK_WATERAFTER, PK_LAND, PK_JUMPWATER, PK_JUMPLAND, PK_TRAMPLED, PK_BLOWN };
+ * binder on the jumps, no eye BTPs, no WaterColumn / Land effects, no Pukupuku-on-Pukupuku hits. The 2P pointer's A on
+ * it (60) swimming, after a jump or bounding binds it (tryBindStarPointer: w_bind2p, its AnimScaleController; the
+ * clip held at its frame), then back to that nerve (_C4: swimming from its start, the others where they were) */
+enum { PK_WAIT, PK_WATER, PK_WATERAFTER, PK_LAND, PK_JUMPWATER, PK_JUMPLAND, PK_TRAMPLED, PK_BLOWN, PK_BINDSTARPOINTER };
 static int pk_point_arg0(const unsigned char *e, int k)
 {
     u32 np = *(const u32 *)(e + 8), nr = *(const u32 *)(e + 12);
@@ -37638,8 +37991,20 @@ static void puku_update(Kuribo *k)
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     up = vmul(k->grav, -1.0f);
     int wet = in_water(k->pos, up, &dep), st = ++k->step;
+    wa_update(k, asc_def); /* mScaleCtrl->updateNerve */
+    if (k->nrv != PK_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if ((k->nrv == PK_WATER || k->nrv == PK_WATERAFTER || k->nrv == PK_LAND) && p2_press(k->pos, 60.0f)) { /* tryBindStarPointer */
+        k->lvt[0] = k->nrv; /* _C4 (MoveWaterAfterJump: AfterJumpAfterPointing, its first step not again) */
+        w_nrv(k, PK_BINDSTARPOINTER); st = ++k->step;
+    }
     V3 rdir = vsub(rail_at(rail, rn, k->lva[1] + 1.0f), rail_at(rail, rn, k->lva[1]));
     switch (k->nrv) {
+    case PK_BINDSTARPOINTER:
+        if (w_bind2p(k, k->pos, 60.0f, 1)) {
+            if (k->lvt[0] == PK_WATER) w_nrv(k, PK_WATER);
+            else { k->nrv = k->lvt[0]; k->step = 1; } /* (its clip at the frame it had: setBckFrame _C8) */
+        }
+        break;
     case PK_WAIT:
         if (wet) w_nrv(k, PK_WATER);
         else { pk_jump_setup(k, e, rail, rn, 300.0f); w_nrv(k, PK_LAND); }
@@ -37745,9 +38110,10 @@ dead:
  * ponytail: the PullOut null animation's path while he pulls it out and _49C's rotation (its ball pose), thrown
  * along his front (getThrowVec's swim / target cases), Mario's take as the JetTurtle's port (no isActionOk, no
  * doTrampleJump from the air onto a still one), no rebound off NPCs (not in the sensor pass), no ball roll pose,
- * the explosion's line-of-sight test on receivers with collision (mExplosionIgnoreCollision), no star pointer bind */
+ * the explosion's line-of-sight test on receivers with collision (mExplosionIgnoreCollision). The 2P pointer's A on a
+ * Bob-omb (not a Bomb; 70 at 35 up) in Wait / Walk / Pursue binds it (w_bind2p, its AnimScaleController), then Wait */
 enum { BH_LAUNCH, BH_STARTING, BH_WAIT, BH_WALK, BH_PURSUE, BH_PURSUEFAST, BH_SPINHIT, BH_TRAMPLE, BH_PHYSICS, BH_STOP, BH_EXPLODE, BH_GONE,
-       BH_TAKEN, BH_THROWN };
+       BH_TAKEN, BH_THROWN, BH_BINDSTARPOINTER };
 enum { BLN_WAIT, BLN_STOP };
 static int bh_launcher(const Kuribo *k) { const char *c = walker_cls(k); return !strcmp(c, "BombHeiLauncher") ? 1 : !strcmp(c, "BombLauncher") ? 2 : 0; }
 static int bh_fuse_len(const Kuribo *k) { const Row *r = &sc->objs[k->row]; return !bh_launcher(k) && r->arg[0] > 0 ? r->arg[0] : 600; }
@@ -37827,9 +38193,17 @@ static void bomb_update(Kuribo *k)
         w_se_lv(k, k->timer <= 120 ? SE_EM_LV_BOMB_ALARM_FAST : k->timer <= 300 ? SE_EM_LV_BOMB_ALARM_MIDDLE : SE_EM_LV_BOMB_ALARM_SLOW);
         if (--k->timer == 0) { w_nrv(k, BH_EXPLODE); st = ++k->step; }
     }
+    wa_update(k, asc_def); /* control: mScaleController->updateNerve */
+    V3 tp = vadd(k->pos, vmul(up, 35.0f)); /* initStarPointerTarget(70, (0, 35, 0)) */
+    if (k->nrv != BH_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if (strcmp(walker_cls(k), "Bomb") && bh_launcher(k) != 2 && (k->nrv == BH_WAIT || k->nrv == BH_WALK || k->nrv == BH_PURSUE ||
+        k->nrv == BH_PURSUEFAST) && p2_press(tp, 70.0f)) { w_nrv(k, BH_BINDSTARPOINTER); st = ++k->step; } /* mType != BOMB: tryStartPointBind */
     int ground = k->on_ground && vdot(k->gn, up) > 0.75f; /* isOnGroundCos */
     int near = vlen(vsub(mario->pos, k->pos)) < 1000.0f && (r->sw[SW_A] < 0 || launcher || sw_on(r, SW_A));
     switch (k->nrv) {
+    case BH_BINDSTARPOINTER:
+        if (w_bind2p(k, tp, 70.0f, 1)) w_nrv(k, BH_WAIT);
+        break;
     case BH_LAUNCH:
         if (st == 0) w_act(k, "Stop");
         k->vel = vmul(k->vel, 0.98f);
@@ -37989,12 +38363,14 @@ static void draw_shadow(V3 pos, V3 up, V3 front, float rs, float rf, float off, 
  * BlinkTwice when pushed or recovering; again as its no-push time _E4 runs out), pushed its AnimScaleController
  * squashes it (startAndAddScaleVelocityY 0.15 from Mario, 0.1 from an enemy).
  * Pressed between a roof and the ground (tryPressed): PressDown (HipDropDown, Cry, STOMPED_L; 180), a coin.
- * ponytail: no star pointer bind (WalkerStateBindStarPointer), no move limit collision; an explosion punches it as a
+ * The 2P pointer's A on it (sPointerHitSize 70 x scale at as much up) from NonActive to AttackSuccess binds it
+ * (tryPointBind at the nerve's start: w_bind2p), then Wait.
+ * ponytail: no move limit collision; an explosion punches it as a
  * shell does; the ink's Wait clip is not played */
 #define TAKO_INKS 16
 static struct { V3 pos, vel; int t, on, bound; } tinks[TAKO_INKS];
 enum { TH_NONACTIVE, TH_WAIT, TH_WALK, TH_FINDTURN, TH_FIND, TH_PURSUE, TH_COOLDOWN, TH_ATTACKSIGN, TH_ATTACK, TH_ATTACKSUCCESS,
-       TH_SWOON, TH_RECOVER, TH_PRESSDOWN, TH_HIPDROPDOWN, TH_FLATDOWN, TH_PUNCHDOWN };
+       TH_SWOON, TH_RECOVER, TH_PRESSDOWN, TH_HIPDROPDOWN, TH_FLATDOWN, TH_PUNCHDOWN, TH_BINDSTARPOINTER };
 static int th_down(const Kuribo *k) { return k->nrv == TH_HIPDROPDOWN || k->nrv == TH_FLATDOWN || k->nrv == TH_PRESSDOWN || k->nrv == TH_PUNCHDOWN; }
 static int th_can_attack(const Kuribo *k) { return k->nrv >= TH_WAIT && k->nrv <= TH_COOLDOWN; }
 enum { THB_NONE, THB_OPEN, THB_BLINK, THB_BLINKTWICE, THB_SEARCH, THB_CRY, THB_ANGRY }; /* its BTP (lvt[1], frame lva[0]) */
@@ -38086,11 +38462,17 @@ static void takohei_update(Kuribo *k)
     }
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f);
     float d = vlen(vsub(mario->pos, k->pos));
+    V3 tp = vsub(k->pos, vmul(k->grav, 70.0f * s)); /* initStarPointerTarget(sPointerHitSize x scale, (0, as much, 0)) */
+    if (k->nrv != TH_BINDSTARPOINTER) w_bind2p_end(k, 2); /* endBindStarPointer */
+    if (k->nrv <= TH_ATTACKSUCCESS && p2_press(tp, 70.0f * s)) w_nrv(k, TH_BINDSTARPOINTER); /* tryPointBind */
     int st = k->step;
 #ifdef TAKO_TEST
     if (st == 0) printf("takohei row %d: nerve %d, d %d ground %d\n", k->row, k->nrv, (int)d, k->on_ground);
 #endif
     switch (k->nrv) {
+    case TH_BINDSTARPOINTER:
+        if (st >= 0 && w_bind2p(k, tp, 70.0f * s, 2)) w_nrv(k, TH_WAIT);
+        break;
     case TH_NONACTIVE:
         if (st == 0) { k->bind_off = 1; th_btp(k, THB_OPEN); }
         k->vel = v3(0, 0, 0);
@@ -38291,10 +38673,12 @@ static void draw_tako_inks(void)
  * EXPLODE_S). Dead in a death area or water. Death effect, its dead switch. Its posture slerps 0.15 to upside down,
  * 0.02 to -1.8 in FlyPursueLast, 0.2 back, Blow spins it -1 rad a frame.
  * Its AnimScaleController (defaults) squashes it as it lands from OverturnFall / Recover and as it hits Mario
- * (startAndAddScaleVelocityY 0.1, hHitScaleYSpeed). ponytail: no star pointer bind, no AnimStampController squash, no
+ * (startAndAddScaleVelocityY 0.1, hHitScaleYSpeed). The 2P pointer's A on it (110 at 80 up) in NoCalcWait / Wait /
+ * Search / EscapeSearch / PreEscape / FlyStart / FlyPursue / FlyEscape binds it (w_bind2p), then Wait.
+ * ponytail: no AnimStampController squash, no
  * Appear effect; the posture turns the whole model about its Center joint (its base matrix) */
 enum { KT_NOCALCWAIT, KT_WAIT, KT_SEARCH, KT_ESCAPESEARCH, KT_PREESCAPE, KT_FLYSTART, KT_FLYPURSUE, KT_FLYESCAPE, KT_FLYPURSUELAST,
-       KT_OVERTURNFALL, KT_OVERTURN, KT_PRERECOVER, KT_RECOVER, KT_HITTOPLAYER, KT_BLOW, KT_STAMPDEATH };
+       KT_OVERTURNFALL, KT_OVERTURN, KT_PRERECOVER, KT_RECOVER, KT_HITTOPLAYER, KT_BLOW, KT_STAMPDEATH, KT_BINDSTARPOINTER };
 /* applyVelocityDampAndGravity(1.5, 0.8, 0.96, 0.93, 1) */
 static void kb_damp(Kuribo *k)
 {
@@ -38366,6 +38750,9 @@ static void kotebug_update(Kuribo *k)
     float depth;
     wa_update(k, asc_def); /* control: mScaleController->updateNerve */
     if (in_death(k->pos) || in_water(k->pos, vmul(k->grav, -1.0f), &depth)) { kb_kill(k); return; } /* control */
+    V3 tp = vsub(k->pos, vmul(k->grav, 80.0f)); /* initStarPointerTarget(110, (0, 80, 0)) */
+    if (k->nrv != KT_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if (k->nrv <= KT_FLYESCAPE && p2_press(tp, 110.0f)) w_nrv(k, KT_BINDSTARPOINTER); /* control: tryStartPointBind */
     /* the posture (about its X): slerped to its target, Blow's turning on */
     if (k->nrv == KT_OVERTURN || k->nrv == KT_OVERTURNFALL || k->nrv == KT_PRERECOVER || k->nrv == KT_STAMPDEATH) k->from += (3.1415927f - k->from) * 0.15f;
     else if (k->nrv == KT_FLYPURSUELAST) k->from += (-1.8f - k->from) * 0.02f;
@@ -38376,6 +38763,9 @@ static void kotebug_update(Kuribo *k)
     if (st == 0) printf("kotebug row %d: nerve %d, d %d\n", k->row, k->nrv, (int)d);
 #endif
     switch (k->nrv) {
+    case KT_BINDSTARPOINTER:
+        if (st >= 0 && w_bind2p(k, tp, 110.0f, 1)) w_nrv(k, KT_WAIT);
+        break;
     case KT_NOCALCWAIT:
         if (st == 0) k->bind_off = 1;
         k->vel = v3(0, 0, 0);
@@ -38547,12 +38937,15 @@ static void kotebug_update(Kuribo *k)
  * (Appear effect, REVIVE_EFFECT, shown at 60), Appear, Walk.
  * An explosion (noko_explosion) blows its shell or its walking body away (FlyAway); Mario's spin within 600 of its
  * body rattles a walking one (receiveStorm).
- * ponytail: no star pointer bind (WalkerStateBindStarPointer: no 2P pointer on the PS2), its shell taken only by a
+ * The 2P pointer's A on a walking one (100) binds it (control: tryBindStarPointer; Rattle, w_bind2p on its
+ * AnimScaleController; turning: BindStarPointerTurn), then Walk (Turn).
+ * ponytail: its shell taken only by a
  * spin on it (receiveStorm's 600 range on the shell left), sensors at the rest pose's Center / Turtle (w_joint) */
 enum { NK_APPEARREADY, NK_APPEARSTART, NK_APPEAR, NK_DEAD, NK_FLYAWAY, NK_WALK, NK_LOOKAROUND, NK_TURNSTART, NK_TURN, NK_TURNEND,
-       NK_ATTACK, NK_ATTACKTURN, NK_RATTLE, NK_RATTLETURN, NK_SHELLSTART, NK_SHELLWAIT, NK_SHELLEND, NK_SHELLSTARTPUNCH, NK_BECOMEJET };
+       NK_ATTACK, NK_ATTACKTURN, NK_RATTLE, NK_RATTLETURN, NK_SHELLSTART, NK_SHELLWAIT, NK_SHELLEND, NK_SHELLSTARTPUNCH, NK_BECOMEJET,
+       NK_BIND, NK_BINDTURN };
 static int nk_walk(const Kuribo *k) { return k->nrv == NK_WALK || k->nrv == NK_LOOKAROUND || k->nrv == NK_TURNSTART || k->nrv == NK_TURN || k->nrv == NK_TURNEND || k->nrv == NK_APPEAR; } /* isStateWalk */
-static int nk_rattle(const Kuribo *k) { return k->nrv == NK_RATTLE || k->nrv == NK_RATTLETURN; } /* isStateRattle (no bind) */
+static int nk_rattle(const Kuribo *k) { return k->nrv == NK_RATTLE || k->nrv == NK_RATTLETURN || k->nrv == NK_BIND || k->nrv == NK_BINDTURN; } /* isStateRattle */
 static int nk_shell(const Kuribo *k) { return k->nrv == NK_SHELLSTART || k->nrv == NK_SHELLWAIT || k->nrv == NK_SHELLEND; } /* isStateShell */
 static int nk_shell_on(const Kuribo *k) { return nk_shell(k) || k->nrv == NK_SHELLSTARTPUNCH; } /* the shell sensor valid */
 static int nk_body_on(const Kuribo *k) { return !nk_shell_on(k) && k->nrv != NK_DEAD && k->nrv != NK_APPEARREADY && k->nrv != NK_APPEARSTART && k->nrv != NK_BECOMEJET; }
@@ -38631,9 +39024,16 @@ static void noko_update(Kuribo *k)
         k->front = k->qz;
         nk_set(k, NK_WALK);
     }
+    wa_update(k, asc_def); /* control: mAnimScaleController->updateNerve */
+    if (k->nrv != NK_BIND && k->nrv != NK_BINDTURN) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if (nk_walk(k) && p2_press(k->pos, 100.0f)) nk_set(k, k->nrv == NK_TURN ? NK_BINDTURN : NK_BIND); /* control: tryBindStarPointer */
     int st = ++k->step;
     V3 rd = nk_rail_dir(k, rail, rn);
     switch (k->nrv) {
+    case NK_BIND: case NK_BINDTURN:
+        if (st == 0) w_act(k, "Rattle"); /* startBckBtp */
+        if (w_bind2p(k, k->pos, 100.0f, 1)) nk_set(k, k->nrv == NK_BINDTURN ? NK_TURN : NK_WALK);
+        break;
     case NK_APPEARREADY:
         if (vlen(vsub(mario->pos, k->pos)) >= 350.0f) nk_set(k, NK_APPEARSTART); /* sAppearValidDistance */
         break;
@@ -39298,10 +39698,11 @@ static int w_zone_ground(const Kuribo *k)
  * then Recover (Recovery) and Wait. A star piece: StarPieceHit (StarPiece), a fire ball: the same with a hit reaction
  * (AnimScaleController's defaults). A death area, water, dark matter (isInDarkMatter): kill; a SinkDeath floor: SinkDown (its clip, the sink level
  * SEs, no shadow) then kill. kill: Death, EXPLODE_S, SW_DEAD (walker_inhale).
- * ponytail: no star pointer bind (WalkerStateBindStarPointer: the 2P pointer), no move limit
+ * The 2P pointer's A on its target (100 at 50 up) in Wait / StarPieceHitWait / Walk / WalkOnRail / Search / Pursue
+ * binds it (w_bind2p on its AnimScaleController), then Wait. ponytail: no move limit
  * collision, no danger floor codes in the fall check. On an AreaMove / RailMove floor it is carried (area_rail_vel) */
 enum { KR_FIXWAIT, KR_WAIT, KR_SPWAIT, KR_WALK, KR_TURN, KR_WALKRAIL, KR_SEARCH, KR_PURSUE, KR_BROKEN, KR_STEPBROKEN,
-       KR_RECOVER, KR_HITREACTION, KR_SPHIT, KR_DEATH, KR_SINKDOWN };
+       KR_RECOVER, KR_HITREACTION, KR_SPHIT, KR_DEATH, KR_SINKDOWN, KR_BINDSTARPOINTER };
 static const float kr_asc[7] = {0.2f, 0.91f, 0.2f, 1.8f, 0.06f, 0.12f, 0.91f}; /* AnimScaleParam's defaults (AnimScaleController(0)) */
 static void walker_inhale(Kuribo *e);
 static int kr_broken(const Kuribo *k) { return k->nrv == KR_BROKEN || k->nrv == KR_STEPBROKEN || k->nrv == KR_RECOVER || k->nrv == KR_DEATH; }
@@ -39392,12 +39793,19 @@ static void karon_update(Kuribo *k, V3 to, float d)
     asc_update(k, kr_asc);
     float depth;
     if (in_death(k->pos) || in_water(k->pos, vmul(k->grav, -1.0f), &depth) || in_dark_matter(k->pos)) { walker_inhale(k); return; } /* isInDeath, isInWater, isInDarkMatter */
+    V3 tp = vsub(k->pos, vmul(k->grav, 50.0f)); /* initStarPointerTarget(100, (0, 50, 0)) */
+    if (k->nrv != KR_BINDSTARPOINTER) w_bind2p_end(k, 2); /* endBindStarPointer */
+    if ((k->nrv == KR_WAIT || k->nrv == KR_SPWAIT || k->nrv == KR_WALK || k->nrv == KR_WALKRAIL || k->nrv == KR_SEARCH ||
+         k->nrv == KR_PURSUE) && p2_press(tp, 100.0f)) w_nrv(k, KR_BINDSTARPOINTER); /* control: tryStartPointBind */
     if (!kr_broken(k) && k->nrv != KR_SINKDOWN && k->on_ground) {
         Tri t; /* isBindedGroundSinkDeath (CollisionFloorCode_SinkDeath 25) */
         if (map_poly(vadd(k->pos, vmul(k->gn, 20.0f)), vmul(k->gn, -60.0f), NULL, &t) && (tri_attr(&t) & 0x3F) == 25) w_nrv(k, KR_SINKDOWN);
     }
     int st = k->step;
     switch (k->nrv) {
+    case KR_BINDSTARPOINTER:
+        if (st >= 0 && w_bind2p(k, tp, 100.0f, 2)) w_nrv(k, KR_WAIT);
+        break;
     case KR_FIXWAIT:
         if (st == 0) { w_act(k, "Wait"); if (r->arg[0] == -1) k->act_rate = 0.0f; } /* stopBck unless mStopSwAnim */
         kr_to_player(k, 0.0f, 1.2f, 0.8f, 0.0f);
@@ -39890,7 +40298,7 @@ static void coin_to_velocity(V3 p, V3 vel)
  * (startActorBind); the SpiderAttachPoint's hang pulls its point (updateHang). Dead until appearSpiderThread. Drawn as
  * Petari's three strips a node (drawLine / drawPoints) in their mean grey. ponytail: no SpiderThread.bti / Indirect.bti
  * (the strips untextured, no indirect warp), no bloom pass (drawSpiderThreadBloom), the pull level SE without its
- * systemLevelParam, the 2P pointer (WPAD_CHAN1) left out; getPosZDiff (an inline Petari's headers keep) taken as the
+ * systemLevelParam (both pointers touch it: tryTouchPoint(WPAD_CHAN0 / 1)); getPosZDiff (an inline Petari's headers keep) taken as the
  * Z from the point to the pusher */
 #define STH_LINES 8                       /* mNumRadialLines */
 #define STH_LINE_PTS 8                    /* sMainRadialLinePointNum */
@@ -39908,8 +40316,8 @@ typedef struct { int a, b, still, cut, free, nhang, stop, touch, p0, n; V3 ptr, 
 typedef struct { int actor, part, idx, hanging, k14; V3 at; } SthHang;                            /* SpiderThreadHangInfo */
 static struct {
     int on, alive, bloom, pause_off, npt, nmain, npart, nrad, ncirc, nhang, shoot, ncut, cancel, pull;
-    V3 pos, front, wdir, wind, cprev;
-    float wtgt, wspd, wacc, sxp, syp;
+    V3 pos, front, wdir, wind, cprev, cprev2;
+    float wtgt, wspd, wacc, sxp, syp, sxp2, syp2; /* (2: the 2P pointer's) */
     u32 lv;
     int line[STH_LINES][STH_LINE_PTS], anchor[STH_LINES], cuts[STH_CUTS], rad[STH_PARTS], circ[STH_PARTS];
     SthPt *pt;     /* [STH_PTS] */
@@ -40346,29 +40754,34 @@ static void update_spider_thread(void) /* SpiderThread::movement */
     if (sth.wspd != sth.wtgt) /* SpiderThreadWindCtrl::update */
         sth.wspd = sth.wspd < sth.wtgt ? fminf(sth.wspd + sth.wacc, sth.wtgt) : fmaxf(sth.wspd - sth.wacc, sth.wtgt);
     sth.wind = vmul(sth.wdir, sth.wspd);
-    int in = cur_idle < 300; /* isStarPointerInScreen */
-    for (int i = 0; in && i < sth.ncirc; i++) { /* updatePointerInfo */
-        SthPart *pp = &sth.part[sth.circ[i]];
-        if (pp->cut || pp->free) continue;
-        sth_cursor_plane(vmul(vadd(STH_P(pp->a)->pos, STH_P(pp->b)->pos), 0.5f), v3(0, 0, 1), &pp->ptr);
-    }
-    for (int i = 0; i < sth.nhang; i++) /* updateHangedPoint: the first hanging one (SpiderThreadPart::updateHang) */
-        if (sth.hang[i].hanging) {
-            SthPart *pp = &sth.part[sth.hang[i].part];
-            sth.pt[pp->p0 + sth.hang[i].idx].pos = sth.hang[i].at; sth.pt[pp->p0 + sth.hang[i].idx].vel = v3(0, 0, 0);
-            sth_hanging_pos(pp, sth.hang[i].idx);
-            break;
+    for (int ch = 0; ch < 2; ch++) { /* tryTouchPoint(WPAD_CHAN0), then (WPAD_CHAN1): the 2P pointer in cur_* (cur_swap), its
+                                    * own last place / screen point (cprev2, sxp2 / syp2) */
+        if (ch) { cur_swap(); V3 t = sth.cprev; sth.cprev = sth.cprev2; sth.cprev2 = t; float f = sth.sxp; sth.sxp = sth.sxp2; sth.sxp2 = f; f = sth.syp; sth.syp = sth.syp2; sth.syp2 = f; }
+        int in = cur_idle < 300; /* isStarPointerInScreen */
+        for (int i = 0; in && i < sth.ncirc; i++) { /* updatePointerInfo */
+            SthPart *pp = &sth.part[sth.circ[i]];
+            if (pp->cut || pp->free) continue;
+            sth_cursor_plane(vmul(vadd(STH_P(pp->a)->pos, STH_P(pp->b)->pos), 0.5f), v3(0, 0, 1), &pp->ptr);
         }
-    { /* tryTouchPoint (WPAD_CHAN0): the pointer's screen speed (HUD units a frame) at least 5 */
-        float spd = sqrtf((cur_x - sth.sxp) * (cur_x - sth.sxp) + (cur_y - sth.syp) * (cur_y - sth.syp));
-        V3 now;
-        int on = in && sth_cursor_plane(STH_P(0)->pos, sth.front, &now);
-        if (on && spd >= 5.0f) { /* sTouchPointerSpeedMin */
-            V3 v = vmul(vnorm(vsub(now, sth.cprev)), fminf(spd * 2.0f, 50.0f)); /* sTouchPointerSpeedAccelRate, sTouchSpeedMax */
-            for (int i = 0; i < sth.ncirc; i++) sth_part_try_touch(&sth.part[sth.circ[i]], 100.0f, v); /* sPartPointRadius */
+        for (int i = 0; !ch && i < sth.nhang; i++) /* updateHangedPoint: the first hanging one (SpiderThreadPart::updateHang) */
+            if (sth.hang[i].hanging) {
+                SthPart *pp = &sth.part[sth.hang[i].part];
+                sth.pt[pp->p0 + sth.hang[i].idx].pos = sth.hang[i].at; sth.pt[pp->p0 + sth.hang[i].idx].vel = v3(0, 0, 0);
+                sth_hanging_pos(pp, sth.hang[i].idx);
+                break;
+            }
+        { /* tryTouchPoint (WPAD_CHAN0): the pointer's screen speed (HUD units a frame) at least 5 */
+            float spd = sqrtf((cur_x - sth.sxp) * (cur_x - sth.sxp) + (cur_y - sth.syp) * (cur_y - sth.syp));
+            V3 now;
+            int on = in && sth_cursor_plane(STH_P(0)->pos, sth.front, &now);
+            if (on && spd >= 5.0f) { /* sTouchPointerSpeedMin */
+                V3 v = vmul(vnorm(vsub(now, sth.cprev)), fminf(spd * 2.0f, 50.0f)); /* sTouchPointerSpeedAccelRate, sTouchSpeedMax */
+                for (int i = 0; i < sth.ncirc; i++) sth_part_try_touch(&sth.part[sth.circ[i]], 100.0f, v); /* sPartPointRadius */
+            }
+            if (on) sth.cprev = now;
+            sth.sxp = cur_x; sth.syp = cur_y;
         }
-        if (on) sth.cprev = now;
-        sth.sxp = cur_x; sth.syp = cur_y;
+        if (ch) { cur_swap(); V3 t = sth.cprev; sth.cprev = sth.cprev2; sth.cprev2 = t; float f = sth.sxp; sth.sxp = sth.sxp2; sth.sxp2 = f; f = sth.syp; sth.syp = sth.syp2; sth.syp2 = f; }
     }
     sth_main_vel(0);
     for (int l = 0; l < STH_LINES; l++) for (int i = 0; i < STH_LINE_PTS; i++) sth_main_vel(sth.line[l][i]);
@@ -40435,7 +40848,7 @@ static int spider_coin_web(u32 row, V3 *p, V3 *up) /* 1 bound: p its point, up -
  * it and Mario at 45 towards the neutral point (Attack: 120 frames or a map plane against its velocity, after 10);
  * what its attack sensor (100) hits takes ACTMES_SLING_SHOOT_ATTACK (sls_attack_hit: TombSpider's parts).
  * ponytail: the Kinopio rider paths (mIsKinopioAttached: attackSensor's npc sensor bind, SlingShooter.cpp:309-318,
- * the CocoonLand / CocoonStretch / talk messages), the 2P pointer (mPadChannel 1, CS_DPD_HIT), the drag level SE's
+ * the CocoonLand / CocoonStretch / talk messages), CS_DPD_HIT (mPadChannel 1: a remote-speaker sound; its pointer is the 1P one), the drag level SE's
  * volume (startLevelSound's 0-100), the event cameras' target (CameraTargetMtx at mNeutralPos: the player here),
  * map parts taking its enemy attack (tryAttackMap's sendMsgEnemyAttack / ACTMES_IS_BROKEN: the map never breaks),
  * the shadow (initShadowVolumeSphere 100) */
@@ -41601,11 +42014,16 @@ static void break_boxes(void)
  * part): after 30 frames all killed, 2 star pieces from each Head / Body, the dead switch. Its walking parts hurt
  * Mario on the ground (EnemyAttack), its angry ones strongly (and WallHitEnd); else they push him. A star piece on a
  * walking one: WallHitEnd from it. Invincible Mario blows it apart (Blow: 30 out, 20 up, each part on its own angle
- * across pi - 0.4). ponytail: no Anger BRK colour or Anger BVA eyes (Normal ones drawn), no hit-reaction scale
- * (AnimScaleController), no 2P star pointer bind, move-limit walls taken as map walls, clipped (not moved or drawn)
+ * across pi - 0.4). The 2P pointer's A on a part (110 at 80 up) walking, pursuing or overturned binds it
+ * (StarPointerBind / BindOverturn: every part still, PointerTouch, startDPDHitSound, SE_EM_LV_DPD_POINT; at least 10
+ * frames, then StarPointerBindEnd / BindEndOverturn: WallHitEnd from the nearest part, then Walk / OverturnWait).
+ * ponytail: no Anger BRK colour or Anger BVA eyes (Normal ones drawn), no hit-reaction scale
+ * (AnimScaleController: its DpdVibration too), the bound parts' clips run on, the bind end's attack place the pointed
+ * part's (not the 1P pointer's depth), move-limit walls taken as map walls, clipped (not moved or drawn)
  * while walking beyond 5000 of Mario */
 enum { HN_WALK, HN_TRAMPLE, HN_BECOMEANGRY, HN_PURSUE, HN_ANGRYEND, HN_WALLHITEND, HN_OVERTURN, HN_OVERTURNBOUND,
-       HN_OVERTURNWAIT, HN_RECOVER, HN_HIPDROPPED, HN_OVERHIPDROPPED, HN_BLOW, HN_BINDEND, HN_DEAD };
+       HN_OVERTURNWAIT, HN_RECOVER, HN_HIPDROPPED, HN_OVERHIPDROPPED, HN_BLOW, HN_BINDEND, HN_DEAD, HN_BIND, HN_BINDOVER,
+       HN_BINDENDOVER };
 typedef struct { V3 pos, vel, push, fall, grav, y, z, wn; int nrv, next, step, start, landed, dead, ground, wall; char clip[16]; } HnPart;
 #define MAX_HANAS 8
 static struct {
@@ -41708,6 +42126,11 @@ static void hn_part_exe(int k, int i)
     int st = p->step;
     V3 g = hn_common_grav(k, i);
     switch (p->nrv) {
+    case HN_BIND: /* HanachanParts::exeStarPointerBind */
+        if (st == 0) { p->vel = v3(0, 0, 0); p->push = v3(0, 0, 0); }
+        { float m[16]; basis_matrix(m, p->pos, p->y, p->z, 0); fx_named("", "PointerTouch", m, NULL, p); }
+        p->vel = v3(0, 0, 0);
+        break;
     case HN_WALK:
         if (st == 0) { hn_act(k, i, "Walk"); hn_frame_rate(k, i, 8.0f * i, 1.0f); } /* hWalkStep 8, hWalkAnimRate */
         p->vel = vadd(p->fall, p->push);
@@ -41879,7 +42302,17 @@ static void hn_exe(int k)
 {
     typeof(&hanas[0]) h = &hanas[k];
     int st = h->step;
+    int pi = -1; /* isStarPointerPointing: its body parts' targets */
+    for (int i = 0; i < 5 && pi < 0; i++) if (!h->p[i].dead && p2_press(vadd(h->p[i].pos, vmul(h->p[i].y, 80.0f)), 110.0f)) pi = i;
+    if (pi >= 0 && (h->nrv == HN_WALK || h->nrv == HN_PURSUE || h->nrv == HN_OVERTURNWAIT)) /* control: after the nerve, as here (hn_set: next frame) */
+        hn_set(k, h->nrv == HN_OVERTURNWAIT ? HN_BINDOVER : HN_BIND);
     switch (h->nrv) {
+    case HN_BIND: case HN_BINDOVER: /* exeStarPointerBind */
+        if (st == 0) { hn_all(k, HN_BIND); dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); }
+        hn_se_lv(k, 0, SE_EM_LV_DPD_POINT);
+        if (pi >= 0) h->attack = h->p[pi].pos;
+        if (st > 10 && pi < 0) hn_set(k, h->nrv == HN_BINDOVER ? HN_BINDENDOVER : HN_BINDEND); /* hBindMinStep */
+        break;
     case HN_WALK:
         if (st == 0) hn_all(k, HN_WALK);
         hn_head_rail(k, 4.0f); /* hWalkSpeed */
@@ -41914,14 +42347,14 @@ static void hn_exe(int k)
         if (st > 60 && hn_landed_in(k, HN_ANGRYEND)) hn_set(k, HN_WALK);
         break;
     }
-    case HN_WALLHITEND: case HN_BINDEND:
+    case HN_WALLHITEND: case HN_BINDEND: case HN_BINDENDOVER:
         if (st == 0) {
             hn_se(k, SE_EV_HANACHAN_COOLDOWN);
             hn_all(k, HN_WALLHITEND);
-            if (h->nrv == HN_BINDEND) hn_delay(k, hn_nearest(k), 0, 3);
+            if (h->nrv != HN_WALLHITEND) hn_delay(k, hn_nearest(k), 0, 3);
             else { hn_delay(k, 0, 0, 3); hn_head_fx(k, "WallHit", 0); } /* hWallHitInterval */
         }
-        if (hn_landed_in(k, HN_WALLHITEND)) hn_set(k, HN_WALK);
+        if (hn_landed_in(k, HN_WALLHITEND)) hn_set(k, h->nrv == HN_BINDENDOVER ? HN_OVERTURNWAIT : HN_WALK);
         break;
     case HN_OVERTURN: case HN_OVERTURNBOUND:
         if (st == 0) {
@@ -42003,7 +42436,7 @@ static void hn_mario(int k) /* the parts' sensors and Mario: attackSensor / rece
         int msg = p->nrv == HN_HIPDROPPED || p->nrv == HN_OVERHIPDROPPED ? MSG_NONE : mario_offence(h, s, 85.0f, p->grav);
         if (msg == MSG_HIPDROP) {
             if (n != HN_HIPDROPPED && n != HN_OVERHIPDROPPED) {
-                hn_set(k, n == HN_OVERTURN || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || n == HN_RECOVER ? HN_OVERHIPDROPPED : HN_HIPDROPPED);
+                hn_set(k, n == HN_OVERTURN || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || n == HN_RECOVER || n == HN_BINDOVER || n == HN_BINDENDOVER ? HN_OVERHIPDROPPED : HN_HIPDROPPED);
                 h->attack = c;
                 printf("hanachan row %d hip dropped\n", h->row);
             }
@@ -42012,7 +42445,7 @@ static void hn_mario(int k) /* the parts' sensors and Mario: attackSensor / rece
         if (msg == MSG_TRAMPLE) {
             se_start(SE_EM_HANACHAN_TRAMPLE, &s.x);
             hn_trample_jump();
-            if ((n == HN_OVERTURN && h->step > 50) || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || (n == HN_RECOVER && h->step < 60)) {
+            if ((n == HN_OVERTURN && h->step > 50) || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || (n == HN_RECOVER && h->step < 60) || n == HN_BINDOVER || n == HN_BINDENDOVER) {
                 hn_set(k, HN_OVERHIPDROPPED); h->attack = c; /* hOverturnCanTrampleDeathTime, hRecoverCanTrampleDeathTime */
                 printf("hanachan row %d trampled over: pressed\n", h->row);
             } else if (n == HN_WALK) { hn_set(k, HN_TRAMPLE); h->attack = c; printf("hanachan row %d trampled\n", h->row); }
@@ -42482,9 +42915,10 @@ static void update_drift(Inst *in, int i, int st)
  * step 5) -> Wait. A star piece (StarPieceReflect) or a thrown shell: Shock (CloseDamage / OpenDamage, interpolated
  * 2; the item shown, sStepToRecover 540, CloseSignal). The item once taken is gone. gi: bits 0-7 the coin slot, 0x100
  * shown, 0x200 taken, 0x400 the Hi collision dropped; gv the item's place.
- * ponytail: no 2P pointer bind (DPDOpen: WalkerStateBindStarPointer, the 2P pointer only), no
- * AnimScaleController, no shadow; the chip drawn static */
-enum { SF_WAIT = 1, SF_OPEN, SF_OPENWAIT, SF_CLOSESIGNAL, SF_CLOSE, SF_SHOCK };
+ * The 2P pointer's A on it (260 at (0, 130, -50)) open or signalling holds it open (control: DPDOpen,
+ * WalkerStateBindStarPointer's core: b2p_core, its counter in GapSt f), then OpenWait.
+ * ponytail: no AnimScaleController, no shadow; the chip drawn static */
+enum { SF_WAIT = 1, SF_OPEN, SF_OPENWAIT, SF_CLOSESIGNAL, SF_CLOSE, SF_SHOCK, SF_DPDOPEN };
 static V3 shell_put(const Inst *in) /* putItem: the base matrix x the item's offset */
 {
     V3 x = vnorm(v3(in->m[0], in->m[1], in->m[2])), y = vnorm(v3(in->m[4], in->m[5], in->m[6])), z = vnorm(v3(in->m[8], in->m[9], in->m[10]));
@@ -42536,7 +42970,15 @@ static void update_shellfish(Inst *in, int st)
         }
         if (taken) { g->i = (g->i & ~0x100) | 0x200; printf("shellfish %d: its item taken%c", in->row, 10); }
     }
+    V3 tp = vadd(vadd(v3(in->m[12], in->m[13], in->m[14]), vmul(up, 130.0f)), vmul(vnorm(v3(in->m[8], in->m[9], in->m[10])), -50.0f)); /* initStarPointerTarget(260, (0, 130, -50)) */
+    if ((g->n == SF_OPENWAIT || g->n == SF_CLOSESIGNAL) && p2_press(tp, 260.0f)) { gap_nrv(in, SF_DPDOPEN); g->f = 0.0f; return; } /* control: tryStartPointBind */
     switch (gap_st(in->row)->n) {
+    case SF_DPDOPEN: {
+        int c = (int)g->f;
+        if (b2p_core(st == 0, &c, tp, 260.0f, tp, sc->types + 32 * r->type, g, &in->lv[1])) gap_nrv(in, SF_OPENWAIT);
+        g->f = (float)c;
+        break;
+    }
     case SF_WAIT:
         if (st == 0) obj_play(in, "Wait", 1, 0);
         if (st == 150) gap_nrv(in, SF_OPEN); /* sStepToOpen */
@@ -43065,8 +43507,47 @@ static void carry(const float old[16], const Inst *in)
  * (rotor_step: updateVelocity). ponytail: no start sign motion */
 /* MapObjActor's map parts functions (rotator, rail mover): with SW_A they wait in exeWait until it comes on, then run
  * on; with SW_B they run only while it is on (listenStageSwitchOnOffB: start / endMapPartsFunctions); without either
- * they start at init. SideSpikeMoveStep's star pointer stop (WalkerStateBindStarPointer) is the 2P pointer's only
- * (isStarPointerPointing2POnPressButton), so a "SideSpikeMoveStepA" is its rail mover alone in one-player */
+ * they start at init. SideSpikeMoveStep (ssm_paused): the 2P pointer's A on one (300) in Wait stops it (DPDStop:
+ * WalkerStateBindStarPointer's core, b2p_core; pauseAllMapPartsFunctions) and its group (ACTMES_GROUP_MOVE_STOP:
+ * DPDStopSync); let go, the group (itself too) is sent ACTMES_GROUP_MOVE_START: Wait. ponytail: no AnimScaleController
+ * shake (DpdVibration), the rail movers paused by skipping them */
+#define MAX_SSMS 16
+static struct { short row; signed char st; u8 cnt; u32 lv; } ssms[MAX_SSMS]; /* st 0 Wait, 1 DPDStop, 2 DPDStopSync; cnt 255 first */
+static int nssms;
+static int ssm_slot(int row)
+{
+    for (int i = 0; i < nssms; i++) if (ssms[i].row == row) return i;
+    if (nssms >= MAX_SSMS) return -1;
+    ssms[nssms].row = (short)row; ssms[nssms].st = 0; ssms[nssms].cnt = 0; ssms[nssms].lv = 0;
+    return nssms++;
+}
+static void ssm_group(const Row *r, int row, int from, int to) /* sendMsgToGroupMember (MOVE_STOP: Wait -> Sync; MOVE_START: -> Wait) */
+{
+    for (u32 i = 0; i < sc->nobjs; i++) {
+        const Row *o = &sc->objs[i];
+        if ((int)i != row && (r->group < 0 || o->group != r->group || o->zone != r->zone)) continue;
+        if (strncmp(sc->types + 32 * o->type, "SideSpikeMoveStep", 17)) continue;
+        int k = ssm_slot((int)i);
+        if (k >= 0 && (from < 0 ? ssms[k].st != 0 : ssms[k].st == from)) ssms[k].st = (signed char)to;
+    }
+}
+static int ssm_paused(const Inst *in, const Row *r, int row) /* 1 while its map parts functions are paused */
+{
+    static const Scene *at;
+    if (at != sc) { at = sc; nssms = 0; }
+    if (strncmp(sc->types + 32 * r->type, "SideSpikeMoveStep", 17)) return 0;
+    int k = ssm_slot(row);
+    if (k < 0) return 0;
+    V3 p = v3(in->m[12], in->m[13], in->m[14]);
+    if (ssms[k].st == 0 && p2_press(p, 300.0f)) { ssm_group(r, row, 0, 2); ssms[k].st = 1; ssms[k].cnt = 255; } /* exeWait: tryStartPointBind */
+    if (ssms[k].st == 1) { /* exeDPDStop */
+        int first = ssms[k].cnt == 255, c = first ? 0 : ssms[k].cnt;
+        int done = b2p_core(first, &c, p, 300.0f, p, "SideSpikeMoveStep", &ssms[k], &ssms[k].lv);
+        ssms[k].cnt = (u8)c;
+        if (done) { ssm_group(r, row, -1, 0); return 0; }
+    }
+    return ssms[k].st != 0;
+}
 static int astro_rotator_dead(const char *cls);
 static int st_kind(int type); /* statics.inc */
 static int mp_running(const Row *r, int row)
@@ -43824,6 +44305,7 @@ static void update_railers(void)
         int was = row_mp_a[in->row] & 2; /* RailMoveObj _D0 */
         row_mp_a[in->row] &= ~2;
         int row = in->row, cond = r->arg[7] > 0 && (r->arg[7] >> 30 & 1) ? r->arg[7] >> 8 & 15 : 0, stop = *(const int *)(e + 16); /* (an objinfo row: MoveConditionType unset, 0) */
+        if (ssm_paused(in, r, row)) continue; /* SideSpikeMoveStep: DPDStop / DPDStopSync */
         int fu = st_floater_rail(in); /* OceanFloaterLandParts: its SW_A written, not read; it runs in Move */
         if (fu >= 0 ? !fu : in->eyebeamer ? !eb_patrol(row) : st_turtle_moving(row) >= 0 ? !st_turtle_moving(row) : !mp_running(r, row)) continue;
         if (in->seesaw == 5) continue; /* SeesawMoveNut: no rail mover, its nerve moves it (seesaw_nut) */
@@ -44688,12 +45170,14 @@ void game_beamer_state(void)
  * 35 degrees of its plane; out of reach it closes (Close). The beam's sensor (15) at the foot of Mario's aim on it
  * shocks him (EnemyAttackElectric); the body (60, 80 under) pushes him. Mario standing on it stops it (StopStart,
  * Stop, then 5 frames after he leaves, Recover 120). Its propeller spins 10-40 degrees a frame (0.3 up, 0.3 down
- * when stopped). Beyond 4000 it rests (NonActive). ponytail: no star pointer swoon (DPDSwoon), no beam shadow, the
+ * when stopped). Beyond 4000 it rests (NonActive). The 2P pointer's A on it (80) but stopped: DPDSwoon (control;
+ * WalkerStateBindStarPointer's core: b2p_core, its beam taken in), then CloseWaitNear. ponytail: in DPDSwoon its clip
+ * runs on and its AnimScaleController does not shake it; no beam shadow, the
  * beam's BTK and the hidden lambert5_v (a zero-length beam instead), its Face collision turns with it */
 #define MAX_SBEAMERS 64
 enum { SB_NONACTIVE, SB_WAITFAR, SB_SEARCH, SB_WAITNEAR, SB_OPEN, SB_PREPARE, SB_BSTART, SB_BAIM, SB_CLOSE, SB_STOPSTART,
-       SB_STOP, SB_STOPOFF, SB_RECOVER };
-static struct { int row, nrv, step, init; V3 f, up, bstart, bend; float ang, spd; u32 lv; } sbms[MAX_SBEAMERS];
+       SB_STOP, SB_STOPOFF, SB_RECOVER, SB_DPDSWOON };
+static struct { int row, nrv, step, init, b2pn; V3 f, up, bstart, bend; float ang, spd; u32 lv, b2plv; } sbms[MAX_SBEAMERS];
 
 static int sbm_of(int row)
 {
@@ -44812,8 +45296,13 @@ static void update_sbeamers(void)
             if (o->nrv == SB_STOPOFF) sbm_set(k, SB_STOPOFF);
             else if (!sbm_stopped(k)) sbm_set(k, o->nrv == SB_RECOVER ? SB_STOP : SB_STOPSTART);
         }
+        if (o->nrv != SB_DPDSWOON && !sbm_stopped(k) && p2_press(pos, 80.0f)) sbm_set(k, SB_DPDSWOON); /* control: tryDPDSwoon */
         int st = ++o->step, beam = 0;
         switch (o->nrv) {
+        case SB_DPDSWOON:
+            if (st == 0) o->bstart = o->bend = core; /* deleteEffectAll, the beam sensor off, initBeamPos */
+            if (b2p_core(st == 0, &o->b2pn, pos, 80.0f, pos, "SearchBeamer", o, &o->b2plv)) sbm_set(k, SB_WAITNEAR);
+            break;
         case SB_NONACTIVE: if (near < 4000.0f) sbm_set(k, SB_WAITFAR); break;
         case SB_WAITFAR:
             if (st == 0) obj_play(in, "Wait", 1, 0);
@@ -44946,7 +45435,7 @@ static void sbm_joints(Inst *in)
  * (WaterBulletStart / Wait, the cannon's actor camera) unless he is on the ground and it falls at him within 60 of
  * gravity (it pops, flipping him); a spin (not with arg7) lets him out (Spin2nd, a jump); popping with him inside
  * throws him out at its velocity (GCaptureBreak). Its front turns 2.5 a frame to its velocity. ponytail: the cannon's
- * children joints not moved with it, AimTurn's front unused (as in Petari), no 2P pointer pop, no sand slide, no
+ * children joints not moved with it, AimTurn's front unused (as in Petari), no sand slide, no
  * fire balls popping it */
 #define MAX_PRESSURES 64
 enum { PB_RELAXSTART, PB_WAITSTART, PB_RELAX, PB_SYNCWAIT, PB_FIRSTWAIT, PB_WAIT, PB_PREPARE, PB_SHOT };
@@ -45108,6 +45597,7 @@ static void update_wbullets(void)
         Hit h[1];
         if (kcl_query(o->pos, 100.0f, h, 1) || in_water(o->pos, vmul(g, -1.0f), &dep)) { wb_kill(b); continue; } /* isBinded / isInWater */
         if (st >= (o->nospin ? 300 : 180)) { wb_kill(b); continue; }
+        if (wb_ride != b && p2_trig(o->pos, 100.0f)) { pad2_rumble(RUMBLE_WEAK); wb_kill(b); continue; } /* control: isNotBound, the 2P pointer's A pressed on it (100): kill */
         /* control(): the front turned 2.5 a frame to its velocity on the side's plane */
         turn_on_plane(&o->front, vlen(o->vel) > 1e-6f ? o->vel : g, o->side, cosf(2.5f * 0.0174533f));
         /* AutoRushBegin: Mario touching it */
@@ -48093,12 +48583,26 @@ static void flip_observer_msg(int row, int success)
 
 /* CollapsePlane (Petari CollapsePlane.cpp): once stood on, the plane shrinks in x / z (1 - 0.7 step / time) and after
  * `time` frames vanishes with its collision (Vanish), for good; its collision shrinks uniformly (kcl_query).
- * ponytail: no star pointer stop */
+ * The 2P pointer's A on it (200 x scale) stops it (control: tryDPDStop; DPDStop: WalkerStateBindStarPointer's core,
+ * b2p_core; row_turn 1 its first step, then 2 + its counter), the collapse held; then on (or Wait if not yet stood on).
+ * ponytail: no AnimScaleController shake while stopped */
 static void update_collapse(void)
 {
     for (int i = 0; i < ninsts; i++) {
         Inst *in = &insts[i];
-        if (!in->collapse || !row_step[in->row]) continue;
+        if (!in->collapse) continue;
+        signed char *dpd = &row_turn[in->row];
+        if (!row_dead[in->row]) { /* DPDStop */
+            V3 p = v3(in->m[12], in->m[13], in->m[14]);
+            float tr = 200.0f * sc->objs[in->row].scale[0];
+            if (!*dpd && p2_press(p, tr)) *dpd = 1; /* tryDPDStop */
+            if (*dpd) {
+                int first = *dpd == 1, c = first ? 0 : *dpd - 2, done = b2p_core(first, &c, p, tr, p, "CollapsePlane", in, &in->lv[0]);
+                *dpd = done ? 0 : (signed char)(c + 2);
+                if (!done) continue; /* (updateActorState: the step held) */
+            }
+        }
+        if (!row_step[in->row]) continue;
         if (++row_step[in->row] == 3) se_start(SE_OJ_COLLAPSE_PLANE_SHRINK, &in->m[12]); /* exeCollapse: mCollapseStep 1 */
         if (row_step[in->row] >= in->collapse) {
             se_start(SE_OJ_COLLAPSE_PLANE_VANISH, &in->m[12]);
@@ -51967,8 +52471,9 @@ static void cur_swap(void) /* the 2P pointer in the 1P one's place (cursor_ray, 
     t = cur_vx; cur_vx = cur2_vx; cur2_vx = t;
     t = cur_vy; cur_vy = cur2_vy; cur2_vy = t;
     int i = cur_idle; cur_idle = cur2_idle; cur2_idle = i;
+    cur_ch ^= 1;
 }
-static int p2_a_held(void) { return pad2_on() && pad2_held(PAD_CROSS | PAD_R2); }    /* testCorePadButtonA(1) */
+static int p2_a_held(void) { return test_p2a || (pad2_on() && pad2_held(PAD_CROSS | PAD_R2)); } /* testCorePadButtonA(1) */
 static int p2_a_trig(void) { return pad2_on() && pad2_pressed(PAD_CROSS | PAD_R2); } /* testCorePadTriggerA(1) */
 static int p2_pointing(V3 p, float rad)
 {
@@ -51980,6 +52485,39 @@ static int p2_pointing(V3 p, float rad)
     return z > 0 && vlen(vsub(to, vmul(d, z))) <= rad;
 }
 static int p2_press(V3 p, float rad) { return p2_a_held() && p2_pointing(p, rad); }
+static int p2_trig(V3 p, float rad) { return pad2_on() && pad2_pressed(PAD_CROSS | PAD_R2) && p2_pointing(p, rad); }
+static float p2_speed(void) { return sqrtf(cur2_vx * cur2_vx + cur2_vy * cur2_vy); }
+static int p2_plane_dir(V3 base, V3 n, V3 *dir) /* the pointer's ray now and a frame ago (its screen velocity back) on the plane */
+{
+    V3 o, da, db;
+    cur_swap();
+    cursor_ray(&o, &da);
+    float sx = cur_x, sy = cur_y;
+    cur_x -= cur_vx; cur_y -= cur_vy;
+    cursor_ray(&o, &db);
+    cur_x = sx; cur_y = sy;
+    cur_swap();
+    float pa = vdot(da, n), pb = vdot(db, n), pc = vdot(n, vsub(base, o));
+    if (fabsf(pa) < 1e-6f || fabsf(pb) < 1e-6f) return 0;
+    V3 d = vsub(vadd(o, vmul(da, pc / pa)), vadd(o, vmul(db, pc / pb)));
+    *dir = vlen(d) > 1e-6f ? vnorm(d) : v3(0, 0, 0);
+    return 1;
+}
+static int p2_world_dir(V3 *d)
+{
+    V3 ce, cw, cu;
+    float fovy;
+    camera_pose(&ce, &cw, &cu, &fovy);
+    V3 fw = vnorm(vsub(cw, ce)), s = vnorm(vcross(fw, cu)), u = vcross(s, fw), v = vsub(vmul(s, cur2_vx), vmul(u, cur2_vy));
+    if (vlen(v) < 1e-6f) return 0;
+    *d = vnorm(v);
+    return 1;
+}
+static void p2_attack_sound(void)
+{
+    if (me_has()) me_start_system("ME_2P_ASSIST_ATTACK");
+    else se_start(SE_SY_2P_ASSIST_ATTACK, NULL);
+}
 static int p2_mario(int trig) /* MarioActorSensor: initStarPointerTarget(80, (0, 80, 0)) */
 {
     return (!trig || p2_a_trig()) && p2_pointing(vadd(mario->pos, vmul(mario->up, 80.0f)), 80.0f);
@@ -51987,10 +52525,11 @@ static int p2_mario(int trig) /* MarioActorSensor: initStarPointerTarget(80, (0,
 /* The 2P pointer (StarPointerController / StarPieceShooter on WPAD_CHAN1): the second pad's sticks move it as the first
  * pad's right stick moves the 1P one, A is its Cross or R2, B its Square or L1 (a star piece shot from the shared count),
  * R3 / L3 back to the centre; it picks star pieces up as the 1P one does. Shown while the pad is in and used within 300
- * frames. ponytail: the Wii's second remote points at the screen; here a second pad's sticks (no DPD), and its shot
- * rumbles the first pad (pad.c drives one motor) */
+ * frames. ponytail: the Wii's second remote points at the screen; here a second pad's sticks (no DPD); its
+ * shot and binds rumble the second pad (pad2_rumble) */
 static void update_cursor2(void)
 {
+    if (test_p2a) return; /* (test builds: test_point2 holds it) */
     if (!pad2_on()) { cur2_idle = 1000; return; } /* isConnectedWPad(1) */
     float x = pad2_rx() + pad2_lx(), y = pad2_ry() + pad2_ly();
     x = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x; y = y < -1.0f ? -1.0f : y > 1.0f ? 1.0f : y;
@@ -52011,8 +52550,21 @@ static void update_cursor2(void)
 }
 int game_cursor2(float *x, float *y) { *x = cur2_x; *y = cur2_y; return cur2_idle < 300; }
 int game_pointer2_a(void) { return p2_a_held(); }
+static int sr_riding(void); /* surf.inc */
 static void update_cursor(void)
 {
+    static int sr_was;
+    if (sr_riding()) { /* SurfRay: startStarPointerMode1PInvalid2PValid while Mario rides it (endStarPointerMode at the end):
+                        * the 1P pointer out (no pointing, no shot: StarPieceShooter(0)), the 2P one on */
+        cur_idle = 1000; cur_vx = cur_vy = 0.0f; sr_was = 1;
+        update_shots();
+        update_cursor2();
+        return;
+    }
+#ifndef CATCHUP
+    if (sr_was) cur_idle = 0; /* (test builds: always pointing again) */
+#endif
+    sr_was = 0; (void)sr_was;
     float x = pad_rx(), y = pad_ry(), k = 6.0f + 10.0f * sqrtf(x * x + y * y), px = cur_x, py = cur_y;
     /* the Wii remote points at the screen or not: here the right stick (or a pointer button) shows the pointer,
      * 300 frames untouched hide it (ponytail: the PS2 stand-in for "not pointing") */
@@ -52061,7 +52613,7 @@ static void shoot_piece(void)
             shots[i].a8 = shots[i].pos; shots[i].b4 = shots[i].tp = aim; /* throwToTarget(pSensor, start, ...) */
             got_pieces--;
             se_start(SE_SY_CS_STAR_PIECE_SHOOT, NULL); /* CS_STARDUST_SHOOT's fallback */
-            pad_rumble(RUMBLE_MIDDLE); /* StarPieceShooter::tryShoot */
+            if (cur_ch) pad2_rumble(RUMBLE_MIDDLE); else pad_rumble(RUMBLE_MIDDLE); /* StarPieceShooter::tryShoot (tryRumblePadMiddle(_A0)) */
             printf("star piece shot (%d left)" "\n", got_pieces);
             return;
         }
@@ -62396,7 +62948,9 @@ static void bsb_draw(void)
  * AttackWait 60, Attack (shot at 9, MoveHide after 30), Hide, Move along its rail to the next point (|d| / 20 frames,
  * eased) or 240 frames, Appear; its attack sensor (80) hurts Mario (Hit), a spin or a shell blows it down (25 / 25,
  * gravity 1, 0.99), a trample / hip drop presses it, a star piece makes it guard (50). Death: its effect and a coin.
- * ponytail: no WalkerStateBindStarPointer (the pointer's bind), no AnimScaleController, no NonActive at startClipped
+ * The 2P pointer's A on it (80) in Appear / Wait / AttackWait / Guard / Attack / Hit / MoveHide binds it (tryPointBind:
+ * resetBeam, w_bind2p on its AnimScaleController), then Wait.
+ * ponytail: no NonActive at startClipped
  * (here by distance at Wait), no point light on the fire balls, no rolling of their model, the turtle's
  * turnDirectionToGround, the JetTurtle's appearAndTryTaken (isMsgItemPull) and its swimming jet, startBlowHitSound */
 #define KM_BEAMS 16  /* sMaxKameckBeam */
@@ -62405,7 +62959,7 @@ static void bsb_draw(void)
 enum { KB_NONE, KB_TURTLE, KB_FIRE1, KB_FIRE2, KB_FIRE3 }; /* KameckBeam::BeamType */
 enum { KBN_DEAD, KBN_FOLLOW, KBN_SHOOT, KBN_EXPLOSION, KBN_JETTURTLE, KBN_FIRE };
 enum { KM_OPENINGDEMO, KM_DEMOAPPEAR, KM_NONACTIVE, KM_APPEAR, KM_WAIT, KM_HIDE, KM_ATTACKWAIT, KM_ATTACK, KM_GUARD, KM_HIT,
-       KM_MOVEHIDE, KM_MOVE, KM_DOWN, KM_PRESSDOWN };
+       KM_MOVEHIDE, KM_MOVE, KM_DOWN, KM_PRESSDOWN, KM_BINDSTARPOINTER };
 /* src: whose wand it follows (-2 the boss, a walker's index); lis: its event listener (-1 none); list: whose
  * ActiveActorList holds it (-1 none) */
 static struct { int nrv, st, kind, src, lis, list, turtle, fire[3]; V3 pos, vel, a4, wl; float scale; u32 lv[2]; } kmb[KM_BEAMS];
@@ -62851,8 +63405,15 @@ static void kameck_update(Kuribo *k)
             if (km_attack_ok(k)) { if (mario_attack(ATK_ENEMY, k->pos)) { km_reset_beam(k); w_nrv(k, KM_HIT); } else mario_push_out(k->pos, 80.0f); }
         }
     }
+    wa_update(k, asc_def); /* mAnimScaleController->updateNerve */
+    if (k->nrv != KM_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if ((k->nrv == KM_APPEAR || k->nrv == KM_WAIT || k->nrv == KM_ATTACKWAIT || k->nrv == KM_GUARD || k->nrv == KM_ATTACK ||
+         k->nrv == KM_HIT || k->nrv == KM_MOVEHIDE) && p2_press(k->pos, 80.0f)) { km_reset_beam(k); w_nrv(k, KM_BINDSTARPOINTER); } /* tryPointBind */
     int st = ++k->step;
     switch (k->nrv) {
+    case KM_BINDSTARPOINTER:
+        if (w_bind2p(k, k->pos, 80.0f, 1)) w_nrv(k, KM_WAIT);
+        break;
     case KM_OPENINGDEMO:
         if (st == 0) { w_act(k, "Wait"); k->phase = 0; k->lvt[2] = 0; }
         if (!in_opening) { k->phase = 1; k->lvt[2] = 1; w_nrv(k, KM_NONACTIVE); } /* tryOpeningDemoEnd: setNonActive */

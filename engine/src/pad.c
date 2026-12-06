@@ -14,6 +14,9 @@ static char pad_buf2[256] __attribute__((aligned(64)));
 static u32 held2, pressed2;
 static float lx2, ly2, rx2, ry2;
 static int analog_set2, open2, on2;
+/* its rumble (the 2P remote's WPadRumble, WPAD_CHAN1): one pattern at a time on its small motor */
+static const char *r2_bits;
+static int r2_n, r2_step, r2_act, r2_sent = -1;
 #ifdef REPLAY
 static unsigned char *rep;
 static int rep_n, rep_i, rep_on;
@@ -183,6 +186,16 @@ void pad_update(void)
         lx2 = on2 ? axis(st2.ljoy_h) : 0.0f; ly2 = on2 ? -axis(st2.ljoy_v) : 0.0f;
         rx2 = on2 ? axis(st2.rjoy_h) : 0.0f; ry2 = on2 ? -axis(st2.rjoy_v) : 0.0f;
         pressed2 = held2 & ~prev2;
+        int m2 = r2_bits && r2_step < r2_n ? r2_bits[r2_step++] == '1' : 0;
+        if (r2_bits && r2_step >= r2_n) r2_bits = NULL;
+        if (!on2) r2_act = 0, r2_sent = -1;
+        else if (!r2_act) { /* padSetActAlign once, as the first pad's */
+            static const char align[6] = {0, 1, 0xFF, 0xFF, 0xFF, 0xFF};
+            if (padGetReqState(1, 0) == PAD_RSTAT_COMPLETE && padInfoAct(1, 0, -1, 0) > 0) { padSetActAlign(1, 0, align); r2_act = 1; }
+        } else if (m2 != r2_sent) {
+            char act[6] = {(char)m2, 0, 0, 0, 0, 0};
+            if (padSetActDirect(1, 0, act)) r2_sent = m2;
+        }
     }
     pad_rumble_update(); /* WPad::update: _18->update() */
     rumble_send(s);
@@ -231,6 +244,12 @@ float pad_ly(void) { return ly; }
 float pad_rx(void) { return rx; }
 float pad_ry(void) { return ry; }
 int pad2_on(void) { return on2; }
+int pad2_rumble(int pat) /* MR::tryRumblePad(.., WPAD_CHAN1): a pattern not already playing */
+{
+    if (pat < 0 || pat >= RUMBLE_N || !on2 || r2_bits == rumble_tab[pat].bits) return 0;
+    r2_bits = rumble_tab[pat].bits; r2_n = (int)strlen(r2_bits); r2_step = 0;
+    return 1;
+}
 int pad2_held(u32 m) { return (held2 & m) != 0; }
 int pad2_pressed(u32 m) { return (pressed2 & m) != 0; }
 float pad2_lx(void) { return lx2; }

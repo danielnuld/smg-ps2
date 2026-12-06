@@ -2798,7 +2798,7 @@ int main(void)
         }
 #endif
 #ifdef KARIKARI_TEST
-        if (frame == 500) printf("karikari test: R2 on row %d\n", game_test_kari_point(1));
+        if (frame == 500) printf("karikari test: the 2P pointer on row %d\n", game_test_kari_point(1));
         if (frame == 501) game_test_kari_point(0);
         if (frame == 120 || frame == 160 || frame == 200) printf("karikari test f %u: by row %d" "\n", frame, game_test_enemy(8, 0, 3));
         if (frame % 60 == 0 && frame <= 900) printf("karikari test f %u: life %d" "\n", frame, game_life());

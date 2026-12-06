@@ -453,7 +453,8 @@ COMMON = ("PauseMenu", "SysInfoWindow", "SysInfoWindowMini", "GameOver", "TooBad
 # lerped c0 -> c1 by an intensity texture: packed as that intensity alone, render.c lerps through its CLUT
 SCREEN_FILTER = ("CometScreenFilter",)
 # ponytail: no DPDPointerSub (the 2P pointer: menu.c draws a second DPDPointer, its textures not packed twice) nor
-# DPDPointerNumber (the player number, shown only with two remotes connected)
+# DPDPointerNumber (the player number by each pointer: StarPointerNumber's code is decompiled neither in smg-native
+# nor in Petari)
 # the dome's galaxy select's (AstroDomeGalaxySelector): dome.bin, loaded in the AstroDome stages only; GalaxyInfo with
 # the galaxies' pictures (GalaxyInfoTexture.arc) as materials named by galaxy (20 characters)
 DOME = ("GalaxySelect", "GalaxyInfo", "GalaxyNamePlate")
