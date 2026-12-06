@@ -12,11 +12,11 @@
  * pushes Mario (not hip-dropping, not over it by 130 less than the two radii); a trample under 80 less than the radii:
  * Trample (TRAMPLE SE), a spin or a star piece SpinHit (120), both then Fire; a hip drop: HipDropped (Break, BREAK SE,
  * then dead and a coin). An explosion: dead and a coin; a death area, water, a black hole: dead. kill: Death,
- * EXPLODE_S, SW_DEAD. ponytail: no star pointer bind (WalkerStateBindStarPointer: the 2P pointer; its
- * AnimScaleController only moves under it), no move limit collision (trySetMoveLimitCollision), pushes only between
+ * EXPLODE_S, SW_DEAD. The 2P pointer's A on it (70 at 35 up) in FireAttack / PreFireAttack / WalkOnRail / Pursue binds
+ * it (w_bind2p, its AnimScaleController), then WalkOnRail. ponytail: no move limit collision (trySetMoveLimitCollision), pushes only between
  * MechanicKoopaMinis; its Fire effect kept while it is drawn (its joint) */
 enum { MKM_WAIT, MKM_WALKONRAIL, MKM_TURN, MKM_JUMPSTART, MKM_JUMPEND, MKM_FIND, MKM_PURSUE, MKM_PREFIRE, MKM_FIRE,
-       MKM_FIREEND, MKM_ATTACKHIT, MKM_SPINHIT, MKM_TRAMPLE, MKM_HIPDROPPED };
+       MKM_FIREEND, MKM_ATTACKHIT, MKM_SPINHIT, MKM_TRAMPLE, MKM_HIPDROPPED, MKM_BINDSTARPOINTER };
 static int mkm_hipdropped(const Kuribo *k) { return k->nrv == MKM_HIPDROPPED; } /* invalidateHitSensors */
 static void mkm_nrv(Kuribo *k, int n) /* setNerve: FireAttack's onEnd (deleteEffect Fire, the fire sensor off) */
 {
@@ -84,9 +84,17 @@ static void mkoopa_update(Kuribo *k, V3 to, float d)
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     float depth;
     if (in_death(k->pos) || in_water(k->pos, vmul(k->grav, -1.0f), &depth)) { mkm_kill(k, 0); return; } /* control */
+    wa_update(k, asc_def); /* control: mScaleController->updateNerve */
+    V3 tp = vsub(k->pos, vmul(k->grav, 35.0f)); /* initStarPointerTarget(70, (0, 35, 0)) */
+    if (k->nrv != MKM_BINDSTARPOINTER) w_bind2p_end(k, 1); /* endBindStarPointer */
+    if ((k->nrv == MKM_FIRE || k->nrv == MKM_PREFIRE || k->nrv == MKM_WALKONRAIL || k->nrv == MKM_PURSUE) && p2_press(tp, 70.0f))
+        mkm_nrv(k, MKM_BINDSTARPOINTER); /* control: tryStartPointBind */
     int st = ++k->step;
     V3 mp = mario->pos;
     switch (k->nrv) {
+    case MKM_BINDSTARPOINTER:
+        if (w_bind2p(k, tp, 70.0f, 1)) mkm_nrv(k, MKM_WALKONRAIL);
+        break;
     case MKM_WAIT:
         if (st == 0) w_act(k, "Wait");
         mkm_to_player(k, 0.0f, 2.0f, 0.8f, 0.0f);

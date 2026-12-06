@@ -50,11 +50,11 @@ static void dbg_finish_wait(int line)
 #define draw_wait_finish() dbg_finish_wait(__LINE__)
 
 /* 16-bit frames: dithering on (the usual 4 x 4 matrix), after each draw_setup_environment (which turns it off) */
+static char dither_dm[16] = {-4, 2, -3, 3, 0, -2, 1, -1, -3, 3, -4, 2, 1, -1, 0, -2};
 static qword_t *env_dither(qword_t *q)
 {
 #ifndef LORES
-    static char dm[16] = {-4, 2, -3, 3, 0, -2, 1, -1, -3, 3, -4, 2, 1, -1, 0, -2};
-    q = draw_dither_matrix(q, dm);
+    q = draw_dither_matrix(q, dither_dm);
     q = draw_dithering(q, 1);
 #endif
     return q;
@@ -772,11 +772,13 @@ void render_load_textures(const Scene *s, u32 first_tex, u32 first_model)
             build_chain(&s->models[i]);
 }
 
+static void fade_free(void);
 void render_release(Scene *s, u32 first_tex, u32 first_model)
 {
     render_flip_wait(); /* the last frame may still draw with these textures */
     dma_channel_wait(DMA_CHANNEL_VIF1, 0);
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    fade_free(); /* render_model_fade's clones (built again on use) */
     for (u32 i = first_model; i < s->nmodels; i++)
         for (int x = 0; x < 2; x++) {
             void **c = x ? &s->models[i].chain_xlu : &s->models[i].chain;
@@ -904,13 +906,14 @@ static qword_t *blend_states;
 
 static const qword_t *blend_state(const VuGroup *vg)
 {
-    int as = (vg->tex != NO_TEX && tex_scene->tex[vg->tex].e->alpha) || vg->air; /* VU1Air: its alpha per vertex */
+    /* VU1Air: its alpha per vertex; VU1RimStrip: a tinted rim's pass, its curve (tools/slice.py rim_tint_group) */
+    int as = (vg->tex != NO_TEX && tex_scene->tex[vg->tex].e->alpha) || vg->air || vg->strip == 4;
     return blend_states + 4 * ((((vg->blend >= 2 ? vg->blend - 1 : 0) * 2 + !!vg->zwrite) * 2 + as) * 16 + (vg->alpha >> 4));
 }
 
 static void init_blend_states(void)
 {
-    blend_states = mem_alloc(MEM_RENDER, BLEND_STATES * 4 * 16);
+    blend_states = mem_alloc(MEM_RENDER, (BLEND_STATES * 4 + 4) * 16);
     for (int i = 0; i < BLEND_STATES; i++) {
         int kind = i >> 6, zw = i >> 5 & 1, as = i >> 4 & 1, a = (i & 15) * 0x11 >> 1; /* FIX: 0..0x80 */
         /* kind 3 (blend 4): Cd x FIX + Cs, the frame buffer through a tint's mean plus the tint (render_group_tint) */
@@ -930,6 +933,28 @@ static void init_blend_states(void)
         p[3].dw[0] = GS_SET_TEST(kind != 5, ATEST_METHOD_GREATER_EQUAL, 0x01, 0, 0, 0, 1, ZTEST_METHOD_GREATER_EQUAL);
         p[3].dw[1] = GS_REG_TEST;
     }
+    /* after them DIMX: all +3 (a 16-bit frame rounds to the nearest of its 32 levels, no pattern), then env_dither's */
+    for (int k = 0; k < 2; k++) {
+        const char *d = k ? dither_dm : (const char[16]){3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
+        qword_t *p = blend_states + 4 * BLEND_STATES + 2 * k;
+        p[0].dw[0] = GIF_SET_TAG(1, 1, 0, 0, GIF_FLG_PACKED, 1);
+        p[0].dw[1] = GIF_REG_AD;
+        p[1].dw[0] = GS_SET_DIMX(d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13],
+                                 d[14], d[15]);
+        p[1].dw[1] = GS_REG_DIMX;
+    }
+}
+
+/* VuGroup.nodither (a sky pass another pass of its material draws over: tools/slice.py sky_passes): DIMX all +3 before
+ * it, the frame keeps each pass to the nearest of its 32 levels, and the usual matrix after it, so only the last pass
+ * dithers. Dithered every pass, the 4 x 4 matrix's bias (-4 / 255 a pass) and its columns' (-1.5, 0.5, -1.5, 0.5)
+ * pile up: PhantomSky darker by ~15 / 255 with vertical stripes (scratch gs16.py). on: 1 before, 0 after */
+static void add_nodither(packet2_t *pk, int on)
+{
+    packet2_chain_ref(pk, blend_states + 4 * BLEND_STATES + 2 * !on, 2, 0, 0, 0);
+    packet2_vif_flush(pk, 0);
+    packet2_vif_open_direct(pk, 0);
+    packet2_vif_close_direct_manual(pk, 2);
 }
 
 /* a group's texture, then its blend state when its material blends */
@@ -1226,8 +1251,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
     for (u32 g = 0; g < md->vu_ngroups; g++)
         if ((scr || group_mode(&md->vu[g]) >= 2) == xlu) {
             batches += md->vu[g].nbatch;
-            groups++;
-            btks += (md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull + (md->vu[g].amb != NULL);
+            groups += 1 + md->vu[g].nodither; /* (add_nodither: a qword each side) */
+            btks +=(md->vu[g].uvm != NULL || md->vu[g].air || md->vu[g].rim) + md->vu[g].cull + (md->vu[g].amb != NULL);
         }
     if (!groups)
         return NULL;
@@ -1240,6 +1265,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
         const VuGroup *vg = &md->vu[g];
         int mode = group_mode(vg);
         if ((scr || mode >= 2) != xlu || (gi < md->vu_ngroups) != (!scr || vg->blend == 3)) continue;
+        if (vg->nodither)
+            add_nodither(pk, 1);
         emit_group(pk, vg);
         if (vg->proj)
             add_envm(pk, vg->projm);
@@ -1300,6 +1327,8 @@ static packet2_t *build_chain_pass(Model *md, int xlu)
             add_uvm(pk, uv_ident);
         if (vg->cull)
             add_cull(pk, 0);
+        if (vg->nodither)
+            add_nodither(pk, 0);
     }
     packet2_chain_ret(pk, 0, 0);
     packet2_vif_nop(pk, 0);
@@ -1415,7 +1444,10 @@ static inline u64 *fq_ref(u64 *q, const void *data, u32 bytes, u32 dest, u32 n, 
     q[1] = (u64)FQ_STCYCL | (u64)FQ_UNPACK(mode, dest, usn, n) << 32;
     return q + 2;
 }
-static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *gm, u32 m, const u8 **pd, u32 base)
+static const u8 *const *skin_cols; /* render_skin_colours */
+void render_skin_colours(const u8 *const *cols) { skin_cols = cols; }
+/* ac: the colour stream from there (render_skin_colours' group buffer, moved on a batch), NULL its own */
+static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *gm, u32 m, const u8 **pd, u32 base, const u8 **ac)
 {
     u64 *q = (u64 *)vif[cur]->next;
     const qword_t *h = vg->strip == 2 ? HSTRIP(mode, ne) : HDR(mode, m, ne);
@@ -1438,8 +1470,9 @@ static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *
         }
         q = fq_ref(q, d, 4 * ne, 192, ne, P2_UNPACK_V4_8, 0);
         d += (4 * ne + 15) & ~15u;
-        q = fq_ref(q, d, 4 * ne, 252, ne, P2_UNPACK_V4_8, 1);
+        q = fq_ref(q, *ac ? *ac : d, 4 * ne, 252, ne, P2_UNPACK_V4_8, 1);
         d += (4 * ne + 15) & ~15u;
+        if (*ac) *ac += (4 * ne + 15) & ~15u;
     } else {
         q = fq_ref(q, d, 8 * nu, base, nu, P2_UNPACK_V4_16, 0);
         d += (8 * nu + 15) & ~15u;
@@ -1451,8 +1484,9 @@ static void emit_batch(const VuGroup *vg, int mode, u32 ne, u32 nu, const void *
             q = fq_ref(q, d, 4 * nu, base + 2 * nu, nu, P2_UNPACK_V4_8, 0);
             d += (4 * nu + 15) & ~15u;
         }
-        q = fq_ref(q, d, 4 * ne, base + (vg->lit ? 3 : 2) * nu, ne, P2_UNPACK_V4_8, 1);
+        q = fq_ref(q, *ac ? *ac : d, 4 * ne, base + (vg->lit ? 3 : 2) * nu, ne, P2_UNPACK_V4_8, 1);
         d += (4 * ne + 15) & ~15u;
+        if (*ac) *ac += (4 * ne + 15) & ~15u;
     }
     q[0] = FQ_TAG(0, P2_DMA_TAG_CNT, 0);
     q[1] = (u64)MAKE_VIF_CODE(0, 0, P2_VIF_FLUSH, 0) | (u64)MAKE_VIF_CODE(PROGRAM(vg), 0, P2_VIF_MSCAL, 0) << 32;
@@ -1604,7 +1638,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         }
         int mode = group_mode(vg);
         u32 base = 2 + 7 * m;
-        const u8 *d = vg->data;
+        const u8 *d = vg->data, *ac = drw && skin_cols ? skin_cols[g] : NULL;
         if (vg->env)
             add_envm(vif[cur], vg->uvm);
         else if (vg->uvm)
@@ -1618,7 +1652,7 @@ static void draw_model_(const Model *md, const float world[16], const float (*dr
         for (u32 b = 0; b < vg->nbatch; b++) {
             u32 ne = vg->batch[2 * b], nu = vg->batch[2 * b + 1];
             /* strip 2 (VU1SkinLit): {n} + strip GIF tag, the matrices, the arrays at fixed places; else indexed */
-            emit_batch(vg, mode, ne, nu, gm, m, &d, base);
+            emit_batch(vg, mode, ne, nu, gm, m, &d, base, &ac);
             tris_drawn += ne / 3;
             render_vstat[3 + (vg->lit == 2 ? 2 : vg->lit ? 1 : 0)] += ne; /* skinned: 3 tex, 4 lit, 5 env */
         }
@@ -1698,6 +1732,38 @@ void render_model(const Model *md, const float world[16], u8 cr, u8 cg, u8 cb)
 {
     (void)cr; (void)cg; (void)cb; /* colours are baked into the VUMD data */
     draw_model(md, world, NULL);
+}
+
+/* render_model_fade: a clone of a static model per 16th of alpha, its blended groups' constant alpha scaled, its
+ * chains built on first use (a static model's blend state is fixed in its prebuilt chain), freed at render_release */
+#define FADE_LV 16
+#define FADE_G 4
+static struct { const Model *src; Model m; VuGroup vu[FADE_G]; } fade[FADE_LV];
+static void fade_drop(int l)
+{
+    for (int x = 0; fade[l].src && x < 2; x++) {
+        packet2_t *pk = x ? fade[l].m.chain_xlu : fade[l].m.chain;
+        if (pk) { mem_charge(MEM_RENDER, -(u32)(pk->max_qwords_count * 16)); packet2_free(pk); }
+    }
+    fade[l].src = NULL;
+}
+static void fade_free(void) { for (int l = 0; l < FADE_LV; l++) fade_drop(l); }
+void render_model_fade(const Model *md, const float world[16], u8 a)
+{
+    int lv = a >> 4;
+    if (!md || lv == 0) return;
+    if (lv == FADE_LV - 1 || md->skin || md->vu_ngroups > FADE_G) { draw_model(md, world, NULL); return; }
+    if (fade[lv].src != md) {
+        fade_drop(lv);
+        fade[lv].m = *md;
+        memcpy(fade[lv].vu, md->vu, md->vu_ngroups * sizeof(VuGroup));
+        for (u32 g = 0; g < md->vu_ngroups; g++)
+            if (fade[lv].vu[g].blend) fade[lv].vu[g].alpha = (u8)(fade[lv].vu[g].alpha * (lv * 0x11) / 255);
+        fade[lv].m.vu = fade[lv].vu;
+        build_chain(&fade[lv].m);
+        fade[lv].src = md;
+    }
+    draw_model(&fade[lv].m, world, NULL);
 }
 
 /* a model's blend 4 groups (a BRK's C0 over the frame buffer: tools/slice.py brk_c0) to tint rgb: their vertex
@@ -2778,7 +2844,7 @@ static int clip_poly(float (*v)[3], int n)
 /* one volume (world triangles, outward winding): its front faces, then its back faces; inside: the camera is in it,
  * its front pass is the whole screen. Each vertex into view space and onto the screen once; a triangle with a corner
  * past the near plane or the guard band is clipped (clip_poly) */
-#define CLIP_VMAX 128
+#define CLIP_VMAX 320 /* (GravityLightALightVolume: 290) */
 static void clip_tri_out(const u64 *xyz, int n, int alpha)
 {
     if (packet2_get_qw_count(vif[cur]) + 3 * n + 16 > PACKET_QW) { /* room: the open packet closed and opened again */
@@ -2857,6 +2923,61 @@ void render_clip_volume(const float (*pos)[3], int nvert, const u16 *idx, int nt
     }
 }
 
+/* VolumeModelDrawer::draw (a LightCylinder's "<class>LightVolume", world triangles wound outward): GX marks the
+ * destination alpha over the volume (const 0), sets it to A^2 where its back faces lie behind the scene, takes A off
+ * where its front faces do, then adds C0.rgb x the destination alpha: the scene's surfaces inside the volume lit by
+ * C0 x (A / 255)^2. Here on the frame's alpha bit, the clip pass's way (render_clip_volume: 0 where the scene lies
+ * between its front and back faces): the bit set over the volume's screen box (the whole screen with a corner past
+ * the near plane or the eye inside), the volume, then C0 x FIX ((A / 255)^2) added where the bit is 0 (DATE). The bit
+ * is ClipArea's scratch too: ClipArea's pass (ca_draw) has drawn its fill before the light volumes start (game.c
+ * draws them after the opaque actors), and each light sets its own box first, so neither reads the other's marks */
+void render_light_volume(const float (*pos)[3], int nvert, const u16 *idx, int ntri, int inside, const u8 c0[4])
+{
+    int x0 = 0, y0 = 0, x1 = SCREEN_W, y1 = SCREEN_H, full = inside;
+    if (nvert > CLIP_VMAX) nvert = CLIP_VMAX;
+    if (!full) {
+        float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
+        for (int i = 0; i < nvert && !full; i++) {
+            const float *p = pos[i];
+            float v[3];
+            for (int k = 0; k < 3; k++) v[k] = view[k] * p[0] + view[4 + k] * p[1] + view[8 + k] * p[2] + view[12 + k];
+            if (v[2] < NEAR) { full = 1; break; }
+            float sx = shake_x + proj[0] * v[0] * 2048.0f / v[2], sy = shake_y + proj[5] * v[1] * 2048.0f / v[2];
+            lo[0] = fminf(lo[0], sx); hi[0] = fmaxf(hi[0], sx); lo[1] = fminf(lo[1], sy); hi[1] = fmaxf(hi[1], sy);
+        }
+        if (!full) { /* (2048 +- SCREEN / 2 is the screen's edge in GS units) */
+            x0 = (int)fmaxf(lo[0] + SCREEN_W / 2 - 1, 0.0f); x1 = (int)fminf(hi[0] + SCREEN_W / 2 + 2, SCREEN_W);
+            y0 = (int)fmaxf(lo[1] + SCREEN_H / 2 - 1, 0.0f); y1 = (int)fminf(hi[1] + SCREEN_H / 2 + 2, SCREEN_H);
+            if (x0 >= x1 || y0 >= y1) return;
+        }
+    }
+    ad_open(24);
+    AD(GS_SET_FBA(0), GS_REG_FBA);
+    AD(GS_SET_FRAME(frame[back].address >> 11, SCREEN_W >> 6, FB_PSM, 0x00FFFFFF), GS_REG_FRAME); /* the bit alone */
+    AD(GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST);
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+    AD(GS_SET_DTHE(0), GS_REG_DTHE);
+    AD(GS_SET_PRIM(PRIM_SPRITE, 0, 0, 0, 0, 0, 0, 0, 0), GS_REG_PRIM);
+    AD(GS_SET_RGBAQ(0, 0, 0, 0x80, 0x3F800000), GS_REG_RGBAQ);
+    AD(GS_SET_XYZ((2048 - SCREEN_W / 2 + x0) << 4, (2048 - SCREEN_H / 2 + y0) << 4, 0), GS_REG_XYZ2);
+    AD(GS_SET_XYZ((2048 - SCREEN_W / 2 + x1) << 4, (2048 - SCREEN_H / 2 + y1) << 4, 0), GS_REG_XYZ2);
+    clip_restore();
+    render_clip_volume(pos, nvert, idx, ntri, inside);
+    u32 a2 = (u32)c0[3] * c0[3] / 255; /* the destination alpha the back faces left: A x A (GX_BL_SRCALPHA) */
+    ad_open(24);
+    AD(GS_SET_FRAME(frame[back].address >> 11, SCREEN_W >> 6, FB_PSM, 0xFF000000), GS_REG_FRAME); /* colour only */
+    AD(GS_SET_TEST(0, 0, 0, 0, 1, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST); /* DATE: where the bit is 0 */
+    AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+    AD(GS_SET_DTHE(0), GS_REG_DTHE);
+    AD(GS_SET_ALPHA(0, 2, 2, 1, (a2 * 128 + 127) / 255), GS_REG_ALPHA); /* Cs x FIX + Cd (GX_BL_DSTALPHA, GX_BL_ONE) */
+    AD(GS_SET_PRIM(PRIM_SPRITE, 0, 0, 0, 1, 0, 0, 0, 0), GS_REG_PRIM);
+    AD(GS_SET_RGBAQ(c0[0], c0[1], c0[2], 0x80, 0x3F800000), GS_REG_RGBAQ);
+    AD(GS_SET_XYZ((2048 - SCREEN_W / 2 + x0) << 4, (2048 - SCREEN_H / 2 + y0) << 4, 0), GS_REG_XYZ2);
+    AD(GS_SET_XYZ((2048 - SCREEN_W / 2 + x1) << 4, (2048 - SCREEN_H / 2 + y1) << 4, 0), GS_REG_XYZ2);
+    AD(GS_SET_ALPHA(0, 1, 0, 1, 0), GS_REG_ALPHA);
+    clip_restore();
+}
+
 void render_mesh2d(const float (*xy)[2], const float (*uv)[2], int nvert, const u16 *idx, int ntri, u16 tex, u32 rgba, int add)
 {
     const TexEntry *e = tex == NO_TEX ? NULL : tex_scene->tex[tex].e; /* NO_TEX: flat, the colour alone */
@@ -2887,6 +3008,70 @@ void render_mesh2d(const float (*xy)[2], const float (*uv)[2], int nvert, const 
         ad_close();
         cur_tex = -1; /* ALPHA, TEST changed */
     }
+}
+
+/* a screen filter's material (lyt.c, lyt.py SCREEN_FILTER: GalaxyCometScreenFilter): texture tex an intensity I
+ * (PSMT8, its index I), the colour lerp(c0, c1, I / 255) (the default TEV) through a CLUT of ours uploaded under
+ * render_i8_*'s (I8_CBP) in the chain. Mode 2 (GX_BL_DSTCLR, ZERO) multiplies the frame by it: the GS blend has no
+ * Cs x Cd, so a pass a channel (FBMSK) with that channel's lerp as the alpha, Cd x As; mode 3 (GX_BL_INVSRCALPHA,
+ * SRCALPHA): Cs (1 - As) + Cd As, one pass. ponytail: three full-screen passes for a multiply */
+static qword_t flt_clut[3][6 + 64] __attribute__((aligned(64)));
+static u8 flt_key[9];
+void render_mesh2d_filter(const float (*xy)[2], const float (*uv)[2], int nvert, const u16 *idx, int ntri, u16 tex,
+                          const u8 c0[4], const u8 c1[4], int mode)
+{
+    if (tex == NO_TEX || tex >= tex_scene->ntex || !T8(tex_scene->tex[tex].e)) return;
+    int np = mode == 2 ? 3 : 1;
+    u8 key[9] = {c0[0], c0[1], c0[2], c0[3], c1[0], c1[1], c1[2], c1[3], (u8)mode};
+    if (memcmp(key, flt_key, sizeof key)) { /* (once a scene: the chain that sent the old ones done first) */
+        dma_channel_wait(DMA_CHANNEL_VIF1, 0);
+        memcpy(flt_key, key, sizeof key);
+        for (int p = 0; p < np; p++) {
+            u32 *c = (u32 *)&flt_clut[p][6];
+            for (int i = 0; i < 256; i++) {
+                u32 v[4]; /* lerp(c0, c1, I), 0..255; the alpha 0x80 = 1 (CSM1's order) */
+                for (int k = 0; k < 4; k++) v[k] = (u32)(c0[k] * (255 - i) + c1[k] * i + 127) / 255;
+                u32 a = ((mode == 2 ? v[p] : v[3]) * 128 + 127) / 255;
+                c[(i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1] = (mode == 2 ? 0x808080u : v[0] | v[1] << 8 | v[2] << 16) | a << 24;
+            }
+            i8_header(flt_clut[p], I8_CBP, 1, GS_PSM_32, 16, 16, 64);
+        }
+        SyncDCache(flt_clut, (u8 *)flt_clut + sizeof flt_clut);
+    }
+    tex_need(tex);
+    const TexEntry *e = tex_scene->tex[tex].e;
+    for (int p = 0; p < np; p++) {
+        if (packet2_get_qw_count(vif[cur]) + 16 > PACKET_QW)
+            flush_vif();
+        i8_ref(flt_clut[p], 70);
+        ad_open(16 + 6 * ntri);
+        AD(0, GS_REG_TEXFLUSH);
+        AD(GS_SET_TEX0(tex_block[tex] + 4, TBW(e), GS_PSM_8, e->tw, e->th, 1, 0, I8_CBP, GS_PSM_32, 0, 0, 1), GS_REG_TEX0);
+        AD(GS_SET_TEX1(1, 0, 1, 1, 0, 0, 0), GS_REG_TEX1);
+        AD(GS_SET_CLAMP(1, 1, 0, 0, 0, 0), GS_REG_CLAMP);
+        AD(mode == 2 ? GS_SET_ALPHA(1, 2, 0, 2, 0) : GS_SET_ALPHA(1, 0, 0, 0, 0), GS_REG_ALPHA);
+        AD(GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, ZTEST_METHOD_ALLPASS), GS_REG_TEST);
+        AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 1), GS_REG_ZBUF);
+        AD(GS_SET_FRAME(frame[back].address >> 11, SCREEN_W >> 6, FB_PSM, mode == 2 ? ~(0xFFu << 8 * p) : 0), GS_REG_FRAME);
+        AD(GS_SET_PRIM(PRIM_TRIANGLE, 0, 1, 0, 1, 0, 1, 0, 0), GS_REG_PRIM);
+        AD(GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, 0x3F800000), GS_REG_RGBAQ);
+        for (int t = 0; t < ntri; t++) {
+            const u16 *ix = idx + 3 * t;
+            if (ix[0] >= nvert || ix[1] >= nvert || ix[2] >= nvert) continue;
+            for (int v = 0; v < 3; v++) {
+                const float *q = uv[ix[v]], *s = xy[ix[v]];
+                float x = 2048.0f - SCREEN_W / 2 + s[0], y = 2048.0f - SCREEN_H / 2 + s[1] * YS;
+                x = fminf(fmaxf(x, 0.0f), 4095.0f); y = fminf(fmaxf(y, 0.0f), 4095.0f);
+                AD(GS_SET_UV((int)(q[0] * e->w * 16) & 0x3FFF, (int)(q[1] * e->h * 16) & 0x3FFF), GS_REG_UV);
+                AD(GS_SET_XYZ((int)(x * 16), (int)(y * 16), Z_MAX), GS_REG_XYZ2);
+            }
+        }
+        AD(GS_SET_FRAME(frame[back].address >> 11, SCREEN_W >> 6, FB_PSM, 0), GS_REG_FRAME);
+        AD(GS_SET_TEST(1, ATEST_METHOD_GREATER, 0, 0, 0, 0, 1, ZTEST_METHOD_GREATER_EQUAL), GS_REG_TEST);
+        AD(GS_SET_ZBUF(zbuf.address >> 11, zbuf.zsm, 0), GS_REG_ZBUF);
+        ad_close();
+    }
+    cur_tex = -1; /* TEX0, ALPHA, TEST changed */
 }
 
 /* the frame's world finished now: its blended groups and the bloom (render_end's), then the 2D queued so far; what is

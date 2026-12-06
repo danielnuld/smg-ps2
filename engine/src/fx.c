@@ -46,6 +46,7 @@ typedef struct {
     float acc;          /* fractional particles carried to the next emission */
     u16 tick, wait, nptcl;
     u8 live, stop, kept, first;
+    u16 tag;            /* fx_set_tag's when made (fx_tag_live) */
     u8 tint[3];         /* setGlobalPrmColor (fx_tint): its particles' colour x tint / 255 */
     float ratek;        /* setRate (fx_tint's rate): its emission x this */
 } Emitter;
@@ -211,6 +212,13 @@ static void create(int ei)
 }
 
 static u8 next_tint[3] = {255, 255, 255};
+static u16 next_tag;
+void fx_set_tag(u16 tag) { next_tag = tag; }
+int fx_tag_live(u16 tag)
+{
+    for (int i = 0; tag && i < MAX_EMIT; i++) if (em[i].live && em[i].tag == tag) return 1;
+    return 0;
+}
 static float next_rate = 1.0f;
 void fx_tint(u8 r, u8 g, u8 b, float rate) { next_tint[0] = r; next_tint[1] = g; next_tint[2] = b; next_rate = rate; }
 static Emitter *new_emitter(const PtRes *r, const void *key, const float m[16], const float off[3])
@@ -232,6 +240,7 @@ static Emitter *new_emitter(const PtRes *r, const void *key, const float m[16], 
         e->kept = 2;
         memcpy(e->tint, next_tint, 3);
         e->ratek = next_rate;
+        e->tag = next_tag;
         return e;
     }
     return NULL;

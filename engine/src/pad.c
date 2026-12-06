@@ -9,6 +9,14 @@ static struct padButtonStatus st;
 static u32 held, prev, pressed;
 static float lx, ly, rx, ry;
 static int analog_set;
+/* the second pad (port 1): the 2P star pointer's (WPAD_CHAN1); no rumble, no replay */
+static char pad_buf2[256] __attribute__((aligned(64)));
+static u32 held2, pressed2;
+static float lx2, ly2, rx2, ry2;
+static int analog_set2, open2, on2;
+/* its rumble (the 2P remote's WPadRumble, WPAD_CHAN1): one pattern at a time on its small motor */
+static const char *r2_bits;
+static int r2_n, r2_step, r2_act, r2_sent = -1;
 #ifdef REPLAY
 static unsigned char *rep;
 static int rep_n, rep_i, rep_on;
@@ -135,6 +143,7 @@ static void rumble_send(int s)
 int pad_init(void)
 {
     padInit(0);
+    open2 = padPortOpen(1, 0, pad_buf2) != 0; /* (not waited for: it is mostly empty) */
     if (padPortOpen(0, 0, pad_buf) == 0)
         return -1;
     int s, tries = 0;
@@ -165,6 +174,28 @@ void pad_update(void)
         ly = -axis(st.ljoy_v);
         rx = axis(st.rjoy_h);
         ry = -axis(st.rjoy_v);
+    }
+    if (open2) { /* the second pad: read as the first, held 0 when it is out (MR::isConnectedWPad(1): on2) */
+        static struct padButtonStatus st2;
+        int s2 = padGetState(1, 0);
+        u32 prev2 = held2;
+        on2 = (s2 == PAD_STATE_STABLE || s2 == PAD_STATE_FINDCTP1) && padRead(1, 0, &st2) != 0;
+        if (on2 && !analog_set2) { padSetMainMode(1, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK); analog_set2 = 1; }
+        if (s2 == PAD_STATE_DISCONN) analog_set2 = 0;
+        held2 = on2 ? 0xFFFF ^ st2.btns : 0;
+        lx2 = on2 ? axis(st2.ljoy_h) : 0.0f; ly2 = on2 ? -axis(st2.ljoy_v) : 0.0f;
+        rx2 = on2 ? axis(st2.rjoy_h) : 0.0f; ry2 = on2 ? -axis(st2.rjoy_v) : 0.0f;
+        pressed2 = held2 & ~prev2;
+        int m2 = r2_bits && r2_step < r2_n ? r2_bits[r2_step++] == '1' : 0;
+        if (r2_bits && r2_step >= r2_n) r2_bits = NULL;
+        if (!on2) r2_act = 0, r2_sent = -1;
+        else if (!r2_act) { /* padSetActAlign once, as the first pad's */
+            static const char align[6] = {0, 1, 0xFF, 0xFF, 0xFF, 0xFF};
+            if (padGetReqState(1, 0) == PAD_RSTAT_COMPLETE && padInfoAct(1, 0, -1, 0) > 0) { padSetActAlign(1, 0, align); r2_act = 1; }
+        } else if (m2 != r2_sent) {
+            char act[6] = {(char)m2, 0, 0, 0, 0, 0};
+            if (padSetActDirect(1, 0, act)) r2_sent = m2;
+        }
     }
     pad_rumble_update(); /* WPad::update: _18->update() */
     rumble_send(s);
@@ -212,3 +243,16 @@ float pad_lx(void) { return lx; }
 float pad_ly(void) { return ly; }
 float pad_rx(void) { return rx; }
 float pad_ry(void) { return ry; }
+int pad2_on(void) { return on2; }
+int pad2_rumble(int pat) /* MR::tryRumblePad(.., WPAD_CHAN1): a pattern not already playing */
+{
+    if (pat < 0 || pat >= RUMBLE_N || !on2 || r2_bits == rumble_tab[pat].bits) return 0;
+    r2_bits = rumble_tab[pat].bits; r2_n = (int)strlen(r2_bits); r2_step = 0;
+    return 1;
+}
+int pad2_held(u32 m) { return (held2 & m) != 0; }
+int pad2_pressed(u32 m) { return (pressed2 & m) != 0; }
+float pad2_lx(void) { return lx2; }
+float pad2_ly(void) { return ly2; }
+float pad2_rx(void) { return rx2; }
+float pad2_ry(void) { return ry2; }

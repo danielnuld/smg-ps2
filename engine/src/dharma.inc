@@ -16,11 +16,13 @@
  * WaitUnderGround / HideAppear; a body part's trample: DHARMASAMBO_TRAMPLE only. Its parts hurt Mario (EnemyAttack)
  * unless he is above them or hip dropping (a push then), the head only in Attack and the escape. kill: each part's
  * Death and EXPLODE_S, the head's six star pieces, its dead switch.
- * ponytail: the 2P pointer's bind (StarPointerBind / BindAfter), the parts' BTKs (Press, Run...), their shadows, the
- * anim scale controller; a part's place before its stack was first drawn: 160 x its index up the stack */
+ * The 2P pointer's A on one of its parts (each 110 at 80 up) pursuing, attacking, escaping or 50 into SpinHitted
+ * binds it (StarPointerBind: its clip and the parts' held, their Touch, startDPDHitSound / SE_EM_LV_DPD_POINT, still; at
+ * least 10 frames, then the nerve it was in once none is pointed; its parts push Mario meanwhile).
+ * ponytail: the parts' BTKs (Press, Run...), their shadows, the anim scale controller (the lone head's DpdVibration); a part's place before its stack was first drawn: 160 x its index up the stack */
 #define DS_MAX 4
 enum { DH_WAITUNDER, DH_APPEAR, DH_APPEARIMM, DH_PURSUE, DH_ATTACK, DH_HIDE, DH_HIDEAPPEAR, DH_SPINHITTED, DH_KILLED,
-       DH_ESCAPERUN, DH_ESCAPELAND, DH_ESCAPEWAITRUN, DH_ESCAPEWAITLAND, DH_TRAMPLEDEATH };
+       DH_ESCAPERUN, DH_ESCAPELAND, DH_ESCAPEWAITRUN, DH_ESCAPEWAITLAND, DH_TRAMPLEDEATH, DH_BIND };
 typedef struct { int idx, orig, head, alive, blow, bst; V3 pos, vel, ax[3]; char act[16]; float t, rate; int seq; } DsPart;
 static struct { int k, count, hide_t; V3 init; DsPart p[4]; float fix[4][16]; int fix_ok; } ds[DS_MAX];
 static int nds;
@@ -107,9 +109,33 @@ static void ds_update(Kuribo *k)
     k->grav = vmul(walker_up(k, vmul(k->grav, -1.0f)), -1.0f); /* onCalcGravity */
     if (ds[d].count == 1 && !ds_head(d)->alive) { ds_kill(k, d); return; }
     float near = vlen(vsub(mario->pos, k->pos));
+    int pointed = 0; /* isStarPointerPointingParts */
+    for (int i = 0; i < 4 && !pointed; i++) { DsPart *p = &ds[d].p[i]; pointed = p->alive && p->idx != -1 && p2_press(vadd(p->pos, vmul(p->ax[1], 80.0f)), 110.0f); }
+    if (k->nrv != DH_BIND && k->b2p) { /* tearDownStarPointerBind */
+        k->b2p = 0; k->act_rate = 1.0f;
+        for (int i = 0; i < 4; i++) if (!ds[d].p[i].blow) ds[d].p[i].rate = 1.0f;
+    }
+    if (pointed && (k->nrv == DH_PURSUE || k->nrv == DH_ATTACK || (k->nrv == DH_SPINHITTED && k->step > 50) || k->nrv == DH_ESCAPERUN ||
+                    k->nrv == DH_ESCAPELAND || k->nrv == DH_ESCAPEWAITRUN || k->nrv == DH_ESCAPEWAITLAND)) { k->b2pn = (u8)k->nrv; w_nrv(k, DH_BIND); } /* control */
     int st = ++k->step;
     int cnt = ds[d].count;
     switch (k->nrv) {
+    case DH_BIND: /* exeStarPointerBind; the parts' exeStarPointerBind */
+        if (st == 0) {
+            k->b2p = 1; k->act_rate = 0.0f; dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK);
+            for (int i = 0; i < 4; i++) if (!ds[d].p[i].blow) ds[d].p[i].rate = 0.0f;
+        }
+        for (int i = 0; i < 4; i++) {
+            DsPart *p = &ds[d].p[i];
+            if (!p->alive || p->blow) continue;
+            float m[16];
+            basis_matrix(m, p->pos, p->ax[1], p->ax[2], 0);
+            fx_named("DharmaSamboParts", "Touch", m, NULL, p);
+        }
+        w_se_lv(k, SE_EM_LV_DPD_POINT);
+        k->vel = v3(0, 0, 0);
+        if (st > 10 && !pointed) w_nrv(k, k->b2pn); /* hBindMinStep: mStarPointerBindEndNerve */
+        break;
     case DH_WAITUNDER:
         if (st == 0) { w_act(k, "HideWait"); ds_all(d, "HideWait"); k->pos = ds[d].init; k->vel = v3(0, 0, 0); }
         w_se_lv(k, SE_EM_LV_DHARMASAMBO_MOVE_UNDER);
@@ -246,7 +272,7 @@ static void ds_update(Kuribo *k)
         memcpy(p->ax, fa, sizeof fa);
     }
     /* the parts' sensors (80 x scale at 80 x scale up each): Mario's offence, then their attack */
-    int hit_ok = k->nrv == DH_PURSUE || k->nrv == DH_ATTACK || k->nrv == DH_ESCAPERUN || k->nrv == DH_ESCAPELAND || (k->nrv == DH_SPINHITTED && k->step > 50);
+    int hit_ok = k->nrv == DH_PURSUE || k->nrv == DH_ATTACK || k->nrv == DH_ESCAPERUN || k->nrv == DH_ESCAPELAND || k->nrv == DH_BIND || (k->nrv == DH_SPINHITTED && k->step > 50);
     if (k->nrv == DH_KILLED || k->nrv == DH_TRAMPLEDEATH) return;
     V3 mc = msens.c;
     DsPart *hit = NULL;
@@ -284,7 +310,7 @@ static void ds_update(Kuribo *k)
         if (p->head) {
             if (k->nrv == DH_ESCAPERUN || k->nrv == DH_ESCAPELAND) push = above || hip;
             else push = k->nrv == DH_WAITUNDER || k->nrv == DH_HIDE || k->nrv == DH_HIDEAPPEAR || k->nrv == DH_APPEARIMM || above || hip || k->nrv != DH_ATTACK;
-        } else push = (k->nrv == DH_SPINHITTED && k->step < 30) || k->nrv == DH_WAITUNDER || k->nrv == DH_APPEARIMM ||
+        } else push = (k->nrv == DH_SPINHITTED && k->step < 30) || k->nrv == DH_WAITUNDER || k->nrv == DH_APPEARIMM || k->nrv == DH_BIND ||
                       k->nrv == DH_HIDE || k->nrv == DH_HIDEAPPEAR || above || hip;
         if (!push && !mario->hurt_timer && mario_attack(ATK_ENEMY, c)) continue;
         V3 out = vtangent(vsub(mc, c), mario->up);

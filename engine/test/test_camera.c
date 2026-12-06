@@ -49,6 +49,7 @@ static void cam_run(CamParam *c, CamTarget *t, int init, int n, V3 *e, V3 *w, V3
 static const float fk_pts[9] = {-5000, 0, 0, 0, 0, 0, 5000, 0, 0};
 static const float *fk_rail(int zone, int id, int *n, int *closed) { (void)zone; *n = 3; *closed = 0; return id == 0 ? fk_pts : NULL; }
 static int fk_vecreg(unsigned reg, V3 *v) { (void)reg; *v = v3(0, 0, 3000); return 1; }
+static int fk_braking(void) { return 1; }
 static int fk_mtxreg(unsigned reg, float m[16])
 {
     static const float r[16] = {0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1};
@@ -247,7 +248,7 @@ int main(void)
     /* the types of round 2 (RAIL_WATCH .. FOO_FIGHTER_PLANET) over a rail along X, a register vector at (0, 0, 3000)
      * and a register matrix turned 90 degrees about Y: Mario walking a circle, the pose stays finite and apart */
     camera_rail = fk_rail; camera_vecreg = fk_vecreg; camera_mtxreg = fk_mtxreg; camera_gravity = fk_gravity;
-    for (int type = CAM_RAIL_WATCH; type <= CAM_FOO_FIGHTER_PLANET; type++) {
+    for (int type = CAM_RAIL_WATCH; type <= CAM_SPIRAL_DEMO; type++) {
         if (type == CAM_MEDIAN_TOWER || type == CAM_TWISTED_PASSAGE) continue; /* their own tests below (mt/cam-tower) */
         static CamParam c;
         memset(&c, 0, sizeof c);
@@ -280,6 +281,28 @@ int main(void)
             }
         }
     }
+    /* isPlayerNeedBrakingCamera (Mario's _1C._9) held: both FOO_FIGHTER types slerp 0.05 a frame to the target's
+     * (side, -front, up), so after 300 frames with Mario still the view is his up and the camera's up his back (the
+     * planet one: goRoundBehind against its pitch easing each frame, short of it but looking up) */
+    camera_braking = fk_braking;
+    for (int type = CAM_FOO_FIGHTER; type <= CAM_FOO_FIGHTER_PLANET; type++) {
+        static CamParam c;
+        memset(&c, 0, sizeof c);
+        c.type = type; c.fovy = 45; c.angle_a = 0.3f; c.up[1] = 1;
+        if (type == CAM_FOO_FIGHTER) { c.axis[0] = 1000; c.axis[1] = 300; c.dist = 0.03f; }
+        else { c.axis[0] = 500; c.axis[1] = 1600; c.angle_a = 0.5f; }
+        CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
+        CamTarget t = {v3(1000, 0, 0), v3(0, 0, 1), v3(0, 1, 0), 0};
+        camera_init(&c, 1, &all, 1, NULL, &t);
+        V3 e, w, u;
+        float fov;
+        for (int f = 0; f < 300; f++) { camera_update(&t); camera_pose(&e, &w, &u, &fov); }
+        V3 v = vnorm(vsub(w, e));
+        printf("%s braking: view %g %g %g up %g %g %g\n", camera_type_name(), v.x, v.y, v.z, u.x, u.y, u.z);
+        if (type == CAM_FOO_FIGHTER) assert(vdot(v, t.up) > 0.99f && vdot(u, t.front) < -0.99f);
+        else assert(vdot(v, t.up) > 0.3f); /* the pitch eased to angleA (from above) holds it short: looking up */
+    }
+    camera_braking = NULL;
     { /* exact poses, no blend nor smoothing (camint 0, antibluroff, lofserpoff), Mario still */
         static CamParam c;
         CamArea all = {0, 0, 0, {0, 0, 0}, {0, 0, 0}, {100, 100, 100}};
@@ -302,6 +325,17 @@ int main(void)
         /* the rail along X, direction +1, looking 1000 ahead: the eye dist behind on it */
         POSE(CAM_RAIL_WATCH, c.num2 = 1; c.axis[0] = 1000; c.dist = 1000);
         assert(NEAR(w, 500, 0, 0) && NEAR(e, -500, 0, 0) && NEAR(u, 0, 1, 0));
+        /* the spiral demo from angle 0 to pi / 2 over frames 0..60 (linear), 100 up, 1000 out: first in front of him
+         * (his front Z; the init's pose ran timer 0, so a 60th of the turn in), at the end on his side (Y x Z = X);
+         * its up his turned as the horizontal way to the eye is to it (leaning away from the eye) */
+        POSE(CAM_SPIRAL_DEMO, c.num1 = 60 << 16; c.wpoint[1] = 100; c.wpoint[2] = 1000; c.axis[0] = PI_2; c.axis[1] = 100;
+             c.axis[2] = 1000);
+        float a1 = PI_2 / 60;
+        assert(NEAR(w, 500, 0, 0) && NEAR(e, 500 + 1000 * sinf(a1), 100, 1000 * cosf(a1)) && u.z < -0.09f && u.y > 0.99f);
+        for (int f = 0; f < 70; f++) camera_update(&t);
+        camera_pose(&e, &w, &u, &fov);
+        printf("SPIRAL DEMO end: eye %g %g %g up %g %g %g\n", e.x, e.y, e.z, u.x, u.y, u.z);
+        assert(NEAR(w, 500, 0, 0) && NEAR(e, 1500, 100, 0) && u.x < -0.09f && u.y > 0.99f);
     }
     camera_rail = NULL; camera_vecreg = NULL; camera_mtxreg = NULL; camera_gravity = NULL;
     { /* CAM_INWARD_TOWER (AstroGalaxy's c:000a: dist 1310, angleA 0.672, angleB 0.254, axis Y): Mario walks round the

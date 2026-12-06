@@ -1,0 +1,8294 @@
+{
+"changable": [
+[
+null,
+"AssemblyBlock"
+],
+[
+null,
+"ClipFieldMapParts"
+],
+[
+null,
+"FlexibleSphere"
+],
+[
+null,
+"MercatorFixParts"
+],
+[
+null,
+"MercatorRailMoveParts"
+],
+[
+null,
+"MercatorRotateParts"
+],
+[
+null,
+"TripodBossFixParts"
+],
+[
+null,
+"TripodBossRailMoveParts"
+],
+[
+null,
+"TripodBossRotateParts"
+],
+[
+null,
+"TripodBossRotateParts"
+],
+[
+null,
+"SimpleNormalMapObj"
+],
+[
+null,
+"SunshadeMapParts"
+]
+],
+"create": {
+"airbubble": [
+"AirBubble",
+true,
+"AirBubble"
+],
+"airbubblegenerator": [
+"AirBubbleGenerator",
+true,
+"AirBubbleGenerator"
+],
+"areamovesphere": [
+"AreaMoveSphere",
+true,
+null
+],
+"arrowboard": [
+"ArrowBoard",
+true,
+"ArrowBoard"
+],
+"arrowswitch": [
+"ArrowSwitch",
+true,
+"ArrowSwitch"
+],
+"arrowswitchmulti": [
+"ArrowSwitchMulti",
+true,
+"ArrowSwitch"
+],
+"arrowswitchtarget": [
+"ArrowSwitchTarget",
+true,
+null
+],
+"assemblyblockpartsa": [
+"AssemblyBlockPartsA",
+true,
+"AssemblyBlockPartsA"
+],
+"assemblyblockpartsb": [
+"AssemblyBlockPartsB",
+true,
+"AssemblyBlockPartsB"
+],
+"assemblyblockpartsc": [
+"AssemblyBlockPartsC",
+true,
+"AssemblyBlockPartsC"
+],
+"assemblyblockpartsd": [
+"AssemblyBlockPartsD",
+true,
+"AssemblyBlockPartsD"
+],
+"assemblyblockpartse": [
+"AssemblyBlockPartsE",
+true,
+"AssemblyBlockPartsE"
+],
+"assemblyblockpartsiceb": [
+"AssemblyBlockPartsIceB",
+true,
+"AssemblyBlockPartsIceB"
+],
+"assemblyblockpartsicec": [
+"AssemblyBlockPartsIceC",
+true,
+"AssemblyBlockPartsIceC"
+],
+"assemblyblockpartsiced": [
+"AssemblyBlockPartsIceD",
+true,
+"AssemblyBlockPartsIceD"
+],
+"assemblyblockpartsicee": [
+"AssemblyBlockPartsIceE",
+true,
+"AssemblyBlockPartsIceE"
+],
+"assemblyblockpartstimera": [
+"AssemblyBlockPartsTimerA",
+true,
+"AssemblyBlockPartsTimerA"
+],
+"asteroida": [
+"AsteroidA",
+true,
+"AsteroidA"
+],
+"asteroidb": [
+"AsteroidB",
+true,
+"AsteroidB"
+],
+"asteroidblockrotatestepa": [
+"AsteroidBlockRotateStepA",
+true,
+"AsteroidBlockRotateStepA"
+],
+"asteroidc": [
+"AsteroidC",
+true,
+"AsteroidC"
+],
+"asteroidd": [
+"AsteroidD",
+true,
+"AsteroidD"
+],
+"asteroidmovea": [
+"AsteroidMoveA",
+true,
+"AsteroidMoveA"
+],
+"astrobasea": [
+"AstroBaseA",
+true,
+"AstroBaseA"
+],
+"astrobaseb": [
+"AstroBaseB",
+true,
+"AstroBaseB"
+],
+"astrobasec": [
+"AstroBaseC",
+true,
+"AstroBaseC"
+],
+"astrobasecentera": [
+"AstroBaseCenterA",
+true,
+"AstroBaseCenterA"
+],
+"astrobasecenterb": [
+"AstroBaseCenterB",
+true,
+"AstroBaseCenterB"
+],
+"astrobasecentertop": [
+"AstroBaseCenterTop",
+true,
+"AstroBaseCenterTop"
+],
+"astrobasekitchen": [
+"AstroBaseKitchen",
+true,
+"AstroBaseKitchen"
+],
+"astrochangestagecube": [
+"AstroChangeStageCube",
+true,
+null
+],
+"astrochildroom": [
+"AstroChildRoom",
+true,
+"AstroChildRoom"
+],
+"astrocore": [
+"AstroCore",
+true,
+"AstroCore"
+],
+"astrocountdownplate": [
+"AstroCountDownPlate",
+true,
+"AstroCountDownPlate"
+],
+"astrodecoratepartsa": [
+"AstroDecoratePartsA",
+true,
+"AstroDecoratePartsA"
+],
+"astrodecoratepartsgeara": [
+"AstroDecoratePartsGearA",
+true,
+"AstroDecoratePartsGearA"
+],
+"astrodome": [
+"AstroDome",
+true,
+null
+],
+"astrodomeasteroid": [
+"AstroDomeAsteroid",
+true,
+"AstroDomeAsteroid"
+],
+"astrodomebluestar": [
+"AstroDomeBlueStar",
+true,
+"GCaptureTarget"
+],
+"astrodomecomet": [
+"AstroDomeComet",
+true,
+"AstroDomeComet"
+],
+"astrodomedemoastrogalaxy": [
+"AstroDomeDemoAstroGalaxy",
+true,
+"AstroDomeDemoAstroGalaxy"
+],
+"astrodomedemostarter": [
+"AstroDomeDemoStarter",
+true,
+"SuperSpinDriver"
+],
+"astrodomeentrance": [
+"AstroDomeEntrance",
+true,
+null
+],
+"astrodomegalaxyselector": [
+"AstroDomeGalaxySelector",
+true,
+null
+],
+"astrodomesky": [
+"AstroDomeSky",
+true,
+null
+],
+"astrodomeskya": [
+"AstroDomeSkyA",
+true,
+"AstroDomeSkyA"
+],
+"astrolibrary": [
+"AstroLibrary",
+true,
+"AstroLibrary"
+],
+"astromapboard": [
+"AstroMapBoard",
+true,
+"AstroMapBoard"
+],
+"astrooverlookareacylinder": [
+"AstroOverlookAreaCylinder",
+true,
+null
+],
+"astrooverlookobj": [
+"AstroOverlookObj",
+true,
+null
+],
+"astroparking": [
+"AstroParking",
+true,
+"AstroParking"
+],
+"astroroomlibrary": [
+"AstroRoomLibrary",
+true,
+"AstroRoomLibrary"
+],
+"astrorotatestepa": [
+"AstroRotateStepA",
+true,
+"AstroRotateStepA"
+],
+"astrorotatestepb": [
+"AstroRotateStepB",
+true,
+"AstroRotateStepB"
+],
+"astrostarplate": [
+"AstroStarPlate",
+true,
+null
+],
+"astrotorchlightblue": [
+"AstroTorchLightBlue",
+true,
+null
+],
+"astrotorchlightred": [
+"AstroTorchLightRed",
+true,
+null
+],
+"audioeffectcube": [
+"AudioEffectCube",
+true,
+null
+],
+"audioeffectcylinder": [
+"AudioEffectCylinder",
+true,
+null
+],
+"audioeffectsphere": [
+"AudioEffectSphere",
+true,
+null
+],
+"aurorasky": [
+"AuroraSky",
+true,
+"AuroraSky"
+],
+"ballbeamer": [
+"BallBeamer",
+true,
+"BallBeamer"
+],
+"balloonfish": [
+"Balloonfish",
+true,
+"Balloonfish"
+],
+"ballopener": [
+"BallOpener",
+true,
+"BallOpener"
+],
+"ballrail": [
+"BallRail",
+true,
+null
+],
+"banekiti": [
+"Banekiti",
+true,
+"Banekiti"
+],
+"basabasa": [
+"BasaBasa",
+true,
+"BasaBasa"
+],
+"basabasaice": [
+"BasaBasaIce",
+true,
+"BasaBasaIce"
+],
+"battleshipelevator": [
+"BattleShipElevator",
+true,
+"BattleShipElevator"
+],
+"battleshipelevatorcover": [
+"BattleShipElevatorCover",
+true,
+"BattleShipElevatorCover"
+],
+"battleshipexplosionmetal": [
+"BattleShipExplosionMetal",
+true,
+null
+],
+"battleshipexplosionrock": [
+"BattleShipExplosionRock",
+true,
+null
+],
+"battleshipmovepartsa": [
+"BattleShipMovePartsA",
+true,
+"BattleShipMovePartsA"
+],
+"battleshipmovepartsb": [
+"BattleShipMovePartsB",
+true,
+"BattleShipMovePartsB"
+],
+"beachchair": [
+"BeachChair",
+true,
+"BeachChair"
+],
+"beachparasol": [
+"BeachParasol",
+true,
+"BeachParasol"
+],
+"beeflowerhover": [
+"BeeFlowerHover",
+true,
+"BeeFlowerHover"
+],
+"beewallclimbpartsa": [
+"BeeWallClimbPartsA",
+true,
+"BeeWallClimbPartsA"
+],
+"beewallshortdistareacube": [
+"BeeWallShortDistAreaCube",
+true,
+null
+],
+"begomanbaby": [
+"BegomanBaby",
+true,
+"BegomanBaby"
+],
+"begomanbabylauncher": [
+"BegomanBabyLauncher",
+true,
+"BegomanLauncher"
+],
+"begomanlauncher": [
+"BegomanLauncher",
+true,
+"BegomanLauncher"
+],
+"begomanspike": [
+"BegomanSpike",
+true,
+"BegomanSpike"
+],
+"begomanspring": [
+"BegomanSpring",
+true,
+"BegomanSpring"
+],
+"begomanspringhide": [
+"BegomanSpringHide",
+true,
+"BegomanSpring"
+],
+"benefititeminvincible": [
+"BenefitItemInvincible",
+true,
+"PowerupInvincible"
+],
+"benefititemlifeup": [
+"BenefitItemLifeUp",
+true,
+"KinokoLifeUp"
+],
+"benefititemoneup": [
+"BenefitItemOneUp",
+true,
+"KinokoOneUp"
+],
+"bgmprohibitarea": [
+"BgmProhibitArea",
+true,
+null
+],
+"bigbirikyu": [
+"BigBirikyu",
+true,
+"BigBirikyu"
+],
+"bigbubble": [
+"BigBubble",
+true,
+"BigBubble"
+],
+"bigbubblecamerabox": [
+"BigBubbleCameraBox",
+true,
+null
+],
+"bigbubblecameracylinder": [
+"BigBubbleCameraCylinder",
+true,
+null
+],
+"bigbubblecamerasphere": [
+"BigBubbleCameraSphere",
+true,
+null
+],
+"bigbubblegenerator": [
+"BigBubbleGenerator",
+true,
+"AirBubbleGenerator"
+],
+"bigbubblegoalareabox": [
+"BigBubbleGoalAreaBox",
+true,
+null
+],
+"bigbubblegoalareacylinder": [
+"BigBubbleGoalAreaCylinder",
+true,
+null
+],
+"bigbubblegoalareasphere": [
+"BigBubbleGoalAreaSphere",
+true,
+null
+],
+"bigbubblemovelimittercylinder": [
+"BigBubbleMoveLimitterCylinder",
+true,
+null
+],
+"bigbubblemovelimitterplane": [
+"BigBubbleMoveLimitterPlane",
+true,
+null
+],
+"bigbubbleswitchbox": [
+"BigBubbleSwitchBox",
+true,
+null
+],
+"bigbubbleswitchcylinder": [
+"BigBubbleSwitchCylinder",
+true,
+null
+],
+"bigbubbleswitchsphere": [
+"BigBubbleSwitchSphere",
+true,
+null
+],
+"bigfan": [
+"BigFan",
+true,
+"BigFan"
+],
+"bigfannoleg": [
+"BigFanNoLeg",
+true,
+"BigFanNoLeg"
+],
+"bigobstructbubblegenerator": [
+"BigObstructBubbleGenerator",
+true,
+"AirBubbleGenerator"
+],
+"bindendcube": [
+"BindEndCube",
+true,
+null
+],
+"birdlousel": [
+"BirdLouseL",
+true,
+null
+],
+"birdlouses": [
+"BirdLouseS",
+true,
+null
+],
+"biribiribegomanspikepistona": [
+"BiriBiriBegomanSpikePistonA",
+true,
+"BiriBiriBegomanSpikePistonA"
+],
+"birikyu": [
+"Birikyu",
+true,
+"Birikyu"
+],
+"blackhole": [
+"BlackHole",
+true,
+"BlackHole"
+],
+"blackholecube": [
+"BlackHoleCube",
+true,
+"BlackHole"
+],
+"bloomcube": [
+"BloomCube",
+true,
+null
+],
+"bloomcylinder": [
+"BloomCylinder",
+true,
+null
+],
+"bloomsphere": [
+"BloomSphere",
+true,
+null
+],
+"bluechip": [
+"BlueChip",
+true,
+"BlueChip"
+],
+"bluechipgroup": [
+"BlueChipGroup",
+true,
+null
+],
+"bluestarcupsuleplanet": [
+"BlueStarCupsulePlanet",
+true,
+"BlueStarCupsulePlanet"
+],
+"bluestarguidancecube": [
+"BlueStarGuidanceCube",
+true,
+null
+],
+"bomb": [
+"Bomb",
+true,
+"BombHei"
+],
+"bombbird": [
+"BombBird",
+true,
+"BombBird"
+],
+"bombhei": [
+"BombHei",
+true,
+"BombHei"
+],
+"bombheilauncher": [
+"BombHeiLauncher",
+true,
+"BombHeiLauncher"
+],
+"bomblauncher": [
+"BombLauncher",
+true,
+"BombHeiLauncher"
+],
+"bombteresa": [
+"BombTeresa",
+true,
+"BombTeresa"
+],
+"bossbegoman": [
+"BossBegoman",
+true,
+"BossBegoman"
+],
+"bosskameck": [
+"BossKameck",
+true,
+"BossKameck"
+],
+"bosskameck2": [
+"BossKameck2",
+true,
+"BossKameck"
+],
+"bossstinkbug": [
+"BossStinkBug",
+true,
+"BossStinkBug"
+],
+"breakablecage": [
+"BreakableCage",
+true,
+"BreakableCage"
+],
+"breakablecagel": [
+"BreakableCageL",
+true,
+"BreakableCageL"
+],
+"breakablecagerotate": [
+"BreakableCageRotate",
+true,
+"BreakableCage"
+],
+"breakablefixation": [
+"BreakableFixation",
+true,
+"BreakableFixation"
+],
+"breakabletrash": [
+"BreakableTrash",
+true,
+"BreakableTrash"
+],
+"breakdownfixstepa": [
+"BreakDownFixStepA",
+true,
+"BreakDownFixStepA"
+],
+"brightobj": [
+"BrightObj",
+true,
+"LensFlare"
+],
+"brightsun": [
+"BrightSun",
+true,
+"LensFlare"
+],
+"broadbeanmovestepa": [
+"BroadBeanMoveStepA",
+true,
+"BroadBeanMoveStepA"
+],
+"broadbeanmovestepb": [
+"BroadBeanMoveStepB",
+true,
+"BroadBeanMoveStepB"
+],
+"butler": [
+"Butler",
+true,
+"Butler"
+],
+"butlerexplain": [
+"ButlerExplain",
+true,
+"Butler"
+],
+"butlermap": [
+"ButlerMap",
+true,
+"Butler"
+],
+"butterfly": [
+"Butterfly",
+true,
+"Butterfly"
+],
+"camerarepulsivecylinder": [
+"CameraRepulsiveCylinder",
+true,
+null
+],
+"camerarepulsivesphere": [
+"CameraRepulsiveSphere",
+true,
+null
+],
+"candlestandicevolcano": [
+"CandlestandIceVolcano",
+true,
+"CandlestandIceVolcano"
+],
+"candylifta": [
+"CandyLiftA",
+true,
+"CandyLiftA"
+],
+"candyliftb": [
+"CandyLiftB",
+true,
+"CandyLiftB"
+],
+"cannonfortressbreakstepa": [
+"CannonFortressBreakStepA",
+true,
+"CannonFortressBreakStepA"
+],
+"cannonfortressmovewall": [
+"CannonFortressMoveWall",
+true,
+"CannonFortressMoveWall"
+],
+"cannonfortressrotatebreakstepa": [
+"CannonFortressRotateBreakStepA",
+true,
+"CannonFortressRotateBreakStepA"
+],
+"cannonfortressrotatebreakstepb": [
+"CannonFortressRotateBreakStepB",
+true,
+"CannonFortressRotateBreakStepB"
+],
+"cannonfortressrotatebreakstepc": [
+"CannonFortressRotateBreakStepC",
+true,
+"CannonFortressRotateBreakStepC"
+],
+"cannonunderconstructiona": [
+"CannonUnderConstructionA",
+true,
+"CannonUnderConstructionA"
+],
+"cannonunderconstructionb": [
+"CannonUnderConstructionB",
+true,
+"CannonUnderConstructionB"
+],
+"capsulecage": [
+"CapsuleCage",
+true,
+"CapsuleCage"
+],
+"caretaker": [
+"Caretaker",
+true,
+"Caretaker"
+],
+"caretakergarbage": [
+"CaretakerGarbage",
+true,
+"CaretakerGarbage"
+],
+"celestrialsphere": [
+"CelestrialSphere",
+true,
+null
+],
+"challengeballaccelcylindera": [
+"ChallengeBallAccelCylinderA",
+true,
+"ChallengeBallAccelCylinderA"
+],
+"challengeballgeara": [
+"ChallengeBallGearA",
+true,
+"ChallengeBallGearA"
+],
+"challengeballmovegrounda": [
+"ChallengeBallMoveGroundA",
+true,
+"ChallengeBallMoveGroundA"
+],
+"challengeballmovegroundb": [
+"ChallengeBallMoveGroundB",
+true,
+"ChallengeBallMoveGroundB"
+],
+"challengeballrotatebridgea": [
+"ChallengeBallRotateBridgeA",
+true,
+"ChallengeBallRotateBridgeA"
+],
+"challengeballvanishingroada": [
+"ChallengeBallVanishingRoadA",
+true,
+"ChallengeBallVanishingRoadA"
+],
+"changebgmcube": [
+"ChangeBgmCube",
+true,
+null
+],
+"childroomsky": [
+"ChildRoomSky",
+true,
+"ChildRoomSky"
+],
+"choconveyorchocoa": [
+"ChoConveyorChocoA",
+true,
+"ChoConveyorChocoA"
+],
+"choconveyormovechocoa": [
+"ChoConveyorMoveChocoA",
+true,
+"ChoConveyorMoveChocoA"
+],
+"choochootrain": [
+"ChooChooTrain",
+true,
+"ChooChooTrain"
+],
+"circlecoingroup": [
+"CircleCoinGroup",
+true,
+null
+],
+"circlepurplecoingroup": [
+"CirclePurpleCoinGroup",
+true,
+"PurpleCoin"
+],
+"circleshell": [
+"CircleShell",
+true,
+"CircleShell"
+],
+"circlestrawberry": [
+"CircleStrawberry",
+true,
+"CircleStrawberry"
+],
+"clipareabottombox": [
+"ClipAreaBottomBox",
+true,
+"ClipVolumeBox"
+],
+"clipareabottomcone": [
+"ClipAreaBottomCone",
+true,
+"ClipVolumeSphere"
+],
+"clipareacenterbox": [
+"ClipAreaCenterBox",
+true,
+"ClipVolumeBox"
+],
+"clipareadroplaser": [
+"ClipAreaDropLaser",
+true,
+"ClipVolumeSphere"
+],
+"clipareasphere": [
+"ClipAreaSphere",
+true,
+"ClipVolumeSphere"
+],
+"clipareatopcone": [
+"ClipAreaTopCone",
+true,
+"ClipVolumeSphere"
+],
+"clipfieldfilldraw": [
+"ClipFieldFillDraw",
+true,
+null
+],
+"clipfieldswitch": [
+"ClipFieldSwitch",
+true,
+null
+],
+"clockworkhandle": [
+"ClockworkHandle",
+true,
+"ClockworkHandle"
+],
+"cloudsky": [
+"CloudSky",
+true,
+"CloudSky"
+],
+"coconut": [
+"CocoNut",
+true,
+null
+],
+"coconuttree": [
+"CoconutTree",
+true,
+"CoconutTree"
+],
+"coconuttreeleaf": [
+"CoconutTreeLeaf",
+true,
+"CoconutTreeLeaf"
+],
+"cocoonstepa": [
+"CocoonStepA",
+true,
+"CocoonStepA"
+],
+"cocoonstepb": [
+"CocoonStepB",
+true,
+"CocoonStepB"
+],
+"cocosambo": [
+"CocoSambo",
+true,
+"CocoSamboBody"
+],
+"coin": [
+"Coin",
+true,
+"Coin"
+],
+"coinbox": [
+"CoinBox",
+true,
+null
+],
+"coinflower": [
+"CoinFlower",
+true,
+"CoinFlower"
+],
+"coinreplica": [
+"CoinReplica",
+true,
+null
+],
+"coinspot": [
+"CoinSpot",
+true,
+null
+],
+"collapseplane": [
+"CollapsePlane",
+true,
+"CollapsePlane"
+],
+"collecttico": [
+"CollectTico",
+true,
+"StrayTico"
+],
+"collisionarea": [
+"CollisionArea",
+true,
+null
+],
+"collisionblocker": [
+"CollisionBlocker",
+true,
+null
+],
+"colorpencil": [
+"ColorPencil",
+true,
+"ColorPencil"
+],
+"concreteblock": [
+"ConcreteBlock",
+true,
+"ConcreteBlock"
+],
+"creeper": [
+"Creeper",
+true,
+"Creeper"
+],
+"crystalcagel": [
+"CrystalCageL",
+true,
+"CrystalCageL"
+],
+"crystalcagem": [
+"CrystalCageM",
+true,
+"CrystalCageM"
+],
+"crystalcagemoving": [
+"CrystalCageMoving",
+true,
+"CrystalCageMoving"
+],
+"crystalcages": [
+"CrystalCageS",
+true,
+"CrystalCageS"
+],
+"crystalswitch": [
+"CrystalSwitch",
+true,
+"CrystalSwitch"
+],
+"cubebubbleexhomestep": [
+"CubeBubbleExHomeStep",
+true,
+"CubeBubbleExHomeStep"
+],
+"cubebubbleexpartsa": [
+"CubeBubbleExPartsA",
+true,
+"CubeBubbleExPartsA"
+],
+"cubebubbleexrotatewalll": [
+"CubeBubbleExRotateWallL",
+true,
+"CubeBubbleExRotateWallL"
+],
+"cubebubbleexrotatewalls": [
+"CubeBubbleExRotateWallS",
+true,
+"CubeBubbleExRotateWallS"
+],
+"cubebubbleexstartstep": [
+"CubeBubbleExStartStep",
+true,
+"CubeBubbleExStartStep"
+],
+"cubecamerabowl": [
+"CubeCameraBowl",
+true,
+null
+],
+"cubecamerabox": [
+"CubeCameraBox",
+true,
+null
+],
+"cubecameracylinder": [
+"CubeCameraCylinder",
+true,
+null
+],
+"cubecamerasphere": [
+"CubeCameraSphere",
+true,
+null
+],
+"cutbushgroup": [
+"CutBushGroup",
+true,
+"CutBush"
+],
+"dangersignboard": [
+"DangerSignBoard",
+true,
+"DangerSignBoard"
+],
+"darkhopperplanetpartsa": [
+"DarkHopperPlanetPartsA",
+true,
+"DarkHopperPlanetPartsA"
+],
+"darkhopperplanetpartsc": [
+"DarkHopperPlanetPartsC",
+true,
+"DarkHopperPlanetPartsC"
+],
+"darkhopperplanetpartsd": [
+"DarkHopperPlanetPartsD",
+true,
+"DarkHopperPlanetPartsD"
+],
+"darkhopperrotatestepa": [
+"DarkHopperRotateStepA",
+true,
+"DarkHopperRotateStepA"
+],
+"darkmattercube": [
+"DarkMatterCube",
+true,
+null
+],
+"darkmattercylinder": [
+"DarkMatterCylinder",
+true,
+null
+],
+"darknessroomair": [
+"DarknessRoomAir",
+true,
+"DarknessRoomAir"
+],
+"darknessroomdoora": [
+"DarknessRoomDoorA",
+true,
+"DarknessRoomDoorA"
+],
+"dashchargecylinder": [
+"DashChargeCylinder",
+true,
+null
+],
+"dashring": [
+"DashRing",
+true,
+"DashRing"
+],
+"deadleaves": [
+"DeadLeaves",
+true,
+"DeadLeaves"
+],
+"deathcube": [
+"DeathCube",
+true,
+null
+],
+"deathcylinder": [
+"DeathCylinder",
+true,
+null
+],
+"deathpromenademovepartsspuarea": [
+"DeathPromenadeMovePartsSpuareA",
+true,
+"DeathPromenadeMovePartsSpuareA"
+],
+"deathpromenaderotatecirclel": [
+"DeathPromenadeRotateCircleL",
+true,
+"DeathPromenadeRotateCircleL"
+],
+"deathpromenaderotatecircles": [
+"DeathPromenadeRotateCircleS",
+true,
+"DeathPromenadeRotateCircleS"
+],
+"deathsandenvironmentpyramid": [
+"DeathSandEnvironmentPyramid",
+true,
+"DeathSandEnvironmentPyramid"
+],
+"deathsandenvironmentrock": [
+"DeathSandEnvironmentRock",
+true,
+"DeathSandEnvironmentRock"
+],
+"deathsandenvironmentsapotena": [
+"DeathSandEnvironmentSapotenA",
+true,
+"DeathSandEnvironmentSapotenA"
+],
+"deathsandenvironmentsapotenb": [
+"DeathSandEnvironmentSapotenB",
+true,
+"DeathSandEnvironmentSapotenB"
+],
+"deathsandlandpartsa": [
+"DeathSandLandPartsA",
+true,
+"DeathSandLandPartsA"
+],
+"deathsandlandpartsb": [
+"DeathSandLandPartsB",
+true,
+"DeathSandLandPartsB"
+],
+"deathsandlandplatformstepa": [
+"DeathSandLandPlatformStepA",
+true,
+"DeathSandLandPlatformStepA"
+],
+"deathsphere": [
+"DeathSphere",
+true,
+null
+],
+"demogroup": [
+"DemoGroup",
+true,
+null
+],
+"demokoopajrship": [
+"DemoKoopaJrShip",
+true,
+"KoopaJrShip"
+],
+"demorabbit": [
+"DemoRabbit",
+true,
+null
+],
+"demosubgroup": [
+"DemoSubGroup",
+true,
+null
+],
+"depthoffieldcube": [
+"DepthOfFieldCube",
+true,
+null
+],
+"depthoffieldcylinder": [
+"DepthOfFieldCylinder",
+true,
+null
+],
+"depthoffieldsphere": [
+"DepthOfFieldSphere",
+true,
+null
+],
+"desertlanddownswitch": [
+"DesertLandDownSwitch",
+true,
+"DesertLandDownSwitch"
+],
+"desertlandupswitch": [
+"DesertLandUpSwitch",
+true,
+"DesertLandUpSwitch"
+],
+"desertmovingland": [
+"DesertMovingLand",
+true,
+"DesertMovingLand"
+],
+"desertmovinglandsmall": [
+"DesertMovingLandSmall",
+true,
+"DesertMovingLandSmall"
+],
+"desertsky": [
+"DesertSky",
+true,
+"DesertSky"
+],
+"dharmasambo": [
+"DharmaSambo",
+true,
+"DharmaSambo"
+],
+"dimensionair": [
+"DimensionAir",
+true,
+"DimensionAir"
+],
+"dinopackun": [
+"DinoPackun",
+true,
+"DinoPackun"
+],
+"dinopackunvs2": [
+"DinoPackunVs2",
+true,
+"DinoPackun2"
+],
+"dodoryu": [
+"Dodoryu",
+true,
+"Dodoryu"
+],
+"dodoryuclosedcylinder": [
+"DodoryuClosedCylinder",
+true,
+null
+],
+"dossun": [
+"Dossun",
+true,
+"Dossun"
+],
+"dragonheadflower": [
+"DragonHeadFlower",
+true,
+"DragonHeadFlower"
+],
+"drainpipebubblea": [
+"DrainPipeBubbleA",
+true,
+null
+],
+"drainpipebubbleb": [
+"DrainPipeBubbleB",
+true,
+null
+],
+"driftwood": [
+"DriftWood",
+true,
+"DriftWood"
+],
+"dropofwatercore": [
+"DropOfWaterCore",
+true,
+"DropOfWaterCore"
+],
+"earthenpipe": [
+"EarthenPipe",
+true,
+"EarthenPipe"
+],
+"earthenpipeinwater": [
+"EarthenPipeInWater",
+true,
+"EarthenPipe"
+],
+"effectcylinder": [
+"EffectCylinder",
+true,
+null
+],
+"effectobjsample": [
+"EffectObjSample",
+true,
+null
+],
+"effectteresa": [
+"EffectTeresa",
+true,
+null
+],
+"effectticol": [
+"EffectTicoL",
+true,
+null
+],
+"effectticos": [
+"EffectTicoS",
+true,
+null
+],
+"electricball": [
+"ElectricBall",
+true,
+"ElectricBall"
+],
+"electricbazooka": [
+"ElectricBazooka",
+true,
+"ElectricBazooka"
+],
+"electricrail": [
+"ElectricRail",
+true,
+"ElectricRail"
+],
+"electricrailmoving": [
+"ElectricRailMoving",
+true,
+"ElectricRailMoving"
+],
+"exterminationcheckerkuribo": [
+"ExterminationCheckerKuribo",
+true,
+"Kuribo"
+],
+"exterminationkuribokeyswitch": [
+"ExterminationKuriboKeySwitch",
+true,
+"Kuribo"
+],
+"exterminationmeramera": [
+"ExterminationMeramera",
+true,
+"Meramera"
+],
+"exterminationskeletalfishbaby": [
+"ExterminationSkeletalFishBaby",
+true,
+"SnakeFish"
+],
+"extrawallcheckarea": [
+"ExtraWallCheckArea",
+true,
+null
+],
+"extrawallcheckcylinder": [
+"ExtraWallCheckCylinder",
+true,
+null
+],
+"eyebeamer": [
+"EyeBeamer",
+true,
+"EyeBeamer"
+],
+"falldownbridge": [
+"FallDownBridge",
+true,
+"FallDownBridge"
+],
+"fallgreenleaf": [
+"FallGreenLeaf",
+true,
+null
+],
+"fallingsmallrock": [
+"FallingSmallRock",
+true,
+null
+],
+"falloutfielddraw": [
+"FallOutFieldDraw",
+true,
+null
+],
+"fallredleaf": [
+"FallRedLeaf",
+true,
+null
+],
+"fallscube": [
+"FallsCube",
+true,
+null
+],
+"famicommariosky": [
+"FamicomMarioSky",
+true,
+"FamicomMarioSky"
+],
+"fileselector": [
+"FileSelector",
+true,
+null
+],
+"fineair": [
+"FineAir",
+true,
+"FineAir"
+],
+"fireballbeamkameck": [
+"FireBallBeamKameck",
+true,
+"Kameck"
+],
+"firebar": [
+"FireBar",
+true,
+"FireBarCore"
+],
+"firebubble": [
+"FireBubble",
+true,
+"FireBubble"
+],
+"firepressure": [
+"FirePressure",
+true,
+"FirePressure"
+],
+"firepressureradiate": [
+"FirePressureRadiate",
+true,
+"FirePressure"
+],
+"fireworksa": [
+"FireworksA",
+true,
+null
+],
+"fishgroupa": [
+"FishGroupA",
+true,
+"FishA"
+],
+"fishgroupb": [
+"FishGroupB",
+true,
+"FishB"
+],
+"fishgroupc": [
+"FishGroupC",
+true,
+"FishC"
+],
+"fishgroupd": [
+"FishGroupD",
+true,
+"FishD"
+],
+"fishgroupe": [
+"FishGroupE",
+true,
+"FishE"
+],
+"fishgroupf": [
+"FishGroupF",
+true,
+"FishF"
+],
+"flag": [
+"Flag",
+true,
+"Flag"
+],
+"flagkoopaa": [
+"FlagKoopaA",
+true,
+"FlagKoopaA"
+],
+"flagkoopab": [
+"FlagKoopaB",
+true,
+"FlagKoopaB"
+],
+"flagkoopacastle": [
+"FlagKoopaCastle",
+true,
+"FlagKoopaCastle"
+],
+"flagpeachcastlea": [
+"FlagPeachCastleA",
+true,
+"FlagPeachCastleA"
+],
+"flagpeachcastleb": [
+"FlagPeachCastleB",
+true,
+"FlagPeachCastleB"
+],
+"flagpeachcastlec": [
+"FlagPeachCastleC",
+true,
+"FlagPeachCastleC"
+],
+"flagracea": [
+"FlagRaceA",
+true,
+"FlagRaceA"
+],
+"flagsurfing": [
+"FlagSurfing",
+true,
+"FlagSurfing"
+],
+"flagtamakoro": [
+"FlagTamakoro",
+true,
+"FlagTamakoro"
+],
+"flamegun": [
+"FlameGun",
+true,
+"FlameGun"
+],
+"flexiblesandplanetpartsa": [
+"FlexibleSandPlanetPartsA",
+true,
+"FlexibleSandPlanetPartsA"
+],
+"flippanel": [
+"FlipPanel",
+true,
+"FlipPanel"
+],
+"flippanelframe": [
+"FlipPanelFrame",
+true,
+"FlipPanelFrame"
+],
+"flippanelobserver": [
+"FlipPanelObserver",
+true,
+null
+],
+"flippanelreverse": [
+"FlipPanelReverse",
+true,
+"FlipPanelReverse"
+],
+"floaterlandpartsframe": [
+"FloaterLandPartsFrame",
+true,
+"FloaterLandPartsFrame"
+],
+"floaterotakingfloatera": [
+"FloaterOtakingFloaterA",
+true,
+"FloaterOtakingFloaterA"
+],
+"flowerbluegroup": [
+"FlowerBlueGroup",
+true,
+"FlowerBlue"
+],
+"flowergroup": [
+"FlowerGroup",
+true,
+"Flower"
+],
+"fluff": [
+"Fluff",
+true,
+"Fluff"
+],
+"fluffwind": [
+"FluffWind",
+true,
+null
+],
+"forbidjumpcube": [
+"ForbidJumpCube",
+true,
+null
+],
+"forbidtrianglejumpcube": [
+"ForbidTriangleJumpCube",
+true,
+null
+],
+"forbidwatersearchcube": [
+"ForbidWaterSearchCube",
+true,
+null
+],
+"forestappearstepa": [
+"ForestAppearStepA",
+true,
+"ForestAppearStepA"
+],
+"forestbarricaderocka": [
+"ForestBarricadeRockA",
+true,
+"ForestBarricadeRockA"
+],
+"foresthomebridge": [
+"ForestHomeBridge",
+true,
+"ForestHomeBridge"
+],
+"foresthomegate": [
+"ForestHomeGate",
+true,
+"ForestHomeGate"
+],
+"foresthomepartstree": [
+"ForestHomePartsTree",
+true,
+"ForestHomePartsTree"
+],
+"foresthomepartstreetower": [
+"ForestHomePartsTreeTower",
+true,
+"ForestHomePartsTreeTower"
+],
+"forestnarrowstepa": [
+"ForestNarrowStepA",
+true,
+"ForestNarrowStepA"
+],
+"forestobstaclewooda": [
+"ForestObstacleWoodA",
+true,
+"ForestObstacleWoodA"
+],
+"forestpoihanafencea": [
+"ForestPoihanaFenceA",
+true,
+"ForestPoihanaFenceA"
+],
+"forestpoihanafenceb": [
+"ForestPoihanaFenceB",
+true,
+"ForestPoihanaFenceB"
+],
+"forestwaterfalll": [
+"ForestWaterfallL",
+true,
+null
+],
+"forestwaterfalls": [
+"ForestWaterfallS",
+true,
+null
+],
+"forestwoodcover": [
+"ForestWoodCover",
+true,
+"ForestWoodCover"
+],
+"fountain": [
+"Fountain",
+true,
+null
+],
+"fountainbig": [
+"FountainBig",
+true,
+"FountainBig"
+],
+"galaxysky": [
+"GalaxySky",
+true,
+"GalaxySky"
+],
+"gcapturetarget": [
+"GCaptureTarget",
+true,
+"GCaptureTarget"
+],
+"gesso": [
+"Gesso",
+true,
+"Gesso"
+],
+"ghostplayer": [
+"GhostPlayer",
+true,
+null
+],
+"ghostshipbrokenhead": [
+"GhostShipBrokenHead",
+true,
+"GhostShipBrokenHead"
+],
+"ghostshipcaveclosedrocka": [
+"GhostShipCaveClosedRockA",
+true,
+"GhostShipCaveClosedRockA"
+],
+"ghostshipcavemovegrounda": [
+"GhostShipCaveMoveGroundA",
+true,
+"GhostShipCaveMoveGroundA"
+],
+"ghostshipcavemovegroundb": [
+"GhostShipCaveMoveGroundB",
+true,
+"GhostShipCaveMoveGroundB"
+],
+"ghostshipcavepipecollision": [
+"GhostShipCavePipeCollision",
+true,
+"GhostShipCavePipeCollision"
+],
+"glaringlightareacylinder": [
+"GlaringLightAreaCylinder",
+true,
+null
+],
+"glassbottletall": [
+"GlassBottleTall",
+true,
+"GlassBottleTall"
+],
+"globalconegravity": [
+"GlobalConeGravity",
+true,
+null
+],
+"globalcubegravity": [
+"GlobalCubeGravity",
+true,
+null
+],
+"globaldiskgravity": [
+"GlobalDiskGravity",
+true,
+null
+],
+"globaldisktorusgravity": [
+"GlobalDiskTorusGravity",
+true,
+null
+],
+"globalplanegravity": [
+"GlobalPlaneGravity",
+true,
+null
+],
+"globalplanegravityinbox": [
+"GlobalPlaneGravityInBox",
+true,
+null
+],
+"globalplanegravityincylinder": [
+"GlobalPlaneGravityInCylinder",
+true,
+null
+],
+"globalpointgravity": [
+"GlobalPointGravity",
+true,
+null
+],
+"globalsegmentgravity": [
+"GlobalSegmentGravity",
+true,
+null
+],
+"globalwiregravity": [
+"GlobalWireGravity",
+true,
+null
+],
+"goldenturtle": [
+"GoldenTurtle",
+true,
+"KouraShine"
+],
+"grandstar": [
+"GrandStar",
+true,
+"GrandStar"
+],
+"grandstarreturndemostarter": [
+"GrandStarReturnDemoStarter",
+true,
+"GrandStar"
+],
+"gravitydust": [
+"GravityDust",
+true,
+null
+],
+"gravitylighta": [
+"GravityLightA",
+true,
+"GravityLightA"
+],
+"gravitylightroad": [
+"GravityLightRoad",
+true,
+"GravityLightRoad"
+],
+"greenplanetorbitsky": [
+"GreenPlanetOrbitSky",
+true,
+"GreenPlanetOrbitSky"
+],
+"groupswitchwatcher": [
+"GroupSwitchWatcher",
+true,
+null
+],
+"halfgalaxysky": [
+"HalfGalaxySky",
+true,
+"HalfGalaxySky"
+],
+"hammerheadpackun": [
+"HammerHeadPackun",
+true,
+"PackunFlower"
+],
+"hanachan": [
+"Hanachan",
+true,
+"HanachanHead"
+],
+"hazecube": [
+"HazeCube",
+true,
+null
+],
+"heavenlybeachtimerstepa": [
+"HeavenlyBeachTimerStepA",
+true,
+"HeavenlyBeachTimerStepA"
+],
+"heavenlybeachtimerstepb": [
+"HeavenlyBeachTimerStepB",
+true,
+"HeavenlyBeachTimerStepB"
+],
+"heavenlybeachtoprock": [
+"HeavenlyBeachTopRock",
+true,
+"HeavenlyBeachTopRock"
+],
+"heavenlybeachunderrock": [
+"HeavenlyBeachUnderRock",
+true,
+"HeavenlyBeachUnderRock"
+],
+"heavensdoorappearstepa": [
+"HeavensDoorAppearStepA",
+true,
+"HeavensDoorAppearStepA"
+],
+"heavensdoorappearstepaafter": [
+"HeavensDoorAppearStepAAfter",
+true,
+"HeavensDoorAppearStepAAfter"
+],
+"heavensdoorflowera": [
+"HeavensDoorFlowerA",
+true,
+"HeavensDoorFlowerA"
+],
+"heavensdoorhousedoor": [
+"HeavensDoorHouseDoor",
+true,
+"HeavensDoorHouseDoor"
+],
+"heavensdoorinsidecage": [
+"HeavensDoorInsideCage",
+true,
+"HeavensDoorInsideCage"
+],
+"heavensdoorinsideplanetpartsa": [
+"HeavensDoorInsidePlanetPartsA",
+true,
+"HeavensDoorInsidePlanetPartsA"
+],
+"heavensdoorinsiderotatepartsa": [
+"HeavensDoorInsideRotatePartsA",
+true,
+"HeavensDoorInsideRotatePartsA"
+],
+"heavensdoorinsiderotatepartsb": [
+"HeavensDoorInsideRotatePartsB",
+true,
+"HeavensDoorInsideRotatePartsB"
+],
+"heavensdoorinsiderotatepartsc": [
+"HeavensDoorInsideRotatePartsC",
+true,
+"HeavensDoorInsideRotatePartsC"
+],
+"heavensdoormiddlerotatepartsa": [
+"HeavensDoorMiddleRotatePartsA",
+true,
+"HeavensDoorMiddleRotatePartsA"
+],
+"heavensdoormiddlerotatepartsb": [
+"HeavensDoorMiddleRotatePartsB",
+true,
+"HeavensDoorMiddleRotatePartsB"
+],
+"heavysteeringcube": [
+"HeavySteeringCube",
+true,
+null
+],
+"hellballguidepartsa": [
+"HellBallGuidePartsA",
+true,
+"HellBallGuidePartsA"
+],
+"hellballrotatepartsa": [
+"HellBallRotatePartsA",
+true,
+"HellBallRotatePartsA"
+],
+"hellballrotatepartsb": [
+"HellBallRotatePartsB",
+true,
+"HellBallRotatePartsB"
+],
+"hellballrotatepartsc": [
+"HellBallRotatePartsC",
+true,
+"HellBallRotatePartsC"
+],
+"hellballrotatepartsd": [
+"HellBallRotatePartsD",
+true,
+"HellBallRotatePartsD"
+],
+"hellballrotatepartse": [
+"HellBallRotatePartsE",
+true,
+"HellBallRotatePartsE"
+],
+"hellballrotatepartsf": [
+"HellBallRotatePartsF",
+true,
+"HellBallRotatePartsF"
+],
+"hellballrotatepartsg": [
+"HellBallRotatePartsG",
+true,
+"HellBallRotatePartsG"
+],
+"hipdroprock": [
+"HipDropRock",
+true,
+"HipDropRock"
+],
+"hipdropswitch": [
+"HipDropSwitch",
+true,
+"HipDropSwitch"
+],
+"hipdroptimerswitch": [
+"HipDropTimerSwitch",
+true,
+"HipDropTimerSwitch"
+],
+"hitwalltimerswitch": [
+"HitWallTimerSwitch",
+true,
+"HitWallTimerSwitch"
+],
+"holebeltconveyerpartsa": [
+"HoleBeltConveyerPartsA",
+true,
+"HoleBeltConveyerPartsA"
+],
+"holebeltconveyerpartsb": [
+"HoleBeltConveyerPartsB",
+true,
+"HoleBeltConveyerPartsB"
+],
+"holebeltconveyerpartsc": [
+"HoleBeltConveyerPartsC",
+true,
+"HoleBeltConveyerPartsC"
+],
+"holebeltconveyerpartsd": [
+"HoleBeltConveyerPartsD",
+true,
+"HoleBeltConveyerPartsD"
+],
+"holebeltconveyerpartse": [
+"HoleBeltConveyerPartsE",
+true,
+"HoleBeltConveyerPartsE"
+],
+"holebeltconveyerpartsf": [
+"HoleBeltConveyerPartsF",
+true,
+"HoleBeltConveyerPartsF"
+],
+"holebeltconveyerpartsg": [
+"HoleBeltConveyerPartsG",
+true,
+"HoleBeltConveyerPartsG"
+],
+"holebeltconveyerpartsh": [
+"HoleBeltConveyerPartsH",
+true,
+"HoleBeltConveyerPartsH"
+],
+"holedeathsandmovestepa": [
+"HoleDeathSandMoveStepA",
+true,
+"HoleDeathSandMoveStepA"
+],
+"homeair": [
+"HomeAir",
+true,
+"HomeAir"
+],
+"homingkiller": [
+"HomingKiller",
+true,
+"HomingKiller"
+],
+"honeybee": [
+"HoneyBee",
+true,
+"HoneyBee"
+],
+"honeyqueen": [
+"HoneyQueen",
+true,
+"HoneyQueen"
+],
+"honeyqueenleafa": [
+"HoneyQueenLeafA",
+true,
+"HoneyQueenLeafA"
+],
+"hopperbeltconveyermovepartsa": [
+"HopperBeltConveyerMovePartsA",
+true,
+"HopperBeltConveyerMovePartsA"
+],
+"hopperbeltconveyerrotatepartsa": [
+"HopperBeltConveyerRotatePartsA",
+true,
+"HopperBeltConveyerRotatePartsA"
+],
+"hugebattleshipplanetentrance": [
+"HugeBattleShipPlanetEntrance",
+true,
+"HugeBattleShipPlanetEntrance"
+],
+"icelavaislandicemovablestepa": [
+"IceLavaIslandIceMovableStepA",
+true,
+"IceLavaIslandIceMovableStepA"
+],
+"icelavaislandlavamovablestepa": [
+"IceLavaIslandLavaMovableStepA",
+true,
+"IceLavaIslandLavaMovableStepA"
+],
+"icelavaislandsnowstepa": [
+"IceLavaIslandSnowStepA",
+true,
+"IceLavaIslandSnowStepA"
+],
+"icelayerbreak": [
+"IceLayerBreak",
+true,
+null
+],
+"icemeramera": [
+"IceMeramera",
+true,
+"IceMeramera"
+],
+"icemerameraking": [
+"IceMerameraKing",
+true,
+"IceMerameraKing"
+],
+"icemountainfloatera": [
+"IceMountainFloaterA",
+true,
+"IceMountainFloaterA"
+],
+"icemountainseesawnoslipa": [
+"IceMountainSeesawNoSlipA",
+true,
+"IceMountainSeesawNoSlipA"
+],
+"icemountainseesawslipa": [
+"IceMountainSeesawSlipA",
+true,
+"IceMountainSeesawSlipA"
+],
+"icemountainseesawslipb": [
+"IceMountainSeesawSlipB",
+true,
+"IceMountainSeesawSlipB"
+],
+"icemountainseesawslipc": [
+"IceMountainSeesawSlipC",
+true,
+"IceMountainSeesawSlipC"
+],
+"icemountainseesawslipd": [
+"IceMountainSeesawSlipD",
+true,
+"IceMountainSeesawSlipD"
+],
+"iceplanetlight": [
+"IcePlanetLight",
+true,
+null
+],
+"iceringbumpypartsa": [
+"IceRingBumpyPartsA",
+true,
+"IceRingBumpyPartsA"
+],
+"icesliproad": [
+"IceSlipRoad",
+true,
+"IceSlipRoad"
+],
+"iceupdownshutterdoora": [
+"IceUpDownShutterDoorA",
+true,
+"IceUpDownShutterDoorA"
+],
+"icevolcanoappearstepa": [
+"IceVolcanoAppearStepA",
+true,
+"IceVolcanoAppearStepA"
+],
+"icevolcanoappearstepb": [
+"IceVolcanoAppearStepB",
+true,
+"IceVolcanoAppearStepB"
+],
+"icevolcanobalancestepa": [
+"IceVolcanoBalanceStepA",
+true,
+"IceVolcanoBalanceStepA"
+],
+"icevolcanobalancestepb": [
+"IceVolcanoBalanceStepB",
+true,
+"IceVolcanoBalanceStepB"
+],
+"icevolcanoclimbingwall": [
+"IceVolcanoClimbingWall",
+true,
+"IceVolcanoClimbingWall"
+],
+"icevolcanofloatera": [
+"IceVolcanoFloaterA",
+true,
+"IceVolcanoFloaterA"
+],
+"icevolcanofloaterb": [
+"IceVolcanoFloaterB",
+true,
+"IceVolcanoFloaterB"
+],
+"icevolcanomovestepa": [
+"IceVolcanoMoveStepA",
+true,
+"IceVolcanoMoveStepA"
+],
+"icewaterupdownparts": [
+"IceWaterUpDownParts",
+true,
+"IceWaterUpDownParts"
+],
+"iciclerock": [
+"IcicleRock",
+true,
+"IcicleRock"
+],
+"iciclerocklight": [
+"IcicleRockLight",
+true,
+null
+],
+"invisiblewall10x10": [
+"InvisibleWall10x10",
+true,
+"InvisibleWall10x10"
+],
+"invisiblewall10x20": [
+"InvisibleWall10x20",
+true,
+"InvisibleWall10x20"
+],
+"invisiblewallbattleshipa": [
+"InvisibleWallBattleShipA",
+true,
+"InvisibleWallBattleShipA"
+],
+"invisiblewallgcapture10x10": [
+"InvisibleWallGCapture10x10",
+true,
+"InvisibleWallGCapture10x10"
+],
+"invisiblewallgcapture10x20": [
+"InvisibleWallGCapture10x20",
+true,
+"InvisibleWallGCapture10x20"
+],
+"invisiblewalljump10x10": [
+"InvisibleWallJump10x10",
+true,
+"InvisibleWallJump10x10"
+],
+"invisiblewalljump10x20": [
+"InvisibleWallJump10x20",
+true,
+"InvisibleWallJump10x20"
+],
+"invisiblewaterfall": [
+"InvisibleWaterfall",
+true,
+"InvisibleWaterfall"
+],
+"invisiblewaterfalltwinfalllake": [
+"InvisibleWaterfallTwinFallLake",
+true,
+"InvisibleWaterfallTwinFallLake"
+],
+"ironcannonlauncher": [
+"IronCannonLauncher",
+true,
+"IronCannonLauncher"
+],
+"ironcannonlauncherpoint": [
+"IronCannonLauncherPoint",
+true,
+null
+],
+"itemappearstonespindriver": [
+"ItemAppearStoneSpinDriver",
+true,
+"ItemAppearStoneSpinDriver"
+],
+"itemblockswitch": [
+"ItemBlockSwitch",
+true,
+"CoinBlock"
+],
+"itembubble": [
+"ItemBubble",
+true,
+"ItemBubble"
+],
+"jellyfish": [
+"Jellyfish",
+true,
+"Jellyfish"
+],
+"jellyfishelectric": [
+"JellyfishElectric",
+true,
+"JellyfishElectric"
+],
+"jetturtle": [
+"JetTurtle",
+true,
+"Koura"
+],
+"jiraira": [
+"Jiraira",
+true,
+"Jiraira"
+],
+"jumpbeamer": [
+"JumpBeamer",
+true,
+"JumpBeamerBody"
+],
+"jumpbranch": [
+"JumpBranch",
+true,
+"JumpBranch"
+],
+"jumpguarder": [
+"JumpGuarder",
+true,
+"JumpGuarder"
+],
+"jumphole": [
+"JumpHole",
+true,
+"JumpHole"
+],
+"jumpspider": [
+"JumpSpider",
+true,
+"JumpSpider"
+],
+"jumpstand": [
+"JumpStand",
+true,
+"JumpStand"
+],
+"kabokuri": [
+"Kabokuri",
+true,
+"Kabokuri"
+],
+"kameckship": [
+"KameckShip",
+true,
+"KameckShip"
+],
+"kameckshiplv1": [
+"KameckShipLv1",
+true,
+"KameckShipLv1"
+],
+"kanina": [
+"Kanina",
+true,
+"Kanina"
+],
+"kaninared": [
+"KaninaRed",
+true,
+"KaninaRed"
+],
+"karikari": [
+"Karikari",
+true,
+"Karipon"
+],
+"karon": [
+"Karon",
+true,
+"Karon"
+],
+"keyswitch": [
+"KeySwitch",
+true,
+"KeySwitch"
+],
+"killergunnerdouble": [
+"KillerGunnerDouble",
+true,
+"KillerGunnerDouble"
+],
+"killergunnersingle": [
+"KillerGunnerSingle",
+true,
+"KillerGunnerSingle"
+],
+"killergunnertriple": [
+"KillerGunnerTriple",
+true,
+"KillerGunnerTriple"
+],
+"kinokooneuppicture": [
+"KinokoOneUpPicture",
+true,
+"KinokoOneUpPicture"
+],
+"kinopio": [
+"Kinopio",
+true,
+"Kinopio"
+],
+"kinopioastro": [
+"KinopioAstro",
+true,
+"Kinopio"
+],
+"kiraira": [
+"Kiraira",
+true,
+"Kiraira"
+],
+"kirairarail": [
+"KirairaRail",
+true,
+"Kiraira"
+],
+"koopabattlemapcoinplate": [
+"KoopaBattleMapCoinPlate",
+true,
+"KoopaPlateCoin"
+],
+"koopabattlemapplate": [
+"KoopaBattleMapPlate",
+true,
+"KoopaPlate"
+],
+"koopabattlemapstair": [
+"KoopaBattleMapStair",
+true,
+"KoopaBattleMapStair"
+],
+"koopabattlemapstairbig": [
+"KoopaBattleMapStairBig",
+true,
+"KoopaBattleMapStairBig"
+],
+"koopabattlemapstairturn": [
+"KoopaBattleMapStairTurn",
+true,
+"KoopaBattleMapStairTurn"
+],
+"koopabattlemapstairturnappear": [
+"KoopaBattleMapStairturnAppear",
+true,
+"KoopaBattleMapStairTurn"
+],
+"koopajrkillershipa": [
+"KoopaJrKillerShipA",
+true,
+"KoopaJrKillerShipA"
+],
+"koopajrnormalshipa": [
+"KoopaJrNormalShipA",
+true,
+"KoopaJrNormalShipA"
+],
+"koopajrship": [
+"KoopaJrShip",
+true,
+"KoopaJrShip"
+],
+"koopajrsmallshipa": [
+"KoopaJrSmallShipA",
+true,
+"KoopaJrSmallShipA"
+],
+"koopajrsmallshipaguidepoint": [
+"KoopaJrSmallShipAGuidePoint",
+true,
+"KoopaJrSmallShipAGuidePoint"
+],
+"koopapowerupswitch": [
+"KoopaPowerUpSwitch",
+true,
+null
+],
+"kooparestartervs3": [
+"KoopaRestarterVs3",
+true,
+null
+],
+"koopashipa": [
+"KoopaShipA",
+true,
+"KoopaShipA"
+],
+"koopashipb": [
+"KoopaShipB",
+true,
+"KoopaShipB"
+],
+"koopashipc": [
+"KoopaShipC",
+true,
+"KoopaShipC"
+],
+"koopashipd": [
+"KoopaShipD",
+true,
+"KoopaShipD"
+],
+"koopashipe": [
+"KoopaShipE",
+true,
+"KoopaShipE"
+],
+"koopashipmanholecover": [
+"KoopaShipManholeCover",
+true,
+"KoopaShipManholeCover"
+],
+"koopashipseesawstep": [
+"KoopaShipSeesawStep",
+true,
+"KoopaShipSeesawStep"
+],
+"koopastatue": [
+"KoopaStatue",
+true,
+"KoopaStatue"
+],
+"koopaswitchkeeper": [
+"KoopaSwitchKeeper",
+true,
+null
+],
+"koopaviewswitchkeeper": [
+"KoopaViewSwitchKeeper",
+true,
+null
+],
+"koopavs1": [
+"KoopaVs1",
+true,
+"Koopa"
+],
+"koopavs1partsbattlestage": [
+"KoopaVS1PartsBattleStage",
+true,
+"KoopaVS1PartsBattleStage"
+],
+"koopavs1partsmovestepa": [
+"KoopaVS1PartsMoveStepA",
+true,
+"KoopaVS1PartsMoveStepA"
+],
+"koopavs1partsmovestepb": [
+"KoopaVS1PartsMoveStepB",
+true,
+"KoopaVS1PartsMoveStepB"
+],
+"koopavs1partsreversegroad": [
+"KoopaVS1PartsReverseGRoad",
+true,
+"KoopaVS1PartsReverseGRoad"
+],
+"koopavs1partsrotatemovestepa": [
+"KoopaVS1PartsRotateMoveStepA",
+true,
+"KoopaVS1PartsRotateMoveStepA"
+],
+"koopavs1partsrotatemovestepb": [
+"KoopaVS1PartsRotateMoveStepB",
+true,
+"KoopaVS1PartsRotateMoveStepB"
+],
+"koopavs1partsspiralroad": [
+"KoopaVS1PartsSpiralRoad",
+true,
+"KoopaVS1PartsSpiralRoad"
+],
+"koopavs1partsstairroad": [
+"KoopaVS1PartsStairRoad",
+true,
+"KoopaVS1PartsStairRoad"
+],
+"koopavs1sky": [
+"KoopaVS1Sky",
+true,
+"KoopaVS1Sky"
+],
+"koopavs2": [
+"KoopaVs2",
+true,
+"Koopa"
+],
+"koopavs2parts2dmovestepbara": [
+"KoopaVS2Parts2DMoveStepBarA",
+true,
+"KoopaVS2Parts2DMoveStepBarA"
+],
+"koopavs2parts2dmovestepbarb": [
+"KoopaVS2Parts2DMoveStepBarB",
+true,
+"KoopaVS2Parts2DMoveStepBarB"
+],
+"koopavs2parts2dmovestepconvex": [
+"KoopaVS2Parts2DMoveStepConvex",
+true,
+"KoopaVS2Parts2DMoveStepConvex"
+],
+"koopavs2parts2dmovestepcross": [
+"KoopaVS2Parts2DMoveStepCross",
+true,
+"KoopaVS2Parts2DMoveStepCross"
+],
+"koopavs2parts2dmovesteplshape": [
+"KoopaVS2Parts2DMoveStepLShape",
+true,
+"KoopaVS2Parts2DMoveStepLShape"
+],
+"koopavs2parts2dmovestepsbarb": [
+"KoopaVS2Parts2DMoveStepSBarB",
+true,
+"KoopaVS2Parts2DMoveStepSBarB"
+],
+"koopavs2parts2drailguidea": [
+"KoopaVS2Parts2DRailGuideA",
+true,
+"KoopaVS2Parts2DRailGuideA"
+],
+"koopavs2partsclipareadisplaya": [
+"KoopaVS2PartsClipAreaDisplayA",
+true,
+"KoopaVS2PartsClipAreaDisplayA"
+],
+"koopavs2partsdarkmattera": [
+"KoopaVS2PartsDarkMatterA",
+true,
+"KoopaVS2PartsDarkMatterA"
+],
+"koopavs2partsdarkmatterb": [
+"KoopaVS2PartsDarkMatterB",
+true,
+"KoopaVS2PartsDarkMatterB"
+],
+"koopavs2partsdarkmatterc": [
+"KoopaVS2PartsDarkMatterC",
+true,
+"KoopaVS2PartsDarkMatterC"
+],
+"koopavs2partsdarkmatterd": [
+"KoopaVS2PartsDarkMatterD",
+true,
+"KoopaVS2PartsDarkMatterD"
+],
+"koopavs2partsdarkmattere": [
+"KoopaVS2PartsDarkMatterE",
+true,
+"KoopaVS2PartsDarkMatterE"
+],
+"koopavs2partsjoinedmoveclip": [
+"KoopaVS2PartsJoinedMoveClip",
+true,
+"KoopaVS2PartsJoinedMoveClip"
+],
+"koopavs2partsjoinedmovestep": [
+"KoopaVS2PartsJoinedMoveStep",
+true,
+"KoopaVS2PartsJoinedMoveStep"
+],
+"koopavs2partsrestclipc": [
+"KoopaVS2PartsRestClipC",
+true,
+"KoopaVS2PartsRestClipC"
+],
+"koopavs2partsreststepa": [
+"KoopaVS2PartsRestStepA",
+true,
+"KoopaVS2PartsRestStepA"
+],
+"koopavs2partsreststepb": [
+"KoopaVS2PartsRestStepB",
+true,
+"KoopaVS2PartsRestStepB"
+],
+"koopavs2partsreststepc": [
+"KoopaVS2PartsRestStepC",
+true,
+"KoopaVS2PartsRestStepC"
+],
+"koopavs2partsreststepd": [
+"KoopaVS2PartsRestStepD",
+true,
+"KoopaVS2PartsRestStepD"
+],
+"koopavs2partsreststepe": [
+"KoopaVS2PartsRestStepE",
+true,
+"KoopaVS2PartsRestStepE"
+],
+"koopavs2partsreststepf": [
+"KoopaVS2PartsRestStepF",
+true,
+"KoopaVS2PartsRestStepF"
+],
+"koopavs2partsreststepg": [
+"KoopaVS2PartsRestStepG",
+true,
+"KoopaVS2PartsRestStepG"
+],
+"koopavs2partsreversegroada": [
+"KoopaVS2PartsReverseGRoadA",
+true,
+"KoopaVS2PartsReverseGRoadA"
+],
+"koopavs2partsreversegroadb": [
+"KoopaVS2PartsReverseGRoadB",
+true,
+"KoopaVS2PartsReverseGRoadB"
+],
+"koopavs2partsrollingstep": [
+"KoopaVS2PartsRollingStep",
+true,
+"KoopaVS2PartsRollingStep"
+],
+"koopavs2partssquaremoveclipa": [
+"KoopaVS2PartsSquareMoveClipA",
+true,
+"KoopaVS2PartsSquareMoveClipA"
+],
+"koopavs2partssquaremoveclipb": [
+"KoopaVS2PartsSquareMoveClipB",
+true,
+"KoopaVS2PartsSquareMoveClipB"
+],
+"koopavs2partssquaremovestepa": [
+"KoopaVS2PartsSquareMoveStepA",
+true,
+"KoopaVS2PartsSquareMoveStepA"
+],
+"koopavs2partssquaremovestepb": [
+"KoopaVS2PartsSquareMoveStepB",
+true,
+"KoopaVS2PartsSquareMoveStepB"
+],
+"koopavs2partsstairbig": [
+"KoopaVS2PartsStairBig",
+true,
+"KoopaVS2PartsStairBig"
+],
+"koopavs2partsstartmovestepa": [
+"KoopaVS2PartsStartMoveStepA",
+true,
+"KoopaVS2PartsStartMoveStepA"
+],
+"koopavs2partsstartmovestepb": [
+"KoopaVS2PartsStartMoveStepB",
+true,
+"KoopaVS2PartsStartMoveStepB"
+],
+"koopavs2partsstartmovestepc": [
+"KoopaVS2PartsStartMoveStepC",
+true,
+"KoopaVS2PartsStartMoveStepC"
+],
+"koopavs2partsstartreststep": [
+"KoopaVS2PartsStartRestStep",
+true,
+"KoopaVS2PartsStartRestStep"
+],
+"koopavs2sky": [
+"KoopaVS2Sky",
+true,
+"KoopaVS2Sky"
+],
+"koopavs3": [
+"KoopaVs3",
+true,
+"Koopa"
+],
+"koopavs3parts2dwalla": [
+"KoopaVS3Parts2DWallA",
+true,
+"KoopaVS3Parts2DWallA"
+],
+"koopavs3rotatestepa": [
+"KoopaVS3RotateStepA",
+true,
+"KoopaVS3RotateStepA"
+],
+"koopavs3rotatestepb": [
+"KoopaVS3RotateStepB",
+true,
+"KoopaVS3RotateStepB"
+],
+"koopavs3rotatestepd": [
+"KoopaVS3RotateStepD",
+true,
+"KoopaVS3RotateStepD"
+],
+"koopavs3rotatestepsa": [
+"KoopaVS3RotateStepsA",
+true,
+"KoopaVS3RotateStepsA"
+],
+"kotebug": [
+"KoteBug",
+true,
+"KoteBug"
+],
+"kuribo": [
+"Kuribo",
+true,
+"Kuribo"
+],
+"kuribochief": [
+"KuriboChief",
+true,
+"KuriboChief"
+],
+"kuribomini": [
+"KuriboMini",
+true,
+"KuriboMini"
+],
+"largechain": [
+"LargeChain",
+true,
+"LargeChain"
+],
+"lavaballrisingplanetlava": [
+"LavaBallRisingPlanetLava",
+true,
+"LavaBallRisingPlanetLava"
+],
+"lavablackufo": [
+"LavaBlackUFO",
+true,
+"LavaBlackUFO"
+],
+"lavabreakbridge": [
+"LavaBreakBridge",
+true,
+"LavaBreakBridge"
+],
+"lavabreakcolumn": [
+"LavaBreakColumn",
+true,
+"LavaBreakColumn"
+],
+"lavabreakrocka": [
+"LavaBreakRockA",
+true,
+"LavaBreakRockA"
+],
+"lavabreakrockb": [
+"LavaBreakRockB",
+true,
+"LavaBreakRockB"
+],
+"lavabreakrockc": [
+"LavaBreakRockC",
+true,
+"LavaBreakRockC"
+],
+"lavabreakrockd": [
+"LavaBreakRockD",
+true,
+"LavaBreakRockD"
+],
+"lavafalldowncolumna": [
+"LavaFallDownColumnA",
+true,
+"LavaFallDownColumnA"
+],
+"lavafalldowncolumnb": [
+"LavaFallDownColumnB",
+true,
+"LavaFallDownColumnB"
+],
+"lavafloatingstepa": [
+"LavaFloatingStepA",
+true,
+"LavaFloatingStepA"
+],
+"lavafloatingstepb": [
+"LavaFloatingStepB",
+true,
+"LavaFloatingStepB"
+],
+"lavafloatingstepc": [
+"LavaFloatingStepC",
+true,
+"LavaFloatingStepC"
+],
+"lavafloatingstepd": [
+"LavaFloatingStepD",
+true,
+"LavaFloatingStepD"
+],
+"lavageyser": [
+"LavaGeyser",
+true,
+"LavaGeyser"
+],
+"lavahomefloaterb": [
+"LavaHomeFloaterB",
+true,
+"LavaHomeFloaterB"
+],
+"lavahomeseesaw": [
+"LavaHomeSeesaw",
+true,
+"LavaHomeSeesaw"
+],
+"lavahomevolcanofallingrock": [
+"LavaHomeVolcanoFallingRock",
+true,
+null
+],
+"lavahomevolcanoflow": [
+"LavaHomeVolcanoFlow",
+true,
+"LavaHomeVolcanoFlow"
+],
+"lavahomevolcanoinnerflow": [
+"LavaHomeVolcanoInnerFlow",
+true,
+"LavaHomeVolcanoInnerFlow"
+],
+"lavaobstaclerockhomea": [
+"LavaObstacleRockHomeA",
+true,
+"LavaObstacleRockHomeA"
+],
+"lavaobstaclerockhomeb": [
+"LavaObstacleRockHomeB",
+true,
+"LavaObstacleRockHomeB"
+],
+"lavaobstaclerockshell": [
+"LavaObstacleRockShell",
+true,
+"LavaObstacleRockShell"
+],
+"lavaprominence": [
+"LavaProminence",
+true,
+"LavaProminence"
+],
+"lavaprominenceenvironment": [
+"LavaProminenceEnvironment",
+true,
+"LavaProminenceEnvironment"
+],
+"lavaprominencetriple": [
+"LavaProminenceTriple",
+true,
+"LavaProminenceTriple"
+],
+"lavaprominencewithoutshadow": [
+"LavaProminenceWithoutShadow",
+true,
+"LavaProminence"
+],
+"lavarotateplanetstartstep": [
+"LavaRotatePlanetStartStep",
+true,
+"LavaRotatePlanetStartStep"
+],
+"lavarotatestepsrotatepartsa": [
+"LavaRotateStepsRotatePartsA",
+true,
+"LavaRotateStepsRotatePartsA"
+],
+"lavarotatestepsrotatepartsb": [
+"LavaRotateStepsRotatePartsB",
+true,
+"LavaRotateStepsRotatePartsB"
+],
+"lavarotatestepsrotatepartsc": [
+"LavaRotateStepsRotatePartsC",
+true,
+"LavaRotateStepsRotatePartsC"
+],
+"lavarotatestepsrotatepartsd": [
+"LavaRotateStepsRotatePartsD",
+true,
+"LavaRotateStepsRotatePartsD"
+],
+"lavashelltower": [
+"LavaShellTower",
+true,
+"LavaShellTower"
+],
+"lavashelltowerstep": [
+"LavaShellTowerStep",
+true,
+"LavaShellTowerStep"
+],
+"lavaspacesticka": [
+"LavaSpaceStickA",
+true,
+"LavaSpaceStickA"
+],
+"lavaspacestickb": [
+"LavaSpaceStickB",
+true,
+"LavaSpaceStickB"
+],
+"lavasparksl": [
+"LavaSparksL",
+true,
+null
+],
+"lavasparkss": [
+"LavaSparksS",
+true,
+null
+],
+"lavasteam": [
+"LavaSteam",
+true,
+"LavaSteam"
+],
+"lavastepa": [
+"LavaStepA",
+true,
+"LavaStepA"
+],
+"lavastepb": [
+"LavaStepB",
+true,
+"LavaStepB"
+],
+"lavastepc": [
+"LavaStepC",
+true,
+"LavaStepC"
+],
+"lavastrangerock": [
+"LavaStrangeRock",
+true,
+"LavaStrangeRock"
+],
+"lavastrangerockl": [
+"LavaStrangeRockL",
+true,
+"LavaStrangeRockL"
+],
+"lavastrangerocktable": [
+"LavaStrangeRockTable",
+true,
+"LavaStrangeRockTable"
+],
+"lavaupdownparts": [
+"LavaUpDownParts",
+true,
+"LavaUpDownParts"
+],
+"lensflarearea": [
+"LensFlareArea",
+true,
+null
+],
+"lightctrlcube": [
+"LightCtrlCube",
+true,
+null
+],
+"lightctrlcylinder": [
+"LightCtrlCylinder",
+true,
+null
+],
+"lotusleaf": [
+"LotusLeaf",
+true,
+"LotusLeaf"
+],
+"luigievent": [
+"LuigiEvent",
+true,
+null
+],
+"luiginpc": [
+"LuigiNPC",
+true,
+null
+],
+"magicbell": [
+"MagicBell",
+true,
+"Bell"
+],
+"magnumkiller": [
+"MagnumKiller",
+true,
+"MagnumKiller"
+],
+"mario": [
+"Mario",
+true,
+null
+],
+"marioactor": [
+"MarioActor",
+true,
+null
+],
+"mariolauncher": [
+"MarioLauncher",
+true,
+"MarioLauncher"
+],
+"mariolauncherattractor": [
+"MarioLauncherAttractor",
+true,
+"MarioLauncherAttractor"
+],
+"mechakoopapartsarmleft": [
+"MechaKoopaPartsArmLeft",
+true,
+"MechaKoopaPartsArmLeft"
+],
+"mechakoopapartsarmright": [
+"MechaKoopaPartsArmRight",
+true,
+"MechaKoopaPartsArmRight"
+],
+"mechakoopapartsbody": [
+"MechaKoopaPartsBody",
+true,
+"MechaKoopaPartsBody"
+],
+"mechakoopapartsbreast": [
+"MechaKoopaPartsBreast",
+true,
+"MechaKoopaPartsBreast"
+],
+"mechakoopapartscaterpillar": [
+"MechaKoopaPartsCaterpillar",
+true,
+"MechaKoopaPartsCaterpillar"
+],
+"mechakoopapartscollar": [
+"MechaKoopaPartsCollar",
+true,
+"MechaKoopaPartsCollar"
+],
+"mechakoopapartshead": [
+"MechaKoopaPartsHead",
+true,
+"MechaKoopaPartsHead"
+],
+"mechakoopapartsmovestepa": [
+"MechaKoopaPartsMoveStepA",
+true,
+"MechaKoopaPartsMoveStepA"
+],
+"mechakoopapartsrollera": [
+"MechaKoopaPartsRollerA",
+true,
+"MechaKoopaPartsRollerA"
+],
+"mechakoopapartswrecka": [
+"MechaKoopaPartsWreckA",
+true,
+"MechaKoopaPartsWreckA"
+],
+"mechanickoopamini": [
+"MechanicKoopaMini",
+true,
+"MechanicKoopaMini"
+],
+"meramera": [
+"Meramera",
+true,
+"Meramera"
+],
+"mercatorcube": [
+"MercatorCube",
+true,
+null
+],
+"messageareacube": [
+"MessageAreaCube",
+true,
+null
+],
+"messageareacylinder": [
+"MessageAreaCylinder",
+true,
+null
+],
+"metbo": [
+"Metbo",
+true,
+"Metbo"
+],
+"meteocontainer": [
+"MeteoContainer",
+true,
+"MeteoContainer"
+],
+"meteorcannon": [
+"MeteorCannon",
+true,
+"MeteorStrike"
+],
+"meteorstrike": [
+"MeteorStrike",
+true,
+"MeteorStrike"
+],
+"meteorstrikeenvironment": [
+"MeteorStrikeEnvironment",
+true,
+"MeteorStrike"
+],
+"milkywaysky": [
+"MilkyWaySky",
+true,
+"MilkyWaySky"
+],
+"minibattleshipgalaxy": [
+"MiniBattleShipGalaxy",
+true,
+null
+],
+"minibreakdownplanetgalaxy": [
+"MiniBreakDownPlanetGalaxy",
+true,
+null
+],
+"minicannonfleetgalaxy": [
+"MiniCannonFleetGalaxy",
+true,
+null
+],
+"minicosmosgardengalaxy": [
+"MiniCosmosGardenGalaxy",
+true,
+null
+],
+"minicubebubbleexlv1galaxy": [
+"MiniCubeBubbleExLv1Galaxy",
+true,
+null
+],
+"minidarkroomgalaxy": [
+"MiniDarkRoomGalaxy",
+true,
+null
+],
+"minieggstargalaxy": [
+"MiniEggStarGalaxy",
+true,
+null
+],
+"minifactorygalaxy": [
+"MiniFactoryGalaxy",
+true,
+null
+],
+"miniflippanelexgalaxy": [
+"MiniFlipPanelExGalaxy",
+true,
+null
+],
+"minifloaterotakinggalaxy": [
+"MiniFloaterOtaKingGalaxy",
+true,
+null
+],
+"miniheavenlybeachgalaxy": [
+"MiniHeavenlyBeachGalaxy",
+true,
+null
+],
+"minihellprominencegalaxy": [
+"MiniHellProminenceGalaxy",
+true,
+null
+],
+"minihoneybeeexgalaxy": [
+"MiniHoneyBeeExGalaxy",
+true,
+null
+],
+"minihoneybeekingdomgalaxy": [
+"MiniHoneyBeeKingdomGalaxy",
+true,
+null
+],
+"miniicevolcanogalaxy": [
+"MiniIceVolcanoGalaxy",
+true,
+null
+],
+"minikoopabattlevs1galaxy": [
+"MiniKoopaBattleVs1Galaxy",
+true,
+null
+],
+"minikoopabattlevs2galaxy": [
+"MiniKoopaBattleVs2Galaxy",
+true,
+null
+],
+"minikoopabattlevs3galaxy": [
+"MiniKoopaBattleVs3Galaxy",
+true,
+null
+],
+"minikoopajrshiplv1galaxy": [
+"MiniKoopaJrShipLv1Galaxy",
+true,
+null
+],
+"minimechakoopapartscage": [
+"MiniMechaKoopaPartsCage",
+true,
+"MiniMechaKoopaPartsCage"
+],
+"minimechakoopapartsfan": [
+"MiniMechaKoopaPartsFan",
+true,
+"MiniMechaKoopaPartsFan"
+],
+"minimechakoopapartsgear": [
+"MiniMechaKoopaPartsGear",
+true,
+"MiniMechaKoopaPartsGear"
+],
+"minimechakoopapartsmovestepa": [
+"MiniMechaKoopaPartsMoveStepA",
+true,
+"MiniMechaKoopaPartsMoveStepA"
+],
+"minioceanfloaterlandgalaxy": [
+"MiniOceanFloaterLandGalaxy",
+true,
+null
+],
+"minioceanphantomcavegalaxy": [
+"MiniOceanPhantomCaveGalaxy",
+true,
+null
+],
+"minioceanringgalaxy": [
+"MiniOceanRingGalaxy",
+true,
+null
+],
+"miniphantomgalaxy": [
+"MiniPhantomGalaxy",
+true,
+null
+],
+"minireversekingdomgalaxy": [
+"MiniReverseKingdomGalaxy",
+true,
+null
+],
+"minisandclockgalaxy": [
+"MiniSandClockGalaxy",
+true,
+null
+],
+"miniskullsharkgalaxy": [
+"MiniSkullSharkGalaxy",
+true,
+null
+],
+"ministardustgalaxy": [
+"MiniStarDustGalaxy",
+true,
+null
+],
+"minisurfinglv1galaxy": [
+"MiniSurfingLv1Galaxy",
+true,
+null
+],
+"minitamakoroexlv1galaxy": [
+"MiniTamakoroExLv1Galaxy",
+true,
+null
+],
+"minitrileglv1galaxy": [
+"MiniTriLegLv1Galaxy",
+true,
+null
+],
+"mirrorareacube": [
+"MirrorAreaCube",
+true,
+null
+],
+"mirrormodelpeachcastle": [
+"MirrorModelPeachCastle",
+true,
+"MirrorModelPeachCastle"
+],
+"mirrormodeltest": [
+"MirrorModelTest",
+true,
+"MirrorModelTest"
+],
+"mirrormodeltwinfalllake": [
+"MirrorModelTwinFallLake",
+true,
+"MirrorModelTwinFallLake"
+],
+"mirrorreflectionpeachcastle": [
+"MirrorReflectionPeachCastle",
+true,
+"MirrorReflectionPeachCastle"
+],
+"mirrorreflectiontest": [
+"MirrorReflectionTest",
+true,
+"MirrorReflectionTest"
+],
+"mirrorreflectiontwinfalllake": [
+"MirrorReflectionTwinFallLake",
+true,
+"MirrorReflectionTwinFallLake"
+],
+"mogu": [
+"Mogu",
+true,
+"Mogu"
+],
+"mogucchi": [
+"Mogucchi",
+true,
+"Mogucchi"
+],
+"mogucchirefuseterritory": [
+"MogucchiRefuseTerritory",
+true,
+null
+],
+"morphitemneobee": [
+"MorphItemNeoBee",
+true,
+"PowerUpBee"
+],
+"morphitemneofire": [
+"MorphItemNeoFire",
+true,
+"PowerupFire"
+],
+"morphitemneofoo": [
+"MorphItemNeoFoo",
+true,
+"PowerupFoo"
+],
+"morphitemneohopper": [
+"MorphItemNeoHopper",
+true,
+"PowerupHopper"
+],
+"morphitemneoice": [
+"MorphItemNeoIce",
+true,
+"PowerupIce"
+],
+"morphitemneoteresa": [
+"MorphItemNeoTeresa",
+true,
+"PowerupTeresa"
+],
+"moviestarter": [
+"MovieStarter",
+true,
+"CinemaSuper"
+],
+"mysterygravityroombridgea": [
+"MysteryGravityRoomBridgeA",
+true,
+"MysteryGravityRoomBridgeA"
+],
+"needleplant": [
+"NeedlePlant",
+true,
+"NeedlePlant"
+],
+"needleplantfly": [
+"NeedlePlantFly",
+true,
+"NeedlePlantFly"
+],
+"nokonokoland": [
+"NokonokoLand",
+true,
+"NokonokoLand"
+],
+"nonsleepcube": [
+"NonSleepCube",
+true,
+null
+],
+"normalmaptestobj": [
+"NormalMapTestObj",
+true,
+"NormalMapTestObj"
+],
+"notefairy": [
+"NoteFairy",
+true,
+null
+],
+"npcsupportrail": [
+"NPCSupportRail",
+true,
+null
+],
+"nutshipfleetbridge": [
+"NutShipFleetBridge",
+true,
+"NutShipFleetBridge"
+],
+"oceanbowl": [
+"OceanBowl",
+true,
+"WaterWave"
+],
+"oceanfloatertowerrotatestepa": [
+"OceanFloaterTowerRotateStepA",
+true,
+"OceanFloaterTowerRotateStepA"
+],
+"oceanfloatertowerrotatestepb": [
+"OceanFloaterTowerRotateStepB",
+true,
+"OceanFloaterTowerRotateStepB"
+],
+"oceanfloatertowerrotatestepc": [
+"OceanFloaterTowerRotateStepC",
+true,
+"OceanFloaterTowerRotateStepC"
+],
+"oceanfloatertowerrotatestepd": [
+"OceanFloaterTowerRotateStepD",
+true,
+"OceanFloaterTowerRotateStepD"
+],
+"oceanfloatertypeu": [
+"OceanFloaterTypeU",
+true,
+"OceanFloaterTypeU"
+],
+"oceanhexagonfloater": [
+"OceanHexagonFloater",
+true,
+"OceanHexagonFloater"
+],
+"oceanpierfloatera": [
+"OceanPierFloaterA",
+true,
+"OceanPierFloaterA"
+],
+"oceanring": [
+"OceanRing",
+true,
+"OceanRing"
+],
+"oceanringandflag": [
+"OceanRingAndFlag",
+true,
+"OceanRing"
+],
+"oceanringruinsbase": [
+"OceanRingRuinsBase",
+true,
+"OceanRingRuinsBase"
+],
+"oceanringruinscolumn": [
+"OceanRingRuinsColumn",
+true,
+"OceanRingRuinsColumn"
+],
+"oceanringruinsgearbig": [
+"OceanRingRuinsGearBig",
+true,
+"OceanRingRuinsGearBig"
+],
+"oceanringruinsgearsmall": [
+"OceanRingRuinsGearSmall",
+true,
+"OceanRingRuinsGearSmall"
+],
+"oceanringruinsmove": [
+"OceanRingRuinsMove",
+true,
+"OceanRingRuinsMove"
+],
+"oceansmallturtle": [
+"OceanSmallTurtle",
+true,
+"OceanSmallTurtle"
+],
+"oceansphere": [
+"OceanSphere",
+true,
+"WaterWave"
+],
+"onimasu": [
+"Onimasu",
+true,
+"Onimasu"
+],
+"onimasucube": [
+"OnimasuCube",
+true,
+null
+],
+"onimasupivot": [
+"OnimasuPivot",
+true,
+"Onimasu"
+],
+"onimasuplanetobstaclepartsa": [
+"OnimasuPlanetObstaclePartsA",
+true,
+"OnimasuPlanetObstaclePartsA"
+],
+"onimasuplanetpartsgoal": [
+"OnimasuPlanetPartsGoal",
+true,
+"OnimasuPlanetPartsGoal"
+],
+"onimasuplanetrailmovepartsa": [
+"OnimasuPlanetRailMovePartsA",
+true,
+"OnimasuPlanetRailMovePartsA"
+],
+"onimasuplanetrotatepartsa": [
+"OnimasuPlanetRotatePartsA",
+true,
+"OnimasuPlanetRotatePartsA"
+],
+"onimasuplanetrotatepartsb": [
+"OnimasuPlanetRotatePartsB",
+true,
+"OnimasuPlanetRotatePartsB"
+],
+"otaking": [
+"OtaKing",
+true,
+null
+],
+"otarock": [
+"OtaRock",
+true,
+"OtaRock"
+],
+"packunpetit": [
+"PackunPetit",
+true,
+"PackunPetit"
+],
+"palmisland": [
+"PalmIsland",
+true,
+"PalmIsland"
+],
+"peach": [
+"Peach",
+true,
+"Peach"
+],
+"peachcastletownafterattack": [
+"PeachCastleTownAfterAttack",
+true,
+"PeachCastleTownAfterAttack"
+],
+"peachcastletownbeforeattack": [
+"PeachCastleTownBeforeAttack",
+true,
+"PeachCastleTownBeforeAttack"
+],
+"peachcastletowngate": [
+"PeachCastleTownGate",
+true,
+"PeachCastleTownGate"
+],
+"penguin": [
+"Penguin",
+true,
+"Penguin"
+],
+"penguincoach": [
+"PenguinCoach",
+true,
+"PenguinCoach"
+],
+"penguinmaster": [
+"PenguinMaster",
+true,
+"PenguinMaster"
+],
+"penguinracer": [
+"PenguinRacer",
+true,
+"Penguin"
+],
+"penguinracerleader": [
+"PenguinRacerLeader",
+true,
+"Penguin"
+],
+"penguinskater": [
+"PenguinSkater",
+true,
+"Penguin"
+],
+"penguinstudent": [
+"PenguinStudent",
+true,
+"Penguin"
+],
+"petari": [
+"Petari",
+true,
+"Petari"
+],
+"phantombonfire": [
+"PhantomBonfire",
+true,
+null
+],
+"phantomcandlestand": [
+"PhantomCandlestand",
+true,
+"PhantomCandlestand"
+],
+"phantomcavestepa": [
+"PhantomCaveStepA",
+true,
+"PhantomCaveStepA"
+],
+"phantomdecoratepartsa": [
+"PhantomDecoratePartsA",
+true,
+"PhantomDecoratePartsA"
+],
+"phantomdecoratepartsb": [
+"PhantomDecoratePartsB",
+true,
+"PhantomDecoratePartsB"
+],
+"phantomdecoratepartshole": [
+"PhantomDecoratePartsHole",
+true,
+"PhantomDecoratePartsHole"
+],
+"phantomfirewood": [
+"PhantomFirewood",
+true,
+"PhantomFirewood"
+],
+"phantomshipboxfloatera": [
+"PhantomShipBoxFloaterA",
+true,
+"PhantomShipBoxFloaterA"
+],
+"phantomshipboxfloaterb": [
+"PhantomShipBoxFloaterB",
+true,
+"PhantomShipBoxFloaterB"
+],
+"phantomshipboxfloaterc": [
+"PhantomShipBoxFloaterC",
+true,
+"PhantomShipBoxFloaterC"
+],
+"phantomshipbridge": [
+"PhantomShipBridge",
+true,
+"PhantomShipBridge"
+],
+"phantomshiphandle": [
+"PhantomShipHandle",
+true,
+"PhantomShipHandle"
+],
+"phantomshippropellerbig": [
+"PhantomShipPropellerBig",
+true,
+"PhantomShipPropellerBig"
+],
+"phantomshippropellersmall": [
+"PhantomShipPropellerSmall",
+true,
+"PhantomShipPropellerSmall"
+],
+"phantomsky": [
+"PhantomSky",
+true,
+"PhantomSky"
+],
+"phantomtorch": [
+"PhantomTorch",
+true,
+null
+],
+"phantomtowermovestepa": [
+"PhantomTowerMoveStepA",
+true,
+"PhantomTowerMoveStepA"
+],
+"picketswitch": [
+"PicketSwitch",
+true,
+"PicketSwitch"
+],
+"picketswitchbig": [
+"PicketSwitchBig",
+true,
+"PicketSwitchBig"
+],
+"pipemodecube": [
+"PipeModeCube",
+true,
+null
+],
+"planecircularmodecube": [
+"PlaneCircularModeCube",
+true,
+null
+],
+"planecollisioncube": [
+"PlaneCollisionCube",
+true,
+null
+],
+"planemodecube": [
+"PlaneModeCube",
+true,
+null
+],
+"plant": [
+"Plant",
+true,
+"Plant"
+],
+"playersecube": [
+"PlayerSeCube",
+true,
+null
+],
+"playersecylinder": [
+"PlayerSeCylinder",
+true,
+null
+],
+"playersesphere": [
+"PlayerSeSphere",
+true,
+null
+],
+"poihana": [
+"Poihana",
+true,
+"Poihana"
+],
+"pole": [
+"Pole",
+true,
+"Pole"
+],
+"polenomodel": [
+"PoleNoModel",
+true,
+"Pole"
+],
+"polesquare": [
+"PoleSquare",
+true,
+"PoleSquare"
+],
+"polesquarenomodel": [
+"PoleSquareNoModel",
+true,
+"PoleSquare"
+],
+"polta": [
+"Polta",
+true,
+"Polta"
+],
+"poltabattleplanetpartsa": [
+"PoltaBattlePlanetPartsA",
+true,
+"PoltaBattlePlanetPartsA"
+],
+"polygoncoderecoverybowl": [
+"PolygonCodeRecoveryBowl",
+true,
+"PolygonCodeRecoveryBowl"
+],
+"polygoncoderecoveryplate": [
+"PolygonCodeRecoveryPlate",
+true,
+"PolygonCodeRecoveryPlate"
+],
+"pompon2plant": [
+"Pompon2Plant",
+true,
+"Pompon2Plant"
+],
+"pompon4plant": [
+"Pompon4Plant",
+true,
+"Pompon4Plant"
+],
+"powerstar": [
+"PowerStar",
+true,
+"PowerStar"
+],
+"powerstarappearpoint": [
+"PowerStarAppearPoint",
+true,
+null
+],
+"powerstarhalo": [
+"PowerStarHalo",
+true,
+"PowerStarHalo"
+],
+"powerstarkeepera": [
+"PowerStarKeeperA",
+true,
+"PowerStarKeeperA"
+],
+"powerstarkeeperb": [
+"PowerStarKeeperB",
+true,
+"PowerStarKeeperB"
+],
+"powerstarkeeperc": [
+"PowerStarKeeperC",
+true,
+"PowerStarKeeperC"
+],
+"prologuedirector": [
+"PrologueDirector",
+true,
+"DemoLetter"
+],
+"ptimerswitch": [
+"PTimerSwitch",
+true,
+"PTimerSwitch"
+],
+"pukupuku": [
+"Pukupuku",
+true,
+"Pukupuku"
+],
+"pullbackcube": [
+"PullBackCube",
+true,
+null
+],
+"pullbackcylinder": [
+"PullBackCylinder",
+true,
+null
+],
+"punchbox": [
+"PunchBox",
+true,
+"PunchBox"
+],
+"punchingkinoko": [
+"PunchingKinoko",
+true,
+"PunchingKinoko"
+],
+"purplecoin": [
+"PurpleCoin",
+true,
+"PurpleCoin"
+],
+"purplecoinstarter": [
+"PurpleCoinStarter",
+true,
+null
+],
+"purplerailcoin": [
+"PurpleRailCoin",
+true,
+"PurpleCoin"
+],
+"quakeeffectareacube": [
+"QuakeEffectAreaCube",
+true,
+null
+],
+"quarterrollgravityroomarrow": [
+"QuarterRollGravityRoomArrow",
+true,
+"QuarterRollGravityRoomArrow"
+],
+"questionboxmovestepa": [
+"QuestionBoxMoveStepA",
+true,
+"QuestionBoxMoveStepA"
+],
+"questionboxmovestepb": [
+"QuestionBoxMoveStepB",
+true,
+"QuestionBoxMoveStepB"
+],
+"questionboxmovestepc": [
+"QuestionBoxMoveStepC",
+true,
+"QuestionBoxMoveStepC"
+],
+"questioncoin": [
+"QuestionCoin",
+true,
+"QuestionCoin"
+],
+"quicksand2dmovepartsa": [
+"QuickSand2DMovePartsA",
+true,
+"QuickSand2DMovePartsA"
+],
+"rabbit": [
+"Rabbit",
+true,
+"MoonRabbit"
+],
+"racerail": [
+"RaceRail",
+true,
+null
+],
+"railcoin": [
+"RailCoin",
+true,
+null
+],
+"raincloud": [
+"RainCloud",
+true,
+"RainCloud"
+],
+"rasterscrollcube": [
+"RasterScrollCube",
+true,
+null
+],
+"raygunplanetpartsgear": [
+"RayGunPlanetPartsGear",
+true,
+"RayGunPlanetPartsGear"
+],
+"raygunplanetpartsscrew": [
+"RayGunPlanetPartsScrew",
+true,
+"RayGunPlanetPartsScrew"
+],
+"restartcube": [
+"RestartCube",
+true,
+null
+],
+"reversegravityroompressgrounda": [
+"ReverseGravityRoomPressGroundA",
+true,
+"ReverseGravityRoomPressGroundA"
+],
+"reversegravityroompressgroundb": [
+"ReverseGravityRoomPressGroundB",
+true,
+"ReverseGravityRoomPressGroundB"
+],
+"reversegravityroompressgroundc": [
+"ReverseGravityRoomPressGroundC",
+true,
+"ReverseGravityRoomPressGroundC"
+],
+"reversegravityroompressgroundd": [
+"ReverseGravityRoomPressGroundD",
+true,
+"ReverseGravityRoomPressGroundD"
+],
+"reversegravityroompressgrounde": [
+"ReverseGravityRoomPressGroundE",
+true,
+"ReverseGravityRoomPressGroundE"
+],
+"reversegravitytowerinside": [
+"ReverseGravityTowerInside",
+true,
+"ReverseGravityTowerInside"
+],
+"reversekingdomtreea": [
+"ReverseKingdomTreeA",
+true,
+"ReverseKingdomTreeA"
+],
+"revolvingway": [
+"RevolvingWay",
+true,
+"RevolvingWay"
+],
+"rgtowerpressgrounda": [
+"RGTowerPressGroundA",
+true,
+"RGTowerPressGroundA"
+],
+"ringbeamer": [
+"RingBeamer",
+true,
+"RingBeamer"
+],
+"rockcreator": [
+"RockCreator",
+true,
+"Rock"
+],
+"rockplanetorbitsky": [
+"RockPlanetOrbitSky",
+true,
+"RockPlanetOrbitSky"
+],
+"rockroadcirclea": [
+"RockRoadCircleA",
+true,
+"RockRoadCircleA"
+],
+"rollingovalplanetparts": [
+"RollingOvalPlanetParts",
+true,
+"RollingOvalPlanetParts"
+],
+"rosetta": [
+"Rosetta",
+true,
+null
+],
+"rosettachair": [
+"RosettaChair",
+true,
+"RosettaChair"
+],
+"rosettapicturebook": [
+"RosettaPictureBook",
+true,
+"RosettaPictureBook"
+],
+"rosettareading": [
+"RosettaReading",
+true,
+"RosettaReading"
+],
+"runawayrabbitcollect": [
+"RunawayRabbitCollect",
+true,
+"TrickRabbit"
+],
+"sambohead": [
+"SamboHead",
+true,
+"SamboHead"
+],
+"sandbreezel": [
+"SandBreezeL",
+true,
+null
+],
+"sandbreezes": [
+"SandBreezeS",
+true,
+null
+],
+"sandcapsulepressground": [
+"SandCapsulePressGround",
+true,
+"SandCapsulePressGround"
+],
+"sandriverlighta": [
+"SandRiverLightA",
+true,
+"SandRiverLightA"
+],
+"sandstreamhightowermovestepa": [
+"SandStreamHighTowerMoveStepA",
+true,
+"SandStreamHighTowerMoveStepA"
+],
+"sandstreammovestepsa": [
+"SandStreamMoveStepsA",
+true,
+"SandStreamMoveStepsA"
+],
+"sandstreammovestepsb": [
+"SandStreamMoveStepsB",
+true,
+"SandStreamMoveStepsB"
+],
+"sandupdownkgbaseeffect": [
+"SandUpDownKGBaseEffect",
+true,
+null
+],
+"sandupdownkillergunnerbase": [
+"SandUpDownKillerGunnerBase",
+true,
+"SandUpDownKillerGunnerBase"
+],
+"sandupdowntowerbottom": [
+"SandUpDownTowerBottom",
+true,
+"SandUpDownTowerBottom"
+],
+"sandupdowntowerbreakablewalla": [
+"SandUpDownTowerBreakableWallA",
+true,
+"SandUpDownTowerBreakableWallA"
+],
+"sandupdowntowerbreakablewallb": [
+"SandUpDownTowerBreakableWallB",
+true,
+"SandUpDownTowerBreakableWallB"
+],
+"sandupdowntowermovestepa": [
+"SandUpDownTowerMoveStepA",
+true,
+"SandUpDownTowerMoveStepA"
+],
+"sandupdowntowertop": [
+"SandUpDownTowerTop",
+true,
+"SandUpDownTowerTop"
+],
+"sandupdowntowertopeffect": [
+"SandUpDownTowerTopEffect",
+true,
+null
+],
+"sandupdowntrirock": [
+"SandUpDownTriRock",
+true,
+"SandUpDownTriRock"
+],
+"scenariostarter": [
+"ScenarioStarter",
+true,
+"Welcome"
+],
+"screenblurcube": [
+"ScreenBlurCube",
+true,
+null
+],
+"screenblurcylinder": [
+"ScreenBlurCylinder",
+true,
+null
+],
+"screenblursphere": [
+"ScreenBlurSphere",
+true,
+null
+],
+"screwswitch": [
+"ScrewSwitch",
+true,
+"ScrewSwitch"
+],
+"screwswitchreverse": [
+"ScrewSwitchReverse",
+true,
+"ScrewSwitchReverse"
+],
+"seabottombigdoora": [
+"SeaBottomBigDoorA",
+true,
+"SeaBottomBigDoorA"
+],
+"seabottombigdoorb": [
+"SeaBottomBigDoorB",
+true,
+"SeaBottomBigDoorB"
+],
+"seabottombigdoorc": [
+"SeaBottomBigDoorC",
+true,
+"SeaBottomBigDoorC"
+],
+"seabottomtriplepropeller": [
+"SeaBottomTriplePropeller",
+true,
+"SeaBottomTriplePropeller"
+],
+"seabottomtriplepropellerstand": [
+"SeaBottomTriplePropellerStand",
+true,
+"SeaBottomTriplePropellerStand"
+],
+"seagullgroup": [
+"SeaGullGroup",
+true,
+"SeaGull"
+],
+"searchbeamer": [
+"SearchBeamer",
+true,
+"SearchBeamer"
+],
+"seesawmovenuta": [
+"SeesawMoveNutA",
+true,
+"SeesawMoveNutA"
+],
+"seesawmovenutb": [
+"SeesawMoveNutB",
+true,
+"SeesawMoveNutB"
+],
+"seesawmovenutc": [
+"SeesawMoveNutC",
+true,
+"SeesawMoveNutC"
+],
+"shellfishcoin": [
+"ShellfishCoin",
+true,
+"Shellfish"
+],
+"shellfishyellowchip": [
+"ShellfishYellowChip",
+true,
+"Shellfish"
+],
+"shockwavegenerator": [
+"ShockWaveGenerator",
+true,
+"ShockWaveGenerator"
+],
+"shootingstar": [
+"ShootingStar",
+true,
+"ShootingStar"
+],
+"shootingstararea": [
+"ShootingStarArea",
+true,
+null
+],
+"shutterdoorb": [
+"ShutterDoorB",
+true,
+"ShutterDoorB"
+],
+"shutterdoorc": [
+"ShutterDoorC",
+true,
+"ShutterDoorC"
+],
+"shutterdoord": [
+"ShutterDoorD",
+true,
+"ShutterDoorD"
+],
+"shutterdoore": [
+"ShutterDoorE",
+true,
+"ShutterDoorE"
+],
+"sidespikemovestepa": [
+"SideSpikeMoveStepA",
+true,
+"SideSpikeMoveStepA"
+],
+"signboard": [
+"SignBoard",
+true,
+"SignBoard"
+],
+"simplebloomcube": [
+"SimpleBloomCube",
+true,
+null
+],
+"simplebloomcylinder": [
+"SimpleBloomCylinder",
+true,
+null
+],
+"simplebloomsphere": [
+"SimpleBloomSphere",
+true,
+null
+],
+"skeletalfishbaby": [
+"SkeletalFishBaby",
+true,
+"SnakeFish"
+],
+"skeletalfishbabyrail": [
+"SkeletalFishBabyRail",
+true,
+null
+],
+"skeletalfishboss": [
+"SkeletalFishBoss",
+true,
+"SkeletalFishBoss"
+],
+"skeletalfishbossrail": [
+"SkeletalFishBossRail",
+true,
+null
+],
+"smallstone": [
+"SmallStone",
+true,
+"SmallStone"
+],
+"smokeeffectcolorareacube": [
+"SmokeEffectColorAreaCube",
+true,
+null
+],
+"snakehead": [
+"Snakehead",
+true,
+"Snakehead"
+],
+"snakeheadsmall": [
+"SnakeheadSmall",
+true,
+"SnakeheadSmall"
+],
+"snowblocka": [
+"SnowBlockA",
+true,
+"SnowBlockA"
+],
+"snowfloor": [
+"SnowFloor",
+true,
+null
+],
+"snowfloortile": [
+"SnowFloorTile",
+true,
+null
+],
+"snowman": [
+"SnowMan",
+true,
+"SnowMan"
+],
+"snowplowswitch": [
+"SnowplowSwitch",
+true,
+null
+],
+"snows": [
+"SnowS",
+true,
+null
+],
+"soundemitter": [
+"SoundEmitter",
+true,
+null
+],
+"soundemittercube": [
+"SoundEmitterCube",
+true,
+null
+],
+"soundemittersphere": [
+"SoundEmitterSphere",
+true,
+null
+],
+"spacecannonlauncher": [
+"SpaceCannonLauncher",
+true,
+"SpaceCannonLauncher"
+],
+"spacecocoon": [
+"SpaceCocoon",
+true,
+"SpaceCocoon"
+],
+"spacedustl": [
+"SpaceDustL",
+true,
+null
+],
+"spacedusts": [
+"SpaceDustS",
+true,
+null
+],
+"spacedustwooda": [
+"SpaceDustWoodA",
+true,
+"SpaceDustWoodA"
+],
+"spacedustwoodb": [
+"SpaceDustWoodB",
+true,
+"SpaceDustWoodB"
+],
+"spacemine": [
+"SpaceMine",
+true,
+"SpaceMine"
+],
+"spaceminerail5m": [
+"SpaceMineRail5m",
+true,
+"SpaceMineRail5m"
+],
+"spacemineraila": [
+"SpaceMineRailA",
+true,
+"SpaceMineRailA"
+],
+"spaceseparatora": [
+"SpaceSeparatorA",
+true,
+"SpaceSeparatorA"
+],
+"spaceseparatorb": [
+"SpaceSeparatorB",
+true,
+"SpaceSeparatorB"
+],
+"spaceshipstep": [
+"SpaceShipStep",
+true,
+"SpaceShipStep"
+],
+"spacesticka": [
+"SpaceStickA",
+true,
+"SpaceStickA"
+],
+"spacestickb": [
+"SpaceStickB",
+true,
+"SpaceStickB"
+],
+"sphereair": [
+"SphereAir",
+true,
+"SphereAir"
+],
+"sphereraildash": [
+"SphereRailDash",
+true,
+null
+],
+"sphereselectorhandle": [
+"SphereSelectorHandle",
+true,
+null
+],
+"spiderattachpoint": [
+"SpiderAttachPoint",
+true,
+"SpiderThreadAttachPoint"
+],
+"spidercoin": [
+"SpiderCoin",
+true,
+"Coin"
+],
+"spidermapblock": [
+"SpiderMapBlock",
+true,
+"SpiderMapBlock"
+],
+"spindriver": [
+"SpinDriver",
+true,
+"SpinDriver"
+],
+"spinguidancecube": [
+"SpinGuidanceCube",
+true,
+"SpinGuidance"
+],
+"spinleverswitch": [
+"SpinLeverSwitch",
+true,
+"SpinLeverSwitch"
+],
+"spinningbox": [
+"SpinningBox",
+true,
+"SpinningBox"
+],
+"splashcoinblock": [
+"SplashCoinBlock",
+true,
+"CoinBlock"
+],
+"splashpieceblock": [
+"SplashPieceBlock",
+true,
+"CoinBlock"
+],
+"spotlightvolumedraw": [
+"SpotLightVolumeDraw",
+true,
+null
+],
+"springjetwater": [
+"SpringJetWater",
+true,
+null
+],
+"springwaterfloatera": [
+"SpringWaterFloaterA",
+true,
+"SpringWaterFloaterA"
+],
+"springwaterfloaterb": [
+"SpringWaterFloaterB",
+true,
+"SpringWaterFloaterB"
+],
+"stardustrollingstepa": [
+"StarDustRollingStepA",
+true,
+"StarDustRollingStepA"
+],
+"starduststepa": [
+"StarDustStepA",
+true,
+"StarDustStepA"
+],
+"starduststepb": [
+"StarDustStepB",
+true,
+"StarDustStepB"
+],
+"starpiece": [
+"StarPiece",
+true,
+"StarPiece"
+],
+"starpiececluster": [
+"StarPieceCluster",
+true,
+"StarPieceCluster"
+],
+"starpiececlusterbreak": [
+"StarPieceClusterBreak",
+true,
+null
+],
+"starpieceflow": [
+"StarPieceFlow",
+true,
+null
+],
+"starpiecefollowgroup": [
+"StarPieceFollowGroup",
+true,
+null
+],
+"starpiecegroup": [
+"StarPieceGroup",
+true,
+null
+],
+"starpiecemother": [
+"StarPieceMother",
+true,
+"StarPieceMother"
+],
+"starpiecespot": [
+"StarPieceSpot",
+true,
+null
+],
+"starreturndemostarter": [
+"StarReturnDemoStarter",
+true,
+null
+],
+"starrysky": [
+"StarrySky",
+true,
+"StarrySky"
+],
+"statusfloor": [
+"StatusFloor",
+true,
+"StatusFloor"
+],
+"steam": [
+"Steam",
+true,
+null
+],
+"stinkbugparent": [
+"StinkBugParent",
+true,
+"StinkBugParent"
+],
+"stinkbugsmall": [
+"StinkBugSmall",
+true,
+"StinkBugSmall"
+],
+"stringspider": [
+"StringSpider",
+true,
+"StringSpider"
+],
+"strongblock": [
+"StrongBlock",
+true,
+"StrongBlock"
+],
+"submarinesteam": [
+"SubmarineSteam",
+true,
+null
+],
+"submarinevolcano": [
+"SubmarineVolcano",
+true,
+null
+],
+"submarinevolcanobigcolumn": [
+"SubmarineVolcanoBigColumn",
+true,
+"SubmarineVolcanoBigColumn"
+],
+"submarinevolcanoinside": [
+"SubmarineVolcanoInside",
+true,
+"SubmarineVolcanoInside"
+],
+"submarinevolcanosmallcolumn": [
+"SubmarineVolcanoSmallColumn",
+true,
+"SubmarineVolcanoSmallColumn"
+],
+"summersky": [
+"SummerSky",
+true,
+"SummerSky"
+],
+"sunakazekun": [
+"SunakazeKun",
+true,
+"SunakazeKun"
+],
+"sunkenship": [
+"SunkenShip",
+true,
+"SunkenShip"
+],
+"sunlightareabox": [
+"SunLightAreaBox",
+true,
+null
+],
+"sunsetair": [
+"SunsetAir",
+true,
+"SunsetAir"
+],
+"superspindriver": [
+"SuperSpinDriver",
+true,
+"SuperSpinDriver"
+],
+"superspindrivergreen": [
+"SuperSpinDriverGreen",
+true,
+"SuperSpinDriver"
+],
+"superspindriverpink": [
+"SuperSpinDriverPink",
+true,
+"SuperSpinDriver"
+],
+"surfingracemaingate": [
+"SurfingRaceMainGate",
+true,
+"SurfingRaceMainGate"
+],
+"surfingracesignboard": [
+"SurfingRaceSignBoard",
+true,
+"SurfingRaceSignBoard"
+],
+"surfingracestep": [
+"SurfingRaceStep",
+true,
+"SurfingRaceStep"
+],
+"surfingracesubgate": [
+"SurfingRaceSubGate",
+true,
+"SurfingRaceSubGate"
+],
+"surfingracetutorialparts": [
+"SurfingRaceTutorialParts",
+true,
+"SurfingRaceTutorialParts"
+],
+"surfingracevictorystand": [
+"SurfingRaceVictoryStand",
+true,
+"SurfingRaceVictoryStand"
+],
+"surfray": [
+"SurfRay",
+true,
+"SurfRay"
+],
+"surpbeltconveyerexgalaxy": [
+"SurpBeltConveyerExGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surpcocoonexgalaxy": [
+"SurpCocoonExGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surpcubebubbleexlv2galaxy": [
+"SurpCubeBubbleExLv2Galaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surpfishtunnelgalaxy": [
+"SurpFishTunnelGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surppeachcastlefinalgalaxy": [
+"SurpPeachCastleFinalGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surprisedgalaxy": [
+"SurprisedGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surpsnowcapsulegalaxy": [
+"SurpSnowCapsuleGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surpsurfinglv2galaxy": [
+"SurpSurfingLv2Galaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surptamakoroexlv2galaxy": [
+"SurpTamakoroExLv2Galaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surpteardropgalaxy": [
+"SurpTearDropGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surpteresamario2dgalaxy": [
+"SurpTeresaMario2DGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"surptransformationexgalaxy": [
+"SurpTransformationExGalaxy",
+true,
+"MiniSurprisedGalaxy"
+],
+"sweetdecoratepartsorange": [
+"SweetDecoratePartsOrange",
+true,
+"SweetDecoratePartsOrange"
+],
+"sweetsdecoratepartsfork": [
+"SweetsDecoratePartsFork",
+true,
+"SweetsDecoratePartsFork"
+],
+"sweetsdecoratepartsspoon": [
+"SweetsDecoratePartsSpoon",
+true,
+"SweetsDecoratePartsSpoon"
+],
+"swingrope": [
+"SwingRope",
+true,
+"SwingRope"
+],
+"switchbox": [
+"SwitchBox",
+true,
+"SwitchBox"
+],
+"switchcube": [
+"SwitchCube",
+true,
+null
+],
+"switchcylinder": [
+"SwitchCylinder",
+true,
+null
+],
+"switchsphere": [
+"SwitchSphere",
+true,
+null
+],
+"switchsynchronizerreverse": [
+"SwitchSynchronizerReverse",
+true,
+null
+],
+"syati": [
+"Syati",
+true,
+"Syati"
+],
+"takobarrela": [
+"TakoBarrelA",
+true,
+"TakoBarrelA"
+],
+"takobarrelb": [
+"TakoBarrelB",
+true,
+"TakoBarrelB"
+],
+"takobo": [
+"Takobo",
+true,
+"Takobo"
+],
+"takohei": [
+"TakoHei",
+true,
+"TakoHei"
+],
+"talksyati": [
+"TalkSyati",
+true,
+"Syati"
+],
+"tamakoro": [
+"Tamakoro",
+true,
+"Tamakoro"
+],
+"tamakorojumpguidancecube": [
+"TamakoroJumpGuidanceCube",
+true,
+"BallGuidance"
+],
+"tamakoromoveguidancecube": [
+"TamakoroMoveGuidanceCube",
+true,
+"BallGuidance"
+],
+"tamakorowithtutorial": [
+"TamakoroWithTutorial",
+true,
+"Tamakoro"
+],
+"templatestagegeometry": [
+"TemplateStageGeometry",
+true,
+"TemplateStageGeometry"
+],
+"teresa": [
+"Teresa",
+true,
+"Teresa"
+],
+"teresachief": [
+"TeresaChief",
+true,
+"Teresa"
+],
+"teresamansionbridgea": [
+"TeresaMansionBridgeA",
+true,
+"TeresaMansionBridgeA"
+],
+"teresamansionbridgeb": [
+"TeresaMansionBridgeB",
+true,
+"TeresaMansionBridgeB"
+],
+"teresamansioncandlestand": [
+"TeresaMansionCandlestand",
+true,
+"TeresaMansionCandlestand"
+],
+"teresamansiondoora": [
+"TeresaMansionDoorA",
+true,
+"TeresaMansionDoorA"
+],
+"teresamansiondoorb": [
+"TeresaMansionDoorB",
+true,
+"TeresaMansionDoorB"
+],
+"teresamansionentrancedoor": [
+"TeresaMansionEntranceDoor",
+true,
+"TeresaMansionEntranceDoor"
+],
+"teresamansionholecover": [
+"TeresaMansionHoleCover",
+true,
+"TeresaMansionHoleCover"
+],
+"teresamansionlighta": [
+"TeresaMansionLightA",
+true,
+"TeresaMansionLightA"
+],
+"teresamansionlightb": [
+"TeresaMansionLightB",
+true,
+"TeresaMansionLightB"
+],
+"teresapicture": [
+"TeresaPicture",
+true,
+"TeresaPicture"
+],
+"teresaracepartsa": [
+"TeresaRacePartsA",
+true,
+"TeresaRacePartsA"
+],
+"teresaracepartsb": [
+"TeresaRacePartsB",
+true,
+"TeresaRacePartsB"
+],
+"teresaracepartsballa": [
+"TeresaRacePartsBallA",
+true,
+"TeresaRacePartsBallA"
+],
+"teresaracer": [
+"TeresaRacer",
+true,
+"TeresaRacer"
+],
+"teresaracespacesticka": [
+"TeresaRaceSpaceStickA",
+true,
+"TeresaRaceSpaceStickA"
+],
+"teresaracespacestickb": [
+"TeresaRaceSpaceStickB",
+true,
+"TeresaRaceSpaceStickB"
+],
+"teresaracespacestickc": [
+"TeresaRaceSpaceStickC",
+true,
+"TeresaRaceSpaceStickC"
+],
+"teresaroomdoor": [
+"TeresaRoomDoor",
+true,
+"TeresaRoomDoor"
+],
+"teresaroomglaringlight": [
+"TeresaRoomGlaringLight",
+true,
+"TeresaRoomGlaringLight"
+],
+"teresawater": [
+"TeresaWater",
+true,
+"TeresaWater"
+],
+"tico": [
+"Tico",
+true,
+null
+],
+"ticoastro": [
+"TicoAstro",
+true,
+null
+],
+"ticobaby": [
+"TicoBaby",
+true,
+null
+],
+"ticocomet": [
+"TicoComet",
+true,
+"TicoComet"
+],
+"ticodomelecture": [
+"TicoDomeLecture",
+true,
+"Tico"
+],
+"ticofat": [
+"TicoFat",
+true,
+"TicoFat"
+],
+"ticogalaxy": [
+"TicoGalaxy",
+true,
+"TicoFat"
+],
+"ticorail": [
+"TicoRail",
+true,
+"Tico"
+],
+"ticoreading": [
+"TicoReading",
+true,
+"Tico"
+],
+"ticoseedguidancecube": [
+"TicoSeedGuidanceCube",
+true,
+null
+],
+"ticoshop": [
+"TicoShop",
+true,
+"TicoShop"
+],
+"ticostarring": [
+"TicoStarRing",
+true,
+"Tico"
+],
+"timercoinblock": [
+"TimerCoinBlock",
+true,
+"CoinBlock"
+],
+"timerpieceblock": [
+"TimerPieceBlock",
+true,
+"CoinBlock"
+],
+"timerswitch": [
+"TimerSwitch",
+true,
+null
+],
+"togebegomanlauncher": [
+"TogeBegomanLauncher",
+true,
+"BegomanLauncher"
+],
+"tombspider": [
+"TombSpider",
+true,
+"TombSpider"
+],
+"torpedo": [
+"Torpedo",
+true,
+"Torpedo"
+],
+"towermodecylinder": [
+"TowerModeCylinder",
+true,
+null
+],
+"toyfactorydecoratepartsgeara": [
+"ToyFactoryDecoratePartsGearA",
+true,
+"ToyFactoryDecoratePartsGearA"
+],
+"tramplestar": [
+"TrampleStar",
+true,
+"TrampleStar"
+],
+"trapbasea": [
+"TrapBaseA",
+true,
+"TrapBaseA"
+],
+"trapeze": [
+"Trapeze",
+true,
+"Trapeze"
+],
+"treasureboxbluechip": [
+"TreasureBoxBlueChip",
+true,
+"TreasureBox"
+],
+"treasureboxcoin": [
+"TreasureBoxCoin",
+true,
+"TreasureBox"
+],
+"treasureboxcrackedairbubble": [
+"TreasureBoxCrackedAirBubble",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxcrackedbluechip": [
+"TreasureBoxCrackedBlueChip",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxcrackedcoin": [
+"TreasureBoxCrackedCoin",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxcrackedempty": [
+"TreasureBoxCrackedEmpty",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxcrackedkinokolifeup": [
+"TreasureBoxCrackedKinokoLifeUp",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxcrackedkinokooneup": [
+"TreasureBoxCrackedKinokoOneUp",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxcrackedpowerstar": [
+"TreasureBoxCrackedPowerStar",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxcrackedyellowchip": [
+"TreasureBoxCrackedYellowChip",
+true,
+"TreasureBoxCracked"
+],
+"treasureboxempty": [
+"TreasureBoxEmpty",
+true,
+"TreasureBox"
+],
+"treasureboxgoldempty": [
+"TreasureBoxGoldEmpty",
+true,
+"TreasureBoxGold"
+],
+"treasureboxkinokolifeup": [
+"TreasureBoxKinokoLifeUp",
+true,
+"TreasureBox"
+],
+"treasureboxkinokooneup": [
+"TreasureBoxKinokoOneUp",
+true,
+"TreasureBox"
+],
+"treasureboxyellowchip": [
+"TreasureBoxYellowChip",
+true,
+"TreasureBox"
+],
+"treasurespot": [
+"TreasureSpot",
+true,
+"TreasureSpot"
+],
+"treecube": [
+"TreeCube",
+true,
+"TreeCube"
+],
+"trialbubblemovewalla": [
+"TrialBubbleMoveWallA",
+true,
+"TrialBubbleMoveWallA"
+],
+"trialbubblerevolvingpartsa": [
+"TrialBubbleRevolvingPartsA",
+true,
+"TrialBubbleRevolvingPartsA"
+],
+"trialbubblerotatewalla": [
+"TrialBubbleRotateWallA",
+true,
+"TrialBubbleRotateWallA"
+],
+"trialbubbletimermovewalla": [
+"TrialBubbleTimerMoveWallA",
+true,
+"TrialBubbleTimerMoveWallA"
+],
+"trickrabbit": [
+"TrickRabbit",
+true,
+"TrickRabbit"
+],
+"trickrabbitfreerun": [
+"TrickRabbitFreeRun",
+true,
+"TrickRabbit"
+],
+"trickrabbitfreeruncollect": [
+"TrickRabbitFreeRunCollect",
+true,
+"TrickRabbit"
+],
+"trickrabbitghost": [
+"TrickRabbitGhost",
+true,
+"TrickRabbit"
+],
+"tripod2boss": [
+"Tripod2Boss",
+true,
+"Tripod2Boss"
+],
+"tripodboss": [
+"TripodBoss",
+true,
+"TripodBoss"
+],
+"tripodbossbasejointposition": [
+"TripodBossBaseJointPosition",
+true,
+null
+],
+"tripodbossbodya": [
+"TriPodBossBodyA",
+true,
+"TriPodBossBodyA"
+],
+"tripodbossbodyabloom": [
+"TripodBossBodyABloom",
+true,
+"TripodBossBodyABloom"
+],
+"tripodbossbottomkillercannon": [
+"TripodBossBottomKillerCannon",
+true,
+"TripodBossKillerCannon"
+],
+"tripodbosscoin": [
+"TripodBossCoin",
+true,
+null
+],
+"tripodbosscore": [
+"TripodBossCore",
+true,
+"TripodBossCore"
+],
+"tripodbosseyelight": [
+"TripodBossEyeLight",
+true,
+"TripodBossEyeLight"
+],
+"tripodbosseyelightbloom": [
+"TripodBossEyeLightBloom",
+true,
+"TripodBossEyeLightBloom"
+],
+"tripodbossfoot": [
+"TripodBossFoot",
+true,
+"TripodBossFoot"
+],
+"tripodbossfootbloom": [
+"TripodBossFootBloom",
+true,
+"TripodBossFootBloom"
+],
+"tripodbossgeara": [
+"TriPodBossGearA",
+true,
+"TriPodBossGearA"
+],
+"tripodbossgearb": [
+"TriPodBossGearB",
+true,
+"TriPodBossGearB"
+],
+"tripodbossgearbody": [
+"TriPodBossGearBody",
+true,
+"TriPodBossGearBody"
+],
+"tripodbossgearc": [
+"TriPodBossGearC",
+true,
+"TriPodBossGearC"
+],
+"tripodbossgearsmalla": [
+"TriPodBossGearSmallA",
+true,
+"TriPodBossGearSmallA"
+],
+"tripodbossgearsmallb": [
+"TriPodBossGearSmallB",
+true,
+"TriPodBossGearSmallB"
+],
+"tripodbossgearsmallc": [
+"TriPodBossGearSmallC",
+true,
+"TriPodBossGearSmallC"
+],
+"tripodbossguardwall": [
+"TripodBossGuardWall",
+true,
+"TripodBossGuardWall"
+],
+"tripodbosskillergenerater": [
+"TripodBossKillerGenerater",
+true,
+"TripodBossKillerCannon"
+],
+"tripodbosskinokooneup": [
+"TripodBossKinokoOneUp",
+true,
+"KinokoOneUp"
+],
+"tripodbossleg1a": [
+"TriPodBossLeg1A",
+true,
+"TriPodBossLeg1A"
+],
+"tripodbossleg1b": [
+"TriPodBossLeg1B",
+true,
+"TriPodBossLeg1B"
+],
+"tripodbossleg1c": [
+"TriPodBossLeg1C",
+true,
+"TriPodBossLeg1C"
+],
+"tripodbossleg2a": [
+"TriPodBossLeg2A",
+true,
+"TriPodBossLeg2A"
+],
+"tripodbossleg2abloom": [
+"TriPodBossLeg2ABloom",
+true,
+"TriPodBossLeg2ABloom"
+],
+"tripodbossleg3a": [
+"TriPodBossLeg3A",
+true,
+"TriPodBossLeg3A"
+],
+"tripodbossleg3b": [
+"TriPodBossLeg3B",
+true,
+"TriPodBossLeg3B"
+],
+"tripodbossleg3c": [
+"TriPodBossLeg3C",
+true,
+"TriPodBossLeg3C"
+],
+"tripodbosslegbottom": [
+"TriPodBossLegBottom",
+true,
+"TriPodBossLegBottom"
+],
+"tripodbossshell": [
+"TripodBossShell",
+true,
+"TripodBossShell"
+],
+"tripodbosssteppoint": [
+"TripodBossStepPoint",
+true,
+null
+],
+"tripodbossstepstartarea": [
+"TripodBossStepStartArea",
+true,
+null
+],
+"tripodbossunderkillercannon": [
+"TripodBossUnderKillerCannon",
+true,
+"TripodBossKillerCannon"
+],
+"tripodbossupperkillercannon": [
+"TripodBossUpperKillerCannon",
+true,
+"TripodBossKillerCannon"
+],
+"tsukidashikun": [
+"Tsukidashikun",
+true,
+"Tsukidashikun"
+],
+"tsukidashikunbig": [
+"TsukidashikunBig",
+true,
+"TsukidashikunBig"
+],
+"turtlebeamkameck": [
+"TurtleBeamKameck",
+true,
+"Kameck"
+],
+"twilightair": [
+"TwilightAir",
+true,
+"TwilightAir"
+],
+"twinfalllakewaterfall": [
+"TwinFallLakeWaterFall",
+true,
+null
+],
+"twistersan": [
+"TwisterSan",
+true,
+"TwisterSan"
+],
+"twistersanslim": [
+"TwisterSanSlim",
+true,
+"TwisterSanSlim"
+],
+"ufobattlestagec": [
+"UFOBattleStageC",
+true,
+"UFOBattleStageC"
+],
+"ufobattlestaged": [
+"UFOBattleStageD",
+true,
+"UFOBattleStageD"
+],
+"ufobattlestagee": [
+"UFOBattleStageE",
+true,
+"UFOBattleStageE"
+],
+"ufobluestarcupsule": [
+"UFOBlueStarCupsule",
+true,
+"UFOBlueStarCupsule"
+],
+"ufokinoko": [
+"UFOKinoko",
+true,
+"UFOKinoko"
+],
+"ufokinokolanding": [
+"UFOKinokoLanding",
+true,
+"UFOKinokoLanding"
+],
+"ufokinokolandingastro": [
+"UFOKinokoLandingAstro",
+true,
+"UFOKinokoLandingAstro"
+],
+"ufokinokolandingblacksmoke": [
+"UFOKinokoLandingBlackSmoke",
+true,
+null
+],
+"ufokinokounderconstruction": [
+"UFOKinokoUnderConstruction",
+true,
+null
+],
+"ufonormalb": [
+"UFONormalB",
+true,
+"UFONormalB"
+],
+"ufonormald": [
+"UFONormalD",
+true,
+"UFONormalD"
+],
+"ufosandobstaclea": [
+"UFOSandObstacleA",
+true,
+"UFOSandObstacleA"
+],
+"ufosandobstacleaeffect": [
+"UFOSandObstacleAEffect",
+true,
+null
+],
+"ufosandobstacleb": [
+"UFOSandObstacleB",
+true,
+"UFOSandObstacleB"
+],
+"ufosandobstaclebeffect": [
+"UFOSandObstacleBEffect",
+true,
+null
+],
+"ufosandobstaclec": [
+"UFOSandObstacleC",
+true,
+"UFOSandObstacleC"
+],
+"ufosandobstacleceffect": [
+"UFOSandObstacleCEffect",
+true,
+null
+],
+"ufostronga": [
+"UFOStrongA",
+true,
+"UFOStrongA"
+],
+"unizo": [
+"Unizo",
+true,
+"Unizo"
+],
+"unizoland": [
+"UnizoLand",
+true,
+"UnizoLand"
+],
+"unizolauncher": [
+"UnizoLauncher",
+true,
+"UnizoLand"
+],
+"unizoshoal": [
+"UnizoShoal",
+true,
+"UnizoShoal"
+],
+"valveswitch": [
+"ValveSwitch",
+true,
+"ValveSwitch"
+],
+"viewgroupctrlcube": [
+"ViewGroupCtrlCube",
+true,
+null
+],
+"vrdarkspace": [
+"VRDarkSpace",
+true,
+"VRDarkSpace"
+],
+"vrorbit": [
+"VROrbit",
+true,
+"VROrbit"
+],
+"vrsandwichsun": [
+"VRSandwichSun",
+true,
+"VRSandwichSun"
+],
+"wanwanrolling": [
+"WanwanRolling",
+true,
+"WanwanRolling"
+],
+"wanwanrollinggold": [
+"WanwanRollingGold",
+true,
+"WanwanRollingGold"
+],
+"wanwanrollingmini": [
+"WanwanRollingMini",
+true,
+"WanwanRollingMini"
+],
+"warpcube": [
+"WarpCube",
+true,
+null
+],
+"warppod": [
+"WarpPod",
+true,
+"WarpPod"
+],
+"watchtowerrotatestep": [
+"WatchTowerRotateStep",
+true,
+"WatchTowerRotateStep"
+],
+"waterbazooka": [
+"WaterBazooka",
+true,
+"WaterBazooka"
+],
+"waterbazookatowermovestepa": [
+"WaterBazookaTowerMoveStepA",
+true,
+"WaterBazookaTowerMoveStepA"
+],
+"waterbazookatowermovestepb": [
+"WaterBazookaTowerMoveStepB",
+true,
+"WaterBazookaTowerMoveStepB"
+],
+"waterbazookatowermovestepc": [
+"WaterBazookaTowerMoveStepC",
+true,
+"WaterBazookaTowerMoveStepC"
+],
+"watercube": [
+"WaterCube",
+true,
+null
+],
+"watercylinder": [
+"WaterCylinder",
+true,
+null
+],
+"waterdropbottom": [
+"WaterDropBottom",
+true,
+null
+],
+"waterdropmiddle": [
+"WaterDropMiddle",
+true,
+null
+],
+"waterdroptop": [
+"WaterDropTop",
+true,
+null
+],
+"waterfallcavecover": [
+"WaterfallCaveCover",
+true,
+"WaterfallCaveCover"
+],
+"waterfallcavenobreakcover": [
+"WaterfallCaveNoBreakCover",
+true,
+"WaterfallCaveNoBreakCover"
+],
+"waterfalll": [
+"WaterfallL",
+true,
+null
+],
+"waterfalls": [
+"WaterfallS",
+true,
+null
+],
+"waterlayerbreak": [
+"WaterLayerBreak",
+true,
+null
+],
+"waterleakpipe": [
+"WaterLeakPipe",
+true,
+"WaterLeakPipe"
+],
+"waterplant": [
+"WaterPlant",
+true,
+"WaterPlant"
+],
+"waterpressure": [
+"WaterPressure",
+true,
+"WaterPressure"
+],
+"waterroad": [
+"WaterRoad",
+true,
+"WaterWave"
+],
+"waterroadcaverotateground": [
+"WaterRoadCaveRotateGround",
+true,
+"WaterRoadCaveRotateGround"
+],
+"waterroadcavestepa": [
+"WaterRoadCaveStepA",
+true,
+"WaterRoadCaveStepA"
+],
+"waterroadcavestepb": [
+"WaterRoadCaveStepB",
+true,
+"WaterRoadCaveStepB"
+],
+"watersphere": [
+"WaterSphere",
+true,
+null
+],
+"weathervane": [
+"WeatherVane",
+true,
+"WeatherVane"
+],
+"whirlpool": [
+"WhirlPool",
+true,
+null
+],
+"whirlpoolaccelerator": [
+"WhirlPoolAccelerator",
+true,
+"Whirlpool"
+],
+"whiteroom": [
+"WhiteRoom",
+true,
+"WhiteRoom"
+],
+"windmillpropeller": [
+"WindMillPropeller",
+true,
+"WindMillPropeller"
+],
+"windmillpropellermini": [
+"WindMillPropellerMini",
+true,
+"WindMillPropellerMini"
+],
+"woodbox": [
+"WoodBox",
+true,
+"WoodBox"
+],
+"yellowchip": [
+"YellowChip",
+true,
+"YellowChip"
+],
+"yellowchipgroup": [
+"YellowChipGroup",
+true,
+null
+],
+"zonehalo": [
+"ZoneHalo",
+true,
+"ZoneHalo"
+]
+},
+"funcs": [
+[
+"BallBeamer",
+"BallBeamer::makeArchiveList"
+],
+[
+"BreakableCage",
+"MR::makeArchiveListDummyDisplayModel"
+],
+[
+"BreakableCageRotate",
+"MR::makeArchiveListDummyDisplayModel"
+],
+[
+"BreakableCageL",
+"MR::makeArchiveListDummyDisplayModel"
+],
+[
+"CrystalCageS",
+"MR::makeArchiveListDummyDisplayModel"
+],
+[
+"CrystalCageM",
+"MR::makeArchiveListDummyDisplayModel"
+],
+[
+"DemoRabbit",
+"DemoRabbit::makeArchiveList"
+],
+[
+"GhostPlayer",
+"GhostPlayer::makeArchiveList"
+],
+[
+"KuriboChief",
+"KuriboChief::makeArchiveList"
+],
+[
+"YellowChip",
+"ChipBase::makeArchiveList"
+],
+[
+"BlueChip",
+"ChipBase::makeArchiveList"
+],
+[
+"CocoNut",
+"CocoNut::makeArchiveList"
+],
+[
+"Coin",
+"Coin::makeArchiveList"
+],
+[
+"PurpleCoin",
+"Coin::makeArchiveList"
+],
+[
+"RailCoin",
+"Coin::makeArchiveList"
+],
+[
+"CircleCoinGroup",
+"Coin::makeArchiveList"
+],
+[
+"PurpleRailCoin",
+"Coin::makeArchiveList"
+],
+[
+"CirclePurpleCoinGroup",
+"Coin::makeArchiveList"
+],
+[
+"OtaKing",
+"OtaKing::makeArchiveList"
+],
+[
+"OtaRock",
+"OtaRock::makeArchiveList"
+],
+[
+"PowerStar",
+"PowerStar::makeArchiveList"
+],
+[
+"RainCloud",
+"RainCloud::makeArchiveList"
+],
+[
+"RosettaReading",
+"RosettaReading::makeArchiveList"
+],
+[
+"RosettaPictureBook",
+"RosettaPictureBook::makeArchiveList"
+],
+[
+"RunawayTico",
+"RunawayTico::makeArchiveList"
+],
+[
+"Teresa",
+"MR::makeArchiveListDummyDisplayModel"
+],
+[
+"Caretaker",
+"Caretaker::makeArchiveList"
+],
+[
+"Kinopio",
+"NPCActor::makeArchiveList"
+],
+[
+"KinopioAstro",
+"KinopioAstro::makeArchiveList"
+],
+[
+"Tico",
+"Tico::makeArchiveList"
+],
+[
+"TicoAstro",
+"Tico::makeArchiveList"
+],
+[
+"TicoComet",
+"NPCActor::makeArchiveListDefault"
+],
+[
+"TicoShop",
+"NPCActor::makeArchiveListDefault"
+],
+[
+"TicoFat",
+"TicoFat::makeArchiveList"
+],
+[
+"TicoGalaxy",
+"TicoFat::makeArchiveList"
+],
+[
+"PenguinRacer",
+"NPCActor::makeArchiveListDefault"
+],
+[
+"PenguinRacerLeader",
+"NPCActor::makeArchiveListDefault"
+],
+[
+"Rosetta",
+"Rosetta::makeArchiveList"
+],
+[
+"HoneyBee",
+"HoneyBee::makeArchiveList"
+],
+[
+"LuigiNPC",
+"LuigiNPC::makeArchiveList"
+],
+[
+"LuigiEvent",
+"LuigiNPC::makeArchiveList"
+],
+[
+"StarReturnDemoStarter",
+"StarReturnDemoStarter::makeArchiveList"
+],
+[
+"UFOKinoko",
+"UFOKinoko::makeArchiveList"
+],
+[
+"UFOKinokoUnderConstruction",
+"MR::makeArchiveListUFOKinokoUnderConstruction"
+],
+[
+"SunakazeKun",
+"Sandstorm::makeArchiveList"
+],
+[
+"AstroDome",
+"AstroMapObjFunction::makeArchiveListFromArg0"
+],
+[
+"AstroDomeEntrance",
+"AstroMapObjFunction::makeArchiveListFromArg0"
+],
+[
+"AstroDomeSky",
+"AstroMapObjFunction::makeArchiveListFromArg0"
+],
+[
+"AstroDomeGalaxySelector",
+"GalaxySelectInfo::makeArchiveList"
+],
+[
+"AstroStarPlate",
+"AstroMapObjFunction::makeArchiveListFromArg0"
+],
+[
+"AstroLibrary",
+"AstroMapObjFunction::makeArchiveListAstroNamePlate"
+],
+[
+"AstroChildRoom",
+"AstroMapObjFunction::makeArchiveListAstroNamePlate"
+],
+[
+"AstroParking",
+"AstroMapObjFunction::makeArchiveListAstroNamePlate"
+],
+[
+"MiniEggStarGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniHoneyBeeKingdomGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniFlipPanelExGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniSurfingLv1Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniTriLegLv1Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniStarDustGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniTamakoroExLv1Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniBattleShipGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniBreakDownPlanetGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniKoopaBattleVs1Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniHeavenlyBeachGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniCubeBubbleExLv1Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniPhantomGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniOceanFloaterLandGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniKoopaJrShipLv1Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniCosmosGardenGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniIceVolcanoGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniHoneyBeeExGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniSandClockGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniKoopaBattleVs2Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniReverseKingdomGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniOceanRingGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniFactoryGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniSkullSharkGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniFloaterOtaKingGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniOceanPhantomCaveGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniCannonFleetGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniDarkRoomGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniHellProminenceGalaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"MiniKoopaBattleVs3Galaxy",
+"MiniatureGalaxy::makeArchiveList"
+],
+[
+"Hopper",
+"MorphItemObjNeo::makeArchiveList"
+],
+[
+"BenefitItemInvincible",
+"MorphItemObjNeo::makeArchiveList"
+],
+[
+"MorphItemNeoBee",
+"MorphItemObjNeo::makeArchiveList"
+],
+[
+"MorphItemNeoFire",
+"MorphItemObjNeo::makeArchiveList"
+],
+[
+"MorphItemNeoFoo",
+"MorphItemObjNeo::makeArchiveList"
+],
+[
+"MorphItemNeoHopper",
+"MorphItemObjNeo::makeArchiveList"
+],
+[
+"MorphItemNeoIce",
+"MorphItemObjNeo::makeArchiveList"
+],
+[
+"MorphItemNeoTeresa",
+"MorphItemObjNeo::makeArchiveList"
+]
+],
+"n2a": [
+[
+"AirBubbleGenerator",
+"AirBubble"
+],
+[
+"AssemblyBlockPartsTimerA",
+"AssemblyBlockPartsTimerABloom"
+],
+[
+"AstroDomeBlueStar",
+"GCaptureRibbon"
+],
+[
+"AstroDomeComet",
+"AstroDomeCometBloom"
+],
+[
+"AstroDomeDemoStarter",
+"AstroDomeDemoCamera"
+],
+[
+"AstroDomeDemoStarter",
+"SpinDriverPath"
+],
+[
+"AstroDomeGalaxySelector",
+"BackButton"
+],
+[
+"AstroDomeGalaxySelector",
+"GalaxySelect"
+],
+[
+"BasaBasa",
+"BasaBasaHang"
+],
+[
+"BasaBasaIce",
+"BasaBasaIceHang"
+],
+[
+"BeeFlowerHover",
+"BeeFlowerHoverLow"
+],
+[
+"BegomanBabyLauncher",
+"BegomanBaby"
+],
+[
+"BegomanLauncher",
+"BegomanSpring"
+],
+[
+"BegomanLauncher",
+"BegomanSpringHead"
+],
+[
+"BegomanSpike",
+"BegomanBrokenPiece"
+],
+[
+"BegomanSpike",
+"BegomanSpikeHead"
+],
+[
+"BegomanSpring",
+"BegomanSpringHead"
+],
+[
+"BegomanSpringHide",
+"BegomanBaby"
+],
+[
+"BegomanSpringHide",
+"BegomanSpringHead"
+],
+[
+"BigBubbleGenerator",
+"BigBubble"
+],
+[
+"BigFan",
+"BigFanWind"
+],
+[
+"BigFanNoLeg",
+"BigFanWind"
+],
+[
+"BigObstructBubbleGenerator",
+"BigBubble"
+],
+[
+"BlackHole",
+"BlackHoleRange"
+],
+[
+"BlackHoleCube",
+"BlackHoleRange"
+],
+[
+"BlueStar",
+"BlueStarDemo"
+],
+[
+"BlueStarCupsulePlanet",
+"GCaptureRibbon"
+],
+[
+"BombBird",
+"BombBirdBomb"
+],
+[
+"BombHeiLauncher",
+"BombHei"
+],
+[
+"BombLauncher",
+"BombHei"
+],
+[
+"BossBegoman",
+"BegomanBaby"
+],
+[
+"BossBegoman",
+"BossBegomanHead"
+],
+[
+"BossKameck",
+"BossKameckBattleDemo"
+],
+[
+"BossKameck",
+"BossKameckFireBall"
+],
+[
+"BossKameck",
+"Koura"
+],
+[
+"BossKameck2",
+"BossKameckBarrier"
+],
+[
+"BossKameck2",
+"BossKameckBattleDemo"
+],
+[
+"BossKameck2",
+"BossKameckFireBall"
+],
+[
+"BossKameck2",
+"Koura"
+],
+[
+"BossStinkBug",
+"BossStinkBugBomb"
+],
+[
+"BossStinkBug",
+"BossStinkBugBombLauncher"
+],
+[
+"BossStinkBug",
+"BossStinkBugDemo"
+],
+[
+"BossStinkBug",
+"BossStinkBugWing"
+],
+[
+"BreakableCage",
+"BreakableCageBreak"
+],
+[
+"BreakableCageRotate",
+"BreakableCageBreak"
+],
+[
+"BreakableCageL",
+"BreakableCageBreak"
+],
+[
+"BreakableTrash",
+"BreakableCageBreak"
+],
+[
+"BrightObj",
+"GlareGlow"
+],
+[
+"BrightObj",
+"GlareLine"
+],
+[
+"BrightSun",
+"GlareGlow"
+],
+[
+"BrightSun",
+"GlareLine"
+],
+[
+"BrightSun",
+"Sun"
+],
+[
+"ButlerMap",
+"AllStarList"
+],
+[
+"ButlerMap",
+"BackButton"
+],
+[
+"ButlerMap",
+"MapButton"
+],
+[
+"ButlerMap",
+"MapDomeIcon"
+],
+[
+"ButlerMap",
+"MapGalaxyBG"
+],
+[
+"ButlerMap",
+"MapGalaxyIcon"
+],
+[
+"ButlerMap",
+"MapGrandGalaxy"
+],
+[
+"ButlerMap",
+"GalaxyDetail"
+],
+[
+"ButlerMap",
+"GalaxyInfoTexture"
+],
+[
+"ButlerMap",
+"IconComet"
+],
+[
+"ButlerMap",
+"IconMario"
+],
+[
+"ButlerMap",
+"MapTicoIcon"
+],
+[
+"ButlerMap",
+"MapTitle"
+],
+[
+"ChainedBall",
+"IronBall"
+],
+[
+"ChooChooTrain",
+"ChooChooTrainBody"
+],
+[
+"CocoSambo",
+"CocoSamboHead"
+],
+[
+"CollectTico",
+"ItemBubble"
+],
+[
+"ConcreteBlock",
+"ConcreteBlockBreak"
+],
+[
+"Creeper",
+"CreeperFlower"
+],
+[
+"Creeper",
+"CreeperLeaf"
+],
+[
+"CrystalCageL",
+"CrystalCageLBreak"
+],
+[
+"CrystalCageMoving",
+"Tico"
+],
+[
+"CrystalCageS",
+"CrystalCageSBreak"
+],
+[
+"CrystalCageM",
+"CrystalCageSBreak"
+],
+[
+"DemoKoopaJrShip",
+"KoopaJr"
+],
+[
+"DemoKoopaJrShip",
+"KoopaJrMiddle"
+],
+[
+"DemoKoopaJrShip",
+"KoopaJrLow"
+],
+[
+"DharmaSambo",
+"DharmaSamboParts"
+],
+[
+"DinoPackun",
+"DinoPackunDemoPosition"
+],
+[
+"DinoPackun",
+"DinoPackunEggShell"
+],
+[
+"DinoPackun",
+"DinoPackunEggShellBreak"
+],
+[
+"DinoPackun",
+"DinoPackunTailBall"
+],
+[
+"DinoPackunVs2",
+"DinoPackunDemoPosition"
+],
+[
+"DinoPackunVs2",
+"DinoPackunEggShell"
+],
+[
+"DinoPackunVs2",
+"DinoPackunEggShellBreak"
+],
+[
+"DinoPackunVs2",
+"DinoPackunFireBall"
+],
+[
+"DinoPackunVs2",
+"DinoPackunTailBall"
+],
+[
+"Dodoryu",
+"DodoryuBank"
+],
+[
+"Dodoryu",
+"DodoryuHillA"
+],
+[
+"Dodoryu",
+"DodoryuHillB"
+],
+[
+"Dodoryu",
+"DodoryuHillC"
+],
+[
+"Dodoryu",
+"DodoryuLeadHill"
+],
+[
+"Dodoryu",
+"DodoryuRabbit"
+],
+[
+"EarthenPipeInWater",
+"EarthenPipeStream"
+],
+[
+"ElectricBazooka",
+"ElectricBazookaBreak"
+],
+[
+"ElectricBazooka",
+"ElectricBullet"
+],
+[
+"ElectricBazooka",
+"MogucchiShooter"
+],
+[
+"ElectricBazooka",
+"WaterBazookaCapsule"
+],
+[
+"ElectricRail",
+"ElectricRailPoint"
+],
+[
+"ElectricRailMoving",
+"ElectricRailPoint"
+],
+[
+"ExterminationSkeletalFishBaby",
+"AirBubble"
+],
+[
+"ExterminationKuriboKeySwitch",
+"KeySwitch"
+],
+[
+"EyeBeamer",
+"EyeBeamerBeam"
+],
+[
+"EyeBeamer",
+"EyeBeamerBeamBloom"
+],
+[
+"EyeBeamer",
+"EyeBeamerBeamVolume"
+],
+[
+"FileSelector",
+"FileInfo"
+],
+[
+"FileSelector",
+"FileSelect"
+],
+[
+"FileSelector",
+"FileSelectDataPlanet"
+],
+[
+"FileSelector",
+"FileSelectDataMario"
+],
+[
+"FileSelector",
+"FileSelectDataYoshi"
+],
+[
+"FileSelector",
+"FileSelectDataLuigi"
+],
+[
+"FileSelector",
+"FileSelectDataPeach"
+],
+[
+"FileSelector",
+"FileSelectDataKinopio"
+],
+[
+"FileSelector",
+"CometNearOrbitSky"
+],
+[
+"FileSelector",
+"MiiFaceDatabase"
+],
+[
+"FileSelector",
+"BackButton"
+],
+[
+"FileSelector",
+"FileNumber"
+],
+[
+"FileSelector",
+"TitleLogo"
+],
+[
+"FileSelector",
+"PressStart"
+],
+[
+"FileSelector",
+"MiiSelect"
+],
+[
+"FileSelector",
+"MiiSelect"
+],
+[
+"FileSelector",
+"MiiIcon"
+],
+[
+"FileSelector",
+"MiiConfirmIcon"
+],
+[
+"FileSelector",
+"BrosButton"
+],
+[
+"FileSelector",
+"P2Manual"
+],
+[
+"FileSelector",
+"MiniatureGalaxySelect"
+],
+[
+"FileSelector",
+"SysPALInfo"
+],
+[
+"FileSelector",
+"MiiFont"
+],
+[
+"FireBallBeamKameck",
+"BossKameckFireBall"
+],
+[
+"FireBar",
+"FireBarBall"
+],
+[
+"FirePressure",
+"FireBullet"
+],
+[
+"FlipPanel",
+"FlipPanelBloom"
+],
+[
+"FlipPanelReverse",
+"FlipPanelReverseBloom"
+],
+[
+"Fluff",
+"FluffLeaf"
+],
+[
+"GCaptureTarget",
+"GCaptureRibbon"
+],
+[
+"GhostPlayer",
+"Race"
+],
+[
+"GrandStarReturnDemoStarter",
+"SpinDriverPath"
+],
+[
+"GrandStarReturnDemoStarter",
+"DemoAstroReturn"
+],
+[
+"GrandStarReturnDemoStarter",
+"ResultWindow"
+],
+[
+"GravityLightA",
+"GravityLightALightVolume"
+],
+[
+"HammerHeadPackun",
+"PackunLeaf"
+],
+[
+"Hanachan",
+"HanachanBody"
+],
+[
+"Hanachan",
+"HanachanBodyS"
+],
+[
+"HazeCube",
+"ShimmerBoard"
+],
+[
+"HeavensDoorInsidePlanetPartsA",
+"HeavensDoorInsidePlanetPartsABloom"
+],
+[
+"HipDropRock",
+"HipDropRockBreak"
+],
+[
+"HoneyBee",
+"HoneyBeeLow"
+],
+[
+"HoneyBee",
+"HoneyBeeMIddle"
+],
+[
+"HoneyQueen",
+"HoneyQueenLow"
+],
+[
+"HoneyQueen",
+"HoneyQueenMiddle"
+],
+[
+"HoneyQueen",
+"HoneyQueenWing"
+],
+[
+"IceMerameraKing",
+"IceManIce"
+],
+[
+"IceMerameraKing",
+"IceMerameraKingShock"
+],
+[
+"IceMerameraKing",
+"IceMerameraKingBreak"
+],
+[
+"IcicleRock",
+"IcicleRockBreak"
+],
+[
+"IronBall",
+"BallTornado"
+],
+[
+"IronBall",
+"IronBallSpin"
+],
+[
+"IronCannonLauncher",
+"KoopaJrShipCannonShell"
+],
+[
+"IronCannonLauncherPoint",
+"KoopaJrShipCannonShell"
+],
+[
+"JumpBeamer",
+"JumpBeamerBeam"
+],
+[
+"JumpBeamer",
+"JumpBeamerBeamBloom"
+],
+[
+"JumpBeamer",
+"JumpBeamerHead"
+],
+[
+"JumpGuarder",
+"BegomanBaby"
+],
+[
+"JumpGuarder",
+"JumpGuarderHead"
+],
+[
+"Kabokuri",
+"KabokuriBreak"
+],
+[
+"Kabokuri",
+"Kuribo"
+],
+[
+"Kart",
+"Coin"
+],
+[
+"Kinopio",
+"KinopioMiddle"
+],
+[
+"Kinopio",
+"KinopioLow"
+],
+[
+"KinopioAstro",
+"KinopioMiddle"
+],
+[
+"KinopioAstro",
+"KinopioLow"
+],
+[
+"Kiraira",
+"KirairaChain"
+],
+[
+"Kiraira",
+"KirairaFixPointBottom"
+],
+[
+"Kiraira",
+"KirairaFixPointTop"
+],
+[
+"KoopaJr",
+"KoopaJrLow"
+],
+[
+"KoopaJr",
+"KoopaJrMiddle"
+],
+[
+"KoopaJrNormalShipA",
+"KoopaJrNormalShipALow"
+],
+[
+"KoopaJrShip",
+"KoopaJr"
+],
+[
+"KoopaJrShip",
+"KoopaJrLow"
+],
+[
+"KoopaJrShip",
+"KoopaJrMiddle"
+],
+[
+"KoopaJrShip",
+"KoopaJrShipBreak"
+],
+[
+"KoopaJrShip",
+"KoopaJrShipCannonMainShell"
+],
+[
+"KoopaJrShip",
+"KoopaJrShipCannonShell"
+],
+[
+"KoopaJrShip",
+"KoopaJrShipPod"
+],
+[
+"KoopaJrShip",
+"Kameck"
+],
+[
+"KoopaJrShip",
+"HomingKiller"
+],
+[
+"KoopaJrShip",
+"BossKameckFireBall"
+],
+[
+"KoopaShipE",
+"KoopaShipELow"
+],
+[
+"KoopaStatue",
+"KoopaStatueBreak"
+],
+[
+"KoopaVs1",
+"KoopaPlate"
+],
+[
+"KoopaVs1",
+"KoopaPlateCoin"
+],
+[
+"KoopaVs1",
+"KoopaPlateDamage"
+],
+[
+"KoopaVs1",
+"KoopaPlanetShadow"
+],
+[
+"KoopaVs1",
+"KoopaArmorBreak"
+],
+[
+"KoopaVs1",
+"KoopaBattleMapPlanet"
+],
+[
+"KoopaVs1",
+"KoopaBattleMapPlanetBloom"
+],
+[
+"KoopaVs1",
+"KoopaFire"
+],
+[
+"KoopaVs1",
+"KoopaFireBloom"
+],
+[
+"KoopaVs1",
+"KoopaShockWave"
+],
+[
+"KoopaVs1",
+"KoopaShockWaveBloom"
+],
+[
+"KoopaVs1",
+"KoopaShockWaveShadow"
+],
+[
+"KoopaVs1",
+"KoopaThorn"
+],
+[
+"KoopaVs1",
+"KoopaThornBreak"
+],
+[
+"KoopaVs1",
+"MeteorStrike"
+],
+[
+"KoopaVs1",
+"MeteorStrikeBreak"
+],
+[
+"KoopaVs2",
+"KoopaArmorBreak"
+],
+[
+"KoopaVs2",
+"KoopaBattleMapPlanetVs2"
+],
+[
+"KoopaVs2",
+"KoopaBattleMapPlanetVs2Bloom"
+],
+[
+"KoopaVs2",
+"KoopaFire"
+],
+[
+"KoopaVs2",
+"KoopaFireBloom"
+],
+[
+"KoopaVs2",
+"KoopaPlate"
+],
+[
+"KoopaVs2",
+"KoopaPlateCoin"
+],
+[
+"KoopaVs2",
+"KoopaPlateDamage"
+],
+[
+"KoopaVs2",
+"KoopaRollBall"
+],
+[
+"KoopaVs2",
+"KoopaShockWave"
+],
+[
+"KoopaVs2",
+"KoopaShockWaveBloom"
+],
+[
+"KoopaVs2",
+"KoopaShockWaveShadow"
+],
+[
+"KoopaVs2",
+"KoopaThorn"
+],
+[
+"KoopaVs2",
+"KoopaThornBreak"
+],
+[
+"KoopaVs3",
+"KoopaArmorBreak"
+],
+[
+"KoopaVs3",
+"KoopaBattleMapPlanetVs3Lv1"
+],
+[
+"KoopaVs3",
+"KoopaBattleMapPlanetVs3Lv2"
+],
+[
+"KoopaVs3",
+"KoopaBattleMapPlanetVs3Lv3"
+],
+[
+"KoopaVs3",
+"KoopaFire"
+],
+[
+"KoopaVs3",
+"KoopaFireBloom"
+],
+[
+"KoopaVs3",
+"KoopaPlateDamage"
+],
+[
+"KoopaVs3",
+"KoopaPlanetShadow"
+],
+[
+"KoopaVs3",
+"KoopaRollBall"
+],
+[
+"KoopaVs3",
+"KoopaRock"
+],
+[
+"KoopaVs3",
+"KoopaRockBreak"
+],
+[
+"KoopaVs3",
+"KoopaShockWave"
+],
+[
+"KoopaVs3",
+"KoopaShockWaveBloom"
+],
+[
+"KoopaVs3",
+"KoopaShockWaveShadow"
+],
+[
+"KoopaVs3",
+"KoopaThorn"
+],
+[
+"KoopaVs3",
+"KoopaThornBreak"
+],
+[
+"KoopaVs3",
+"KoopaVS3HoleSunPlanet"
+],
+[
+"KoopaVs3",
+"KoopaVS3HoleSunPlanetBloom"
+],
+[
+"KoopaVs3",
+"KoopaVS3HoleSunInsidePlanet"
+],
+[
+"KoopaVs3",
+"KoopaVS3HoleSunInsidePlanetBloom"
+],
+[
+"KoopaVs3",
+"MeteorStrike"
+],
+[
+"KoopaVs3",
+"MeteorStrikeBreak"
+],
+[
+"KoopaVs3",
+"Peach"
+],
+[
+"KoopaVs3",
+"PeachMiddle"
+],
+[
+"KoopaVs3",
+"PeachLow"
+],
+[
+"KoopaVs3",
+"KoopaJr"
+],
+[
+"KoopaVs3",
+"KoopaJrMiddle"
+],
+[
+"KoopaVs3",
+"KoopaJrLow"
+],
+[
+"KoopaVs3",
+"KoopaJrShip"
+],
+[
+"LargeChain",
+"LargeChainFixPoint"
+],
+[
+"LavaProminence",
+"LavaProminenceBloom"
+],
+[
+"LavaProminenceEnvironment",
+"LavaProminenceEnvironmentBloom"
+],
+[
+"LavaProminenceTriple",
+"LavaProminenceTripleBloom"
+],
+[
+"LavaProminenceWithoutShadow",
+"LavaProminenceBloom"
+],
+[
+"LavaStrangeRockL",
+"LavaStrangeRockLLow"
+],
+[
+"LODTestPlanet",
+"LODTestBillboard"
+],
+[
+"LODTestPlanet",
+"LODTestLowPolygon"
+],
+[
+"MarioLauncher",
+"Telescope"
+],
+[
+"MarioLauncher",
+"Sight"
+],
+[
+"MechaKoopaPartsBody",
+"MechaKoopaPartsBodyLow"
+],
+[
+"MeteorCannon",
+"MeteorCannonBreak"
+],
+[
+"MeteorStrike",
+"MeteorStrikeBreak"
+],
+[
+"Mogu",
+"MoguHole"
+],
+[
+"Mogu",
+"MoguStone"
+],
+[
+"Mogucchi",
+"MogucchiHillA"
+],
+[
+"Mogucchi",
+"MogucchiHillB"
+],
+[
+"Mogucchi",
+"MogucchiHillC"
+],
+[
+"Mogucchi",
+"MogucchiHole"
+],
+[
+"NokonokoLand",
+"Koura"
+],
+[
+"NoteFairy",
+"Note"
+],
+[
+"OceanBowl",
+"WaterCameraFilter"
+],
+[
+"OceanRing",
+"WaterCameraFilter"
+],
+[
+"OceanRing",
+"WaterWave"
+],
+[
+"OceanRingAndFlag",
+"FlagSurfing"
+],
+[
+"OceanRingAndFlag",
+"WaterCameraFilter"
+],
+[
+"OceanRingAndFlag",
+"WaterWave"
+],
+[
+"OceanSphere",
+"WaterCameraFilter"
+],
+[
+"OtaRock",
+"FireBall"
+],
+[
+"PackunPetit",
+"PackunPetitHead"
+],
+[
+"Peach",
+"PeachLow"
+],
+[
+"Peach",
+"PeachMiddle"
+],
+[
+"PeachCastleTownBeforeAttack",
+"PeachCastleTownBeforeAttackBloom"
+],
+[
+"Penguin",
+"PenguinLow"
+],
+[
+"Penguin",
+"PenguinMiddle"
+],
+[
+"PenguinCoach",
+"TiltGuidance"
+],
+[
+"PenguinSkater",
+"PenguinLow"
+],
+[
+"PenguinSkater",
+"PenguinMiddle"
+],
+[
+"PenguinStudent",
+"KouraShine"
+],
+[
+"PenguinStudent",
+"PenguinLow"
+],
+[
+"PenguinStudent",
+"PenguinMiddle"
+],
+[
+"Plant",
+"PlantLeaf"
+],
+[
+"Plant",
+"PlantSeed"
+],
+[
+"Plant",
+"PlantTop"
+],
+[
+"Polta",
+"PoltaArmBreak"
+],
+[
+"Polta",
+"PoltaBodyBreak"
+],
+[
+"Polta",
+"PoltaFormationRock"
+],
+[
+"Polta",
+"PoltaGroundRock"
+],
+[
+"Polta",
+"PoltaGroundRockBreak"
+],
+[
+"Polta",
+"PoltaLeftArm"
+],
+[
+"Polta",
+"PoltaRightArm"
+],
+[
+"Polta",
+"PoltaRock"
+],
+[
+"PrologueDirector",
+"PeachLetterMini"
+],
+[
+"PrologueDirector",
+"PrologueDemo"
+],
+[
+"PrologueDirector",
+"DemoPeachCastleGate"
+],
+[
+"Rabbit",
+"MoonRabbitLow"
+],
+[
+"Rabbit",
+"MoonRabbitMiddle"
+],
+[
+"RaceRail",
+"Race"
+],
+[
+"RingBeamer",
+"JumpBeamerBeam"
+],
+[
+"RingBeamer",
+"JumpBeamerBeamBloom"
+],
+[
+"RockBall",
+"BallTornado"
+],
+[
+"RockCreator",
+"RockBreak"
+],
+[
+"Ruby",
+"LODTestLow"
+],
+[
+"Ruby",
+"LODTestMiddle"
+],
+[
+"RunawayRabbitCollect",
+"SpotMarkLight"
+],
+[
+"RunawayRabbitCollect",
+"Tico"
+],
+[
+"RunawayRabbitCollect",
+"TicoBaby"
+],
+[
+"RunawayRabbitCollect",
+"TrickRabbitBaby"
+],
+[
+"SandUpDownTowerBreakableWallA",
+"SandUpDownTowerBreakableWallBreak"
+],
+[
+"SandUpDownTowerBreakableWallB",
+"SandUpDownTowerBreakableWallBreak"
+],
+[
+"SkeletalFishBaby",
+"AirBubble"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishBossHeadA"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishBossLight"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishBossLightBloom"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishBossScarFlash"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishBossBreak"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishBossShadow"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishGuard"
+],
+[
+"SkeletalFishBoss",
+"SkeletalFishGUardShadow"
+],
+[
+"Snakehead",
+"SnakeheadShadow"
+],
+[
+"SnakeheadSmall",
+"SnakeheadSmallShadow"
+],
+[
+"SpiderCoin",
+"SpaceCocoon"
+],
+[
+"SpinDriver",
+"SpinDriverShadow"
+],
+[
+"StarReturnDemoStarter",
+"ResultWindow"
+],
+[
+"StringSpider",
+"StringSpiderString"
+],
+[
+"SubmarineVolcanoBigColumn",
+"SubmarineVolcanoBigColumnBreak"
+],
+[
+"SubmarineVolcanoSmallColumn",
+"AirBubble"
+],
+[
+"SubmarineVolcanoSmallColumn",
+"SubmarineVolcanoSmallColumnBreak"
+],
+[
+"SuperSpinDriver",
+"SpinDriverPath"
+],
+[
+"SuperSpinDriver",
+"SuperSpinDriverShadow"
+],
+[
+"SuperSpinDriverGreen",
+"SpinDriverPath"
+],
+[
+"SuperSpinDriverGreen",
+"SuperSpinDriverEmpty"
+],
+[
+"SuperSpinDriverGreen",
+"SuperSpinDriverShadow"
+],
+[
+"SuperSpinDriverRed",
+"SpinDriverPath"
+],
+[
+"SuperSpinDriverRed",
+"SuperSpinDriverEmpty"
+],
+[
+"SuperSpinDriverRed",
+"SuperSpinDriverShadow"
+],
+[
+"Syati",
+"PrizeRing"
+],
+[
+"Syati",
+"Race"
+],
+[
+"Takobo",
+"IceBox"
+],
+[
+"TakoHei",
+"TakoHeiInk"
+],
+[
+"TamakoroWithTutorial",
+"BallGuidance"
+],
+[
+"TamakoroWithTutorial",
+"SignBoard"
+],
+[
+"TeresaMansionLightA",
+"TeresaMansionGlaringLightA"
+],
+[
+"TeresaMansionLightA",
+"TeresaMansionLightALightVolume"
+],
+[
+"TeresaMansionLightB",
+"TeresaMansionGlaringLightB"
+],
+[
+"TeresaMansionLightB",
+"TeresaMansionGlaringLightBBloom"
+],
+[
+"TeresaMansionLightB",
+"TeresaMansionLightBLightVolume"
+],
+[
+"SandRiverLightA",
+"SandRiverGlaringLightA"
+],
+[
+"SandRiverLightA",
+"SandRiverLightALightVolume"
+],
+[
+"TicoFat",
+"StarPieceTargetMeter"
+],
+[
+"TicoFat",
+"StarPieceTargetCounter"
+],
+[
+"TicoGalaxy",
+"StarPieceTargetMeter"
+],
+[
+"TicoGalaxy",
+"StarPieceTargetCounter"
+],
+[
+"TicoStarRing",
+"TicoLow"
+],
+[
+"TicoStarRing",
+"TicoMiddle"
+],
+[
+"TicoRail",
+"TicoLow"
+],
+[
+"TicoRail",
+"TicoMiddle"
+],
+[
+"TogeBegomanLauncher",
+"BegomanBrokenPiece"
+],
+[
+"TogeBegomanLauncher",
+"BegomanSpike"
+],
+[
+"TogeBegomanLauncher",
+"BegomanSpikeHead"
+],
+[
+"TombSpider",
+"SpiderThread"
+],
+[
+"TombSpider",
+"TombSpiderCocoon"
+],
+[
+"TombSpider",
+"TombSpiderGland"
+],
+[
+"TombSpider",
+"TombSpiderPlanet"
+],
+[
+"TombSpider",
+"TombSpiderPlanetLow"
+],
+[
+"TombSpider",
+"TombSpiderVitalSpot"
+],
+[
+"Torpedo",
+"TorpedoPropeller"
+],
+[
+"Torpedo",
+"TorpedoLight"
+],
+[
+"TreasureBoxCrackedAirBubble",
+"AirBubble"
+],
+[
+"TrickRabbit",
+"SpotMarkLight"
+],
+[
+"TrickRabbitGhost",
+"SpotMarkLight"
+],
+[
+"TrickRabbitFreeRun",
+"SpotMarkLight"
+],
+[
+"TrickRabbitFreeRunCollect",
+"SpotMarkLight"
+],
+[
+"TrickRabbitFreeRunCollect",
+"BombTimer"
+],
+[
+"Tripod2Boss",
+"Tripod2BossLow"
+],
+[
+"Tripod2Boss",
+"Tripod2BossLegShadow"
+],
+[
+"TripodBoss",
+"TripodBossLegShadow"
+],
+[
+"TripodBoss",
+"TripodBossLow"
+],
+[
+"TripodBoss",
+"GrandStar"
+],
+[
+"TripodBossBottomKillerCannon",
+"HomingKiller"
+],
+[
+"TripodBossCore",
+"TripodBossCoreBloom"
+],
+[
+"TripodBossCore",
+"TripodBossCoreBreak"
+],
+[
+"TripodBossKillerGenerater",
+"HomingKiller"
+],
+[
+"TripodBossShell",
+"TripodBossShellBreak"
+],
+[
+"TripodBossUnderKillerCannon",
+"HomingKiller"
+],
+[
+"TripodBossUpperKillerCannon",
+"HomingKiller"
+],
+[
+"TurtleBeamKameck",
+"Koura"
+],
+[
+"UFOBattleStageA",
+"UFOBattleStageABloom"
+],
+[
+"UFOBlueStarCupsule",
+"GCaptureRibbon"
+],
+[
+"Unizo",
+"UnizoBreak"
+],
+[
+"UnizoLand",
+"UnizoLandBreak"
+],
+[
+"UnizoLauncher",
+"UnizoLandBreak"
+],
+[
+"UnizoShoal",
+"UnizoShoalBreak"
+],
+[
+"WanwanRolling",
+"WanwanRollingBreak"
+],
+[
+"WanwanRollingGold",
+"WanwanRollingGoldBreak"
+],
+[
+"WatchTowerRotateStep",
+"WatchTowerRotateStepLift"
+],
+[
+"WaterBazooka",
+"MogucchiShooter"
+],
+[
+"WaterBazooka",
+"WaterBazookaBreak"
+],
+[
+"WaterBazooka",
+"WaterBazookaCapsule"
+],
+[
+"WaterBazooka",
+"WaterBullet"
+],
+[
+"WaterfallCaveCover",
+"WaterfallCaveCoverBreak"
+],
+[
+"WaterLeakPipe",
+"IceStepNoSlip"
+],
+[
+"WaterPressure",
+"WaterBullet"
+],
+[
+"WaterRoad",
+"WaterCameraFilter"
+],
+[
+"WaterCube",
+"WaterCameraFilter"
+],
+[
+"WaterSphere",
+"WaterCameraFilter"
+],
+[
+"WaterCylinder",
+"WaterCameraFilter"
+],
+[
+"WhirlPoolAccelerator",
+"WaterCameraFilter"
+],
+[
+"WhiteRoom",
+"WhiteRoomBloom"
+],
+[
+"WoodBox",
+"WoodBoxBreak"
+],
+[
+"SummerSky",
+"SpaceInner"
+],
+[
+"KoopaBattleMapPole",
+"FlagKoopaCastle"
+],
+[
+"AsteroidB",
+"AsteroidBLow"
+],
+[
+"AsteroidC",
+"AsteroidCLow"
+],
+[
+"AsteroidD",
+"AsteroidDLow"
+],
+[
+"SpaceStickA",
+"SpaceStickALow"
+],
+[
+"SpaceStickB",
+"SpaceStickBLow"
+],
+[
+"LavaBlackUFO",
+"LavaBlackUFOLow"
+],
+[
+"LavaStepA",
+"LavaStepALow"
+],
+[
+"LavaStepB",
+"LavaStepBLow"
+],
+[
+"LavaStepC",
+"LavaStepCLow"
+],
+[
+"LavaFloatingStepA",
+"LavaFloatingStepALow"
+],
+[
+"LavaRotatePlanetStartStep",
+"LavaRotatePlanetStartStepLow"
+],
+[
+"SweetsDecoratePartsFork",
+"SweetsDecoratePartsForkLow"
+],
+[
+"SweetsDecoratePartsSpoon",
+"SweetsDecoratePartsSpoonLow"
+],
+[
+"MovieStarter",
+"MoviePadRumblePrologueA"
+],
+[
+"MovieStarter",
+"MoviePadRumblePrologueB"
+],
+[
+"MovieStarter",
+"MoviePadRumbleFinalBattle"
+],
+[
+"MovieStarter",
+"MoviePadRumbleEpilogueA"
+],
+[
+"MovieStarter",
+"MoviePadRumbleEndingA"
+],
+[
+"MovieStarter",
+"MoviePadRumbleEndingB"
+]
+],
+"player": [
+"Hopper",
+"BenefitItemInvincible",
+"MorphItemNeoBee",
+"MorphItemNeoFire",
+"MorphItemNeoFoo",
+"MorphItemNeoHopper",
+"MorphItemNeoIce",
+"MorphItemNeoTeresa"
+],
+"stationed": [
+"AirMeter",
+"AllStarList",
+"AstroBaseC",
+"AstroBaseCenterA",
+"AstroBaseCenterB",
+"AstroBaseCenterTop",
+"AstroBaseKitchen",
+"AstroChildRoom",
+"AstroCore",
+"AstroDecoratePartsA",
+"AstroDecoratePartsGearA",
+"AstroDomeComet",
+"AstroDomeCometBloom",
+"AstroDomeDemoAstroGalaxy",
+"AstroDomeDemoCamera",
+"AstroDomeEntranceBedRoom",
+"AstroDomeEntranceKitchen",
+"AstroDomeEntranceMachine",
+"AstroDomeEntranceObservatory",
+"AstroLibrary",
+"AstroMapBoard",
+"AstroNamePlateData",
+"AstroParking",
+"AstroRotateStepA",
+"AstroRotateStepB",
+"AstroStarPlateBedRoom",
+"AstroStarPlateKitchen",
+"AstroStarPlateMachine",
+"AstroStarPlateObservatory",
+"AstroStarPlateTower",
+"AstroStarPlateWell",
+"BackButton",
+"BatteryInfo",
+"BlueChipCounter",
+"BoneLuigi",
+"BoneMario",
+"Butler",
+"Butterfly",
+"CameraInfo",
+"CinemaFrame",
+"CinemaSuper",
+"Coin",
+"CoinCounter",
+"CollectCounter",
+"CometScreenFilter",
+"CommandStream",
+"CrystalBox",
+"CrystalBoxBreak",
+"CutBush",
+"DPDPointer",
+"DPDPointerNumber",
+"DPDPointerSub",
+"DemoAstroReturn",
+"DemoSheet",
+"ErrorMessageImage",
+"FlyMeter",
+"Font",
+"GCaptureRibbon",
+"GCaptureTarget",
+"GalaxyDetail",
+"GalaxyInfo",
+"GalaxyInfoTexture",
+"GalaxyNamePlate",
+"GalaxySelect",
+"GameOver",
+"GetStar",
+"GlareGlow",
+"GlareLine",
+"GrandStar",
+"HitPointMeter",
+"HomeButton",
+"IceStep",
+"IconAButton",
+"IconComet",
+"IconMario",
+"IconSave",
+"InformationWindow",
+"Kinoko",
+"KinokoLifeUp",
+"KinokoOneUp",
+"Kinopio",
+"KinopioGoodsLight",
+"KinopioGoodsMailBag",
+"KinopioGoodsPickel",
+"KinopioGoodsRucksack",
+"KinopioLow",
+"KinopioMiddle",
+"Koura",
+"LensFlare",
+"LightData",
+"Luigi",
+"LuigiFace",
+"LuigiNPCLow",
+"LuigiNPCMiddle",
+"LuigiShadow",
+"LuigiTornado",
+"MapButton",
+"MapDomeIcon",
+"MapGalaxyBG",
+"MapGalaxyIcon",
+"MapGrandGalaxy",
+"MapTicoIcon",
+"MapTitle",
+"MarineSnow",
+"Mario",
+"MarioAnime",
+"MarioDummyItem",
+"MarioFace",
+"MarioFireBall",
+"MarioFreezeIce",
+"MarioHair",
+"MarioHandL",
+"MarioHandR",
+"MarioShadow",
+"MarioTornado",
+"MiniSurprisedGalaxy",
+"MiniatureGalaxySelect",
+"MiniatureGalaxyShadow",
+"MiniatureGalaxyUnknown",
+"NPCData",
+"OneUp",
+"PauseMenu",
+"PlanetMapDataTable",
+"PlayerLeft",
+"PointerGuidance",
+"PowerStar",
+"PowerUpLife",
+"PowerupFoo",
+"PurpleCoinCounter",
+"RailPoint",
+"ResultWindow",
+"RetryButton",
+"RosettaLow",
+"RosettaMiddle",
+"SaveIconBanner",
+"ScenarioSelect",
+"ScenarioSelectSky",
+"SearchLightCone",
+"SelectButton",
+"ShadowVolumeCylinder",
+"ShadowVolumeOval",
+"ShadowVolumeSphere",
+"SignBoard",
+"SignBoardBalloon",
+"SpinDriverPath",
+"SpinTico",
+"StageTitle",
+"StarCounter",
+"StarPiece",
+"StarPieceCounter",
+"StarPieceTargetMeter",
+"StarPointerBlur",
+"SuddenDeathMeter",
+"Sun",
+"SuperSpinDriver",
+"SuperSpinDriverEmpty",
+"SuperSpinDriverShadow",
+"SysInfoWindow",
+"SysInfoWindowMini",
+"TalkBalloonEvent",
+"TalkBalloonLetter",
+"TalkBalloonStretch",
+"Tico",
+"TicoComet",
+"TicoCometGoodsStar",
+"TicoFat",
+"TicoFatGoodsStarPiece",
+"TicoLow",
+"TicoMiddle",
+"TimeLimit",
+"TimeUp",
+"TooBad",
+"VROrbit",
+"WarpPod",
+"WaterColumn",
+"WipeKoopa",
+"WipeRing",
+"WoodBox",
+"WoodBoxBreak",
+"YellowChip",
+"YellowChipCounter"
+]
+}

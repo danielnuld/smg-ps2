@@ -6,7 +6,9 @@
  * bust 120 / waist 120 / tail 100 hurting Mario strongly (shakeCameraStrong) or pushing him, a thrown shell
  * (isMsgJetTurtleAttack) breaks it: shakeCameraNormal, an air bubble where the shell was, Break (Death BCK, SEs), Dead
  * (10 star pieces at Center, kill: SE, SW_DEAD).
- * ponytail: no Bind (isStarPointerPointing2POnPressButton: no 2P pointer), its Shadow.bcsv volume lines (obi1-3) not drawn (one disc a cylinder: enchu00-03
+ * The 2P pointer's A on one of its targets (Joint00..03: 220 at (0, 0, 150), 150, 120, 120) binds it while swimming
+ * (Bind: still, StarPointerHold, its AnimScaleController's DpdVibration, SE_EM_LV_DPD_POINT; Swim once let go).
+ * ponytail: its Shadow.bcsv volume lines (obi1-3) not drawn (one disc a cylinder: enchu00-03
  * at Joint00..03, 130 / 100 / 70 / 20, dropped 3000) (its effects: SnakeFish's Swim / Death clip rows, slice.py
  * SKINNED_OBJ; StarPointerHold is the 2P bind's), the base scale left at 1 (no row scales them), no clipping (sphere 500) */
 #define SF_BABIES 12
@@ -146,6 +148,12 @@ static void sfb_pose(SfBaby *b) /* calcAndSetBaseMtx, calcAnim with the joint de
     anim_skin(a);
 }
 static V3 sfb_sensor_pos(const SfBaby *b, int k) { return tb_mulp(b->wj[sfb_sensor[k].j], sfb_sensor[k].off); }
+static int sfb_pointed(const SfBaby *b) /* isStarPointerPointing: its four StarPointerTargetDummy at its joints */
+{
+    static const float size[4] = {220.0f, 150.0f, 120.0f, 120.0f};
+    for (int k = 0; k < 4; k++) if (p2_press(tb_mulp(b->wj[k], k ? v3(0, 0, 0) : v3(0, 0, 150.0f)), size[k])) return 1;
+    return 0;
+}
 static void sfb_update(SfBaby *b)
 {
     const Row *r = &sc->objs[b->row];
@@ -157,6 +165,13 @@ static void sfb_update(SfBaby *b)
         if (st == 0 && b->anim->skin) anim_start(b->anim, "snakefish/swim", 0);
         b->speed += 0.1f; /* sAccel */
         if (b->speed > b->smax) b->speed = b->smax;
+        if (sfb_pointed(b)) sfb_nrv(b, SFB_BIND);
+        break;
+    case SFB_BIND:
+        if (st == 0) { if (b->ascn == ASC_STOP) { b->ascy = 1.0f; b->ascv = 0.0f; } b->ascn = ASC_DPD; b->asct = -1; dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); b->speed = 0.0f; }
+        fx_named("SnakeFish", "StarPointerHold", b->base, NULL, b);
+        b->lv = se_level(SE_EM_LV_DPD_POINT, &b->base[12], b->lv);
+        if (!sfb_pointed(b)) { sfb_nrv(b, SFB_SWIM); b->ascn = ASC_ANIM; b->asct = -1; } /* endBind: startAnim */
         break;
     case SFB_BREAK:
         if (st == 0) { anim_start(b->anim, "snakefish/death", 0); sfb_se(b, SE_EM_EXPLODE_UNDER_WATER); sfb_se(b, SE_EV_SNAKEHEAD_DAMAGE); }

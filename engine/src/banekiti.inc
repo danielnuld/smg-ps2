@@ -6,8 +6,10 @@
  * clip's end. Its nerve and step are its row's row_turn / row_step.
  * A thrown star piece on one of its sensors is taken (receiveMsgPlayerAttack: isMsgStarPieceAttack; bnk_shot) and starts
  * its mAnimScaleCtrl's hit reaction (the default param: asc_def; updateNerve in control, setBaseScale(_C x mScale) in
- * calcAndSetBaseMtx: bnk_mtx). ponytail: no DPDSwoon (WalkerStateBindStarPointer: the 2P pointer) */
-typedef struct { int row, n, t; float y, v; } BnkAsc; /* a Banekiti's mAnimScaleCtrl: nerve, step, _C.y, _18 */
+ * calcAndSetBaseMtx: bnk_mtx). The 2P pointer's A on it (120) out of DPDSwoon: DPDSwoon (row_turn 2; control:
+ * b2p_core, its mAnimScaleCtrl's DpdVibration, its rail mover stopped), then Wait. ponytail: the rail mover held as a
+ * stop at a point (row_rhold), its clip not stopped */
+typedef struct { int row, n, t, b2pn; float y, v; u32 b2plv; } BnkAsc; /* a Banekiti's mAnimScaleCtrl: nerve, step, _C.y, _18 */
 static BnkAsc *bnks; /* the scene's (row_table), nbnks taken by row */
 static int nbnks, bnk_cap;
 static void bnk_alloc(void) /* (game_init) */
@@ -62,7 +64,14 @@ static void update_banekiti(void)
         if (row < 0 || (int)sc->objs[row].type != t || !row_shown(row)) continue;
         BnkAsc *a = bnk_of(row);
         if (a) asc_core(&a->n, &a->t, &a->y, &a->v, asc_def); /* control: mAnimScaleCtrl->updateNerve */
-        if (!row_turn[row]) { /* exeWait */
+        V3 bp = v3(in->m[12], in->m[13], in->m[14]);
+        if (a && row_turn[row] != 2 && p2_press(bp, 120.0f)) { row_turn[row] = 2; row_step[row] = 0; } /* control: tryStartPointBind */
+        if (row_turn[row] == 2) { /* exeDPDSwoon */
+            int first = row_step[row]++ == 0;
+            if (first) { if (a->n == ASC_STOP) { a->y = 1.0f; a->v = 0.0f; } a->n = ASC_DPD; a->t = -1; } /* startDpdHitVibration */
+            row_rhold[row] = 2; /* mRailMover->mIsActive false */
+            if (b2p_core(first, &a->b2pn, bp, 120.0f, bp, "Banekiti", a, &a->b2plv)) { row_turn[row] = 0; row_step[row] = 0; a->n = ASC_ANIM; a->t = -1; }
+        } else if (!row_turn[row]) { /* exeWait */
             if (in->anim && (in->anim->clip_id < 0 || row_step[row] == 0)) obj_play(in, "wait", 1, 0);
             row_step[row] = 1;
             in->lv[0] = se_level(SE_OJ_LV_BANEKITI_MOVE, &in->m[12], in->lv[0]);

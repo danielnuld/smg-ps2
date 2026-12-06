@@ -168,15 +168,17 @@ int game_test_shoot(int kind);
 int game_test_gcap(int hold);
 /* The star pointer's cursor (right stick), HUD units (x 0..640, y 0..448); set: test builds */
 int game_cursor(float *x, float *y); /* 0: not pointing (hidden) */
+int game_cursor2(float *x, float *y); /* the 2P pointer's (the second pad), 0 not pointing */
+int game_pointer2_a(void);           /* the 2P pointer's A held */
 void game_set_cursor(float x, float y);
 /* Test builds: Mario put on a live piece of the first StarPieceFlow; its piece index, -2 all taken, -1 none */
 int game_test_flow(void);
 /* Test builds: Mario put 1500 in front of the first HomingKiller launcher (-2: at its row while its zone streams
  * in); its row or -1 */
 int game_test_killer(int place);
-/* Test builds: R2 held with the cursor on the first flying HomingKiller bullet (its row, -1 none); 0: let go */
+/* Test builds: the 2P pointer with its A held on the first flying HomingKiller bullet (its row, -1 none); 0: let go */
 int game_test_freeze(int on);
-/* Test builds: R2 with the cursor on the first clinging Karikari (its row, -1 none); 0: let go */
+/* Test builds: the 2P pointer with its A held on the first clinging Karikari (its row, -1 none); 0: let go */
 int game_test_kari_point(int on);
 /* Test builds: Mario held half way down the first MeteorStrike's rail; its row or -1 */
 int game_test_meteor(void);
@@ -290,6 +292,8 @@ int game_test_ghost(int f); /* ghost test: the race's appear switch on once Mari
 int game_test_strspider(int how); /* strspider test: Mario under (0), spinning by (1), onto (2) the first StringSpider; its row */
 int game_strspider_state(void); /* its nerve, -1 none */
 int game_test_free(void); /* tests: the flight in over, Mario free */
+int game_test_landed(void); /* tests: Mario free on the ground of a zone in full */
+int game_test_demo_is(const char *prefix); /* tests: the running demo's name starts so */
 unsigned game_test_moves(unsigned frame); /* the moves test: its pad this frame (game.c) */
 int game_test_begoman(int how); /* begoman test: Mario 900 before (0), spinning by (1), onto (2) the first BegomanSpike; its row */
 int game_begoman_state(void); /* its nerve, -1 none */

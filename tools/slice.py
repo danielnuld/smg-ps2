@@ -35,13 +35,14 @@ Blob (all little-endian; every payload starts 16-byte aligned, for DMA):
           tints, 6 multiplied by the texture alpha, 7 subtracted: render.c init_blend_states), u8 z_write, u8 alpha, u8 lit
           (1 lit, 2 environment-mapped: f32 env[12] after the header, 3 camera-lit alpha: f32 air[64] after it, air_table),
           u8 strip (strip_batches' formats; 4 VU1RimStrip: f32 rim[4] after the header, rim_fit), u8 share (a layer pass on the strips of the group that many back: per
-          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient, bit 3 then f32 rim[4]: lit_rim_fit), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
+          batch only its UVs or normals), u8 proj (lit 3: VU1AirProj; lit 1: bit k < 2 GX_LIGHTk out of its light mask, bit 2 f32 amb[4] after the header: its material's ambient, bit 3 then f32 rim[4]: lit_rim_fit; any: bit 4 not dithered, a sky pass under another), u8 cull (1: GX_CULL_BACK, clockwise on screen kept),
           nbatch × {u16 emitted, u16 unique} padded to 16, then per batch (index_batches): s16 pos[unique][4]
           (x, y, z in steps of qscale, w = 7 * matrix slot), s16 uv[unique][2] if textured, s8 normal[unique][4] if
           lit (x 127), u8 rgbi[emitted][4] (colour + unique index), each array padded to 16}}
           an entry with no groups and a first pad word k > 0 is an alias: entry k - 1 of the chunk (an earlier one, an
           older engine draws nothing for it) with the same groups, BTK and BVAS, none with SWAP (GStar / StarReturnDemoStarter: one GrandStar), drawn from it
   'LGHT'  the scenario's area lights and its zones' LightID tables (tools/light.py)
+  'CORD'  u32 n, n x u16 OBJS row: the rows in the original's creation order (tools/placeorder.py)
   'TLGT'  u8 per TYPE: its actor light type (tools/lighttype.py, light_types.json: 0 Player 1 Strong 2 Weak 3 Planet, 255)
   'GRAV'  u32 n, n × {u16 kind, u16 flags, s32 priority, s32 inverse, f32 range, f32 distant, f32 m[12] (x, y, z
           axes and translation, world), f32 p[4], s32 OBJS row}  (88 B): grav_record, Petari GravityCreator.cpp per kind; then
@@ -64,6 +65,7 @@ import geom
 import jpa
 import light
 import msg
+import placeorder
 import numpy as np
 from PIL import Image
 import skin
@@ -76,7 +78,7 @@ SKINNED = ("Mario", "MarioFace", "MarioHandL", "MarioHandR")  # MarioActor::init
 # the placed classes whose archive has a Wait clip and no own-named one (NPCActor / walker idles: Kinopio, Penguin,
 # TakoHei...): skinned, so obj_anim plays their Wait (tools: out/wait_classes.json, 2026-10-24)
 WAIT_SKINNED = ("GCaptureTarget", "SuperSpinDriver", "SpinDriver", "Kinopio", "TakoHei", "BeeFlowerHover", "JumpSpider", "YellowChip", "Penguin", "TimerPieceBlock", "KoteBug", "SmallStone", "MechanicKoopaMini", "TicoRail", "SplashPieceBlock", "BlueChip", "JetTurtle", "Meramera", "Caretaker", "WarpPod", "HoneyBee", "Teresa", "JumpStand", "AssemblyBlockPartsTimerA", "Karon", "StinkBugSmall", "SuperSpinDriverPink", "BegomanSpike", "Poihana", "StringSpider", "AssemblyBlockPartsIceB", "BlueStarCupsulePlanet", "FireBallBeamKameck", "KinopioAstro", "SuperSpinDriverGreen", "TicoGalaxy", "TicoStarRing", "Rabbit", "IceMeramera", "FireBubble", "TicoAstro", "SamboHead", "BombTeresa", "SplashCoinBlock", "StarReturnDemoStarter", "TimerCoinBlock", "PenguinRacer", "MarioLauncher", "TicoReading", "HipDropSwitch", "PenguinMaster", "CollectTico", "GrandStar", "PenguinCoach", "AstroDomeDemoStarter", "AstroDomeBlueStar", "GrandStarReturnDemoStarter", "BegomanBaby", "TeresaChief", "TicoComet", "TicoShop", "DesertLandUpSwitch", "BossBegoman", "BegomanSpring", "HipDropTimerSwitch", "PenguinStudent", "TalkSyati", "HoneyQueen", "AssemblyBlockPartsIceD", "AssemblyBlockPartsIceE", "BallBeamer", "TeresaRacer", "BombBird", "BegomanSpringHide", "ShellfishCoin", "PenguinSkater", "IceMerameraKing", "AssemblyBlockPartsIceC", "BossKameck2", "WaterBazooka", "Syati", "PenguinRacerLeader", "Polta", "DharmaSambo", "SurfRay", "ElectricBazooka", "GoldenTurtle", "ShellfishYellowChip", "KuriboChief", "StinkBugParent", "KoopaVs1", "KoopaVs2", "KoopaVs3", "Peach", "TrickRabbitFreeRun", "TrickRabbitFreeRunChild", "BossKameck", "ExterminationCheckerKuribo", "TombSpider", "TripodBossCore", "TripodBossEyeLight", "TripodBossEyeLightBloom", "RosettaReading", "BossStinkBug", "BossStinkBugWing", "BossStinkBugBombLauncher", "BossStinkBugDemo", "TombSpiderPlanet", "TombSpiderCocoon", "TombSpiderGland", "TombSpiderVitalSpot")  # RosettaReading: its DemoRosettaReading (the reading demo's talk anim)
-WAIT_ARC = {"TimerPieceBlock": "CoinBlock", "TicoRail": "Tico", "SplashPieceBlock": "CoinBlock", "JetTurtle": "Koura", "SuperSpinDriverPink": "SuperSpinDriver", "FireBallBeamKameck": "Kameck", "KinopioAstro": "Kinopio", "SuperSpinDriverGreen": "SuperSpinDriver", "TicoGalaxy": "TicoFat", "TicoStarRing": "Tico", "Rabbit": "MoonRabbit", "TicoAstro": "TicoBaby", "SplashCoinBlock": "CoinBlock", "StarReturnDemoStarter": "GrandStar", "TimerCoinBlock": "CoinBlock", "PenguinRacer": "Penguin", "TicoReading": "Tico", "CollectTico": "StrayTico", "AstroDomeDemoStarter": "SuperSpinDriver", "AstroDomeBlueStar": "GCaptureTarget", "GrandStarReturnDemoStarter": "GrandStar", "TeresaChief": "Teresa", "PenguinStudent": "Penguin", "TalkSyati": "Syati", "BegomanSpringHide": "BegomanSpring", "ShellfishCoin": "Shellfish", "PenguinSkater": "Penguin", "BossKameck2": "BossKameck", "PenguinRacerLeader": "Penguin", "GoldenTurtle": "KouraShine", "ShellfishYellowChip": "Shellfish", "KoopaVs1": "Koopa", "KoopaVs2": "Koopa", "KoopaVs3": "Koopa", "TrickRabbitFreeRun": "TrickRabbit", "TrickRabbitFreeRunChild": "TrickRabbit", "ExterminationCheckerKuribo": "Kuribo"}
+WAIT_ARC = {"TimerPieceBlock": "CoinBlock", "TicoRail": "Tico", "SplashPieceBlock": "CoinBlock", "JetTurtle": "Koura", "SuperSpinDriverPink": "SuperSpinDriver", "FireBallBeamKameck": "Kameck", "KinopioAstro": "Kinopio", "SuperSpinDriverGreen": "SuperSpinDriver", "TicoGalaxy": "TicoFat", "TicoStarRing": "Tico", "Rabbit": "MoonRabbit", "TicoAstro": "Tico", "SplashCoinBlock": "CoinBlock", "StarReturnDemoStarter": "GrandStar", "TimerCoinBlock": "CoinBlock", "PenguinRacer": "Penguin", "TicoReading": "Tico", "CollectTico": "StrayTico", "AstroDomeDemoStarter": "SuperSpinDriver", "AstroDomeBlueStar": "GCaptureTarget", "GrandStarReturnDemoStarter": "GrandStar", "TeresaChief": "Teresa", "PenguinStudent": "Penguin", "TalkSyati": "Syati", "BegomanSpringHide": "BegomanSpring", "ShellfishCoin": "Shellfish", "PenguinSkater": "Penguin", "BossKameck2": "BossKameck", "PenguinRacerLeader": "Penguin", "GoldenTurtle": "KouraShine", "ShellfishYellowChip": "Shellfish", "KoopaVs1": "Koopa", "KoopaVs2": "Koopa", "KoopaVs3": "Koopa", "TrickRabbitFreeRun": "TrickRabbit", "TrickRabbitFreeRunChild": "TrickRabbit", "ExterminationCheckerKuribo": "Kuribo"}
 SKINNED_OBJ = ("SeaBottomTriplePropeller", "NokonokoLand", "BegomanBabyLauncher", "SandUpDownTriRock", "JellyfishElectric", "MarioFreezeIce", "MarioTornado", "MarioFireBall", "WaterColumn", "MorphItemNeoHopper", "MorphItemNeoBee", "MorphItemNeoTeresa", "MorphItemNeoIce", "MorphItemNeoFire", "MorphItemNeoFoo", "MorphBubble", "CrystalBox", "CrystalBoxBreak", "BeeMarioWing", "TeresaMario", "TeresaLuigi",  # MorphItemObjNeo (Appear), its containers, the bee's wings, Boo Mario
                "RunawayRabbit", "DemoRabbit", "TrickRabbit", "TrickRabbitBaby", "RunawayTico", "TicoBaby", "LightDome",
                "TreasureBoxKinokoOneUp", "TreasureBoxCoin", "TreasureBoxEmpty", "TreasureBoxGoldEmpty", "TreasureBoxCrackedKinokoOneUp", "TreasureBoxCrackedAirBubble", "TreasureBoxBlueChip", "TreasureBoxYellowChip", "TreasureBoxKinokoLifeUp", "TreasureBoxCrackedKinokoLifeUp", "TreasureBoxCrackedEmpty", "DesertLandDownSwitch", "DesertLandUpSwitch", "PhantomShipPropellerBig", "PhantomShipPropellerSmall", "ValveSwitch", "SpinLeverSwitch", "LavaBreakColumn", "LavaObstacleRockHomeB", "LavaFallDownColumnA", "LavaFallDownColumnB", "HeavenlyBeachUnderRock", "ShutterDoorC", "ShutterDoorD", "ShutterDoorE", "MechaKoopaPartsCaterpillar", "IceVolcanoAppearStepA", "IceVolcanoAppearStepB", "IceVolcanoClimbingWall", "IceUpDownShutterDoorA", "LavaBreakRockA", "HeavenlyBeachTopRock", "LavaBreakBridge", "LavaBreakRockB", "LavaBreakRockC", "LavaBreakRockD", "TeresaRacePartsB", "TeresaRoomDoor", "JumpBeamer", "JumpBeamerHead", "BombHei", "BigFan", "BigFanNoLeg", "BigFanWind", "DesertMovingLand", "LavaHomeVolcanoFlow", "DarknessRoomDoorA", "TeresaMansionDoorA", "TeresaMansionDoorB", "TeresaMansionEntranceDoor", "Pukupuku", "Kabokuri", "Snakehead", "SnakeheadSmall", "SunakazeKun", "TwisterSan", "TwisterSanSlim", "SunakazeKunTrap", "SeaGull", "FishA", "FishB", "FishC", "FishD", "FishE", "FishF", "TeresaWater", "CoconutTreeLeaf", "EyeBeamer", "EyeBeamerBeam", "KoopaBattleMapStair", "KoopaBattleMapStairBig", "KoopaBattleMapStairTurn", "WaterLeakPipe", "FirePressureRadiate", "WaterPressure", "WaterBullet", "Balloonfish", "FirePressure", "FireBullet", "MagicBell", "Metbo", "Mogucchi", "MogucchiHole", "Mogu", "MoguStone", "MoguHole", "Kanina", "KaninaRed", "Jellyfish", "BasaBasa", "BasaBasaIce", "Gesso", "SearchBeamer", "RingBeamer", "JumpBeamerBeam", "FlowerGroup", "FlowerBlueGroup", "CutBushGroup", "DinoPackun", "OtaKing", "OtaKingFoot", "TicoFat", "Tico", "CocoSambo", "CocoSamboHead", "HanachanHead", "HanachanBody", "HanachanBodyS", "Kuribo", "Takobo",
@@ -92,6 +94,7 @@ SKINNED_OBJ += ("WaterBazookaCapsule", "MogucchiShooter", "WaterBazookaBreak", "
 SKINNED_OBJ += tuple(c for c in WAIT_SKINNED if c not in SKINNED_OBJ)
 SKINNED_OBJ += ("BossBegomanHead", "ChildKameck", "BkDemo")  # BkDemo: BossKameckBattleDemo (its clip names fit 31);  # BossBegoman's PartsModel (its own clips: On, Off, Turn...)
 SKINNED_OBJ += ("TicoShopGoodsOneUp", "TicoShopGoodsLifeUp")  # TicoShop: NPCData TicoShopItem goods on StarPieceR / StarPieceL (Shake)
+SKINNED_OBJ += ("TicoCometGoodsStar",)  # TicoComet: NPCData TicoCometItem goods on StarPieceL / StarPieceR (LeftRotate / RightRotate)
 SKINNED_OBJ += ("CircleShell", "CircleStrawberry")  # SmallStone.cpp: WindLoop / WindEnd, CircleShell's Kind BVA (game.c stone_pose)
 SKINNED_OBJ += ("IceMerameraKingShock", "IceMerameraKingBreak")  # IceMerameraKing: its ShockWave's Shock, its break model's Break
 SKINNED_OBJ += ("Banekiti",)  # Banekiti.cpp: Wait / Repel (game.c banekiti.inc)
@@ -117,7 +120,7 @@ KOOPA_PARTS = ("KoopaThorn", "KoopaArmorBreak", "KoopaThornBreak", "KoopaFire", 
 SKINNED_OBJ += ("TripodBoss", "TripodBossGuardWall")  # TripodBoss: its StartDemo / EndDemo joints (Body, legs); the guard wall's 2ndDemo
 SKINNED_OBJ += ("HoneyQueenWing",)  # HoneyQueen::init: createModelObjNpc 羽 on its Center joint, startBck / startBtk HoneyQueenWing
 SKINNED_OBJ += ("TamakoroWithTutorial", "TamakoroTutorial", "ConcreteBlockBreak", "WaterfallCaveCoverBreak")  # Tamakoro.cpp: its Ring joint upright, its Tamakoro BVA; TamakoroTutorial: a SignBoard with its actions (game.c tamakoro.inc)
-SKINNED_OBJ += ("Kiraira",)  # Kiraira.cpp: Stop, Down / RailDown, RevivalStart / RailRevivalStart, Revival / RailRevival (game.c ki_bck)
+SKINNED_OBJ += ("Kiraira", "KirairaRail")  # Kiraira.cpp: Stop, Down / RailDown, RevivalStart / RailRevivalStart, Revival / RailRevival (game.c ki_bck); a KirairaRail's from Kiraira.arc (ANIM_ARC)
 SKINNED_OBJ += ("Dodoryu", "DodoryuLeadHill", "DodoryuRabbit", "DodoryuHillA", "DodoryuHillB", "DodoryuHillC")  # Dodoryu.cpp: the boss, its DodoryuLeadHill / DodoryuRabbit / DodoryuHill pieces (Lead, Fade) (game.c dd_*)
 SKINNED_OBJ += ("SnakeFish",)  # (SkeletalFishBaby)
 # SkeletalFishBoss (Kingfin): its body, its PartsModels SkeletalFishBossHeadA / ScarFlash, its guards (and the demo ones), its break model (game.c sf_*)
@@ -190,21 +193,45 @@ MODEL_ARC = {"TrickRabbitFreeRunChild": "TrickRabbit",  # TrickRabbitSnow (Trick
              # the Gateway intro (HeavensDoorGalaxy 1): RunawayRabbitCollect's children, DemoRabbit, the baby Lumas; the
              # rabbits' TrickRabbitBaby and the RunawayTico's TicoBaby are their EXTRA (by arg / cast id)
              "RunawayRabbit": "TrickRabbit", "DemoRabbit": "TrickRabbit", "RunawayTico": "Tico", "TicoBaby": "TicoBaby",
+             "TicoAstro": "Tico",  # Tico::makeArchiveList: Tico (TicoBaby only for a TicoBaby row)
              "DemoKoopaJrShip": "KoopaJrShip",  # DemoKoopaJrShip::init: initModelManagerWithAnm KoopaJrShip
              "BenefitItemOneUp": "KinokoOneUp", "BenefitItemLifeUp": "KinokoLifeUp",  # also the run-time ones (KINOKO)
              "MorphBubble": "ItemBubble", **AIR}  # MorphItemObjNeo's container アイテム泡 (startBck Move)
-# ponytail: no MiniatureGalaxyStarNumber (its digits are texture matrices per material), no MiniatureGalaxyShadow
 # MiniatureGalaxy::initPartsModel's unknown model by its arg0 (1 MiniHatenaGalaxy, 2 MiniatureGalaxyUnknownKoopa with
 # MiniKoopaGalaxy, else MiniatureGalaxyUnknown), baked at its two BRKs (appearUnknownModel: "<model>~0" Unknown,
-# "<model>~1" New; frame 0: ponytail, the pulsing ones not animated), and the select ring
+# "<model>~1" New; frame 0: ponytail, the pulsing ones not animated), the select ring, the shadow, and (not for a Hatena
+# one) the star number plate showing getPowerStarNumToOpenGalaxy: its digits' setTexMtx baked ("$<n>") at both BRKs,
+# "MiniatureGalaxyStarNumber~<0 / 1>$<n>"
 MINI_UNKNOWN = ("MiniatureGalaxyUnknown", "MiniHatenaGalaxy", "MiniatureGalaxyUnknownKoopa")
 MODEL_ARC.update({f"{m}~{k}": f"{m}~{b}:0" for m in MINI_UNKNOWN for k, b in enumerate(("unknown", "new"))})
 
 
-def mini_extra(t):
-    """A MiniatureGalaxy row's extra models by its type (arg0)."""
+def mini_extra(t, n=None):
+    """A MiniatureGalaxy row's extra models by its type (arg0) and its galaxy's stars to open (n)."""
     m = MINI_UNKNOWN[t if t in (1, 2) else 0]
-    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect",)
+    plates = ()
+    if t != 1 and n is not None:
+        plates = tuple(f"MiniatureGalaxyStarNumber~{k}${n}" for k in range(2))
+        MODEL_ARC.update({p: f"MiniatureGalaxyStarNumber${n}~{b}:0" for p, b in zip(plates, ("unknown", "new"))})
+    return (f"{m}~0", f"{m}~1") + (("MiniKoopaGalaxy",) if t == 2 else ()) + ("MiniatureGalaxySelect", "MiniatureGalaxyShadow") + plates
+
+
+# AstroCountDownPlate::setNumLeftStar's digits (game.c cdn_draw): "CdnPlate<R / G><O / T><d>", each the plate with
+# only its ones (StarNumber01_v_x) or tens (StarNumber01_v_x(2)) material at digit d ("$": star_number digits), baked
+# at its Red / Green BRK (setupStateWait)
+CDN_PLATE = {f"CdnPlate{c}{w}{d}": f"AstroCountDownPlate${d if w == 'O' else 10 * d}!StarNumber01_v_x{'(2)' if w == 'O' else ''}~{b}:0"
+             for c, b in (("R", "red"), ("G", "green")) for w in "OT" for d in range(10)}
+MODEL_ARC.update(CDN_PLATE)
+
+
+_OPEN_STARS = {}
+def open_stars(fsp):
+    """cGalaxyInfoTable's PowerStarNum by galaxy (MR::getPowerStarNumToOpenGalaxy)."""
+    if fsp not in _OPEN_STARS:
+        import lyt
+        gi = lyt.dol_tables(fsp)[1]
+        _OPEN_STARS[fsp] = dict(zip(B.bcsv_column(gi, "name"), B.bcsv_column(gi, "PowerStarNum")))
+    return _OPEN_STARS[fsp]
 SW_FIELDS = ("SW_APPEAR", "SW_A", "SW_B", "SW_DEAD", "SW_SLEEP")  # stage switch ids: < 1000 the zone's, else global
 ROW_FIELDS = ("pos_x", "pos_y", "pos_z", "dir_x", "dir_y", "dir_z", "scale_x", "scale_y", "scale_z")
 ROW = struct.Struct("<HHii9f8i5hh")
@@ -290,33 +317,57 @@ def sky_passes(b, bl, mat, texs, over, name, vcs):
     # per RAS h and g by least squares over the textures at 0 / 1 (and all at 0.5), from the channels the TEV's clamps
     # leave alone (RockPlanetOrbitSky's GreenPlanetMat_v: C0 - 0.5 + lerp(K0, TEX, RAS), unclamped, then halved with
     # lerp(K1, RAS, TEX2) and clamped: h < 0 where RAS is white); the sum, clamped, must give every level's TEV
-    lvs = [dict(zip(var, bits)) for bits in itertools.product((0.0, 1.0), repeat=len(var))] + [{c: 0.5 for c in var}]
-    xm = np.array([[1.0] + [lv[c] for c in var] for lv in lvs])
-    h, g = {}, {c: {} for c in var}
-    for r in q:
-        ys = np.array([ev(lv, r)[:3] for lv in lvs], np.float64)
-        co = np.zeros((len(var) + 1, 3))
-        for k in range(3):
-            y = ys[:, k]
-            free = y < 254.5 / 255
-            for _ in range(6):  # the samples the clamps cut left out: 0 where the sum is below, 1 where it is above
-                if np.linalg.matrix_rank(xm[free]) <= len(var):
-                    break
-                co[:, k] = np.linalg.lstsq(xm[free], y[free], rcond=None)[0]
-                pr = xm @ co[:, k]
-                f2 = ~((y < 0.5 / 255) & (pr < -0.5 / 255) | (y > 254.5 / 255) & (pr > 254.5 / 255))
-                if (f2 == free).all():
-                    break
-                free = f2
-            if np.linalg.matrix_rank(xm[free]) <= len(var):  # mostly clamped: its slope at a low level
-                co[0, k] = ys[0, k]
-                for i, c in enumerate(var):
-                    co[i + 1, k] = (ev({**lvs[0], c: 0.125}, r)[k] - ys[0, k]) * 8
-        if np.abs(ys - np.clip(xm @ co, 0, 1)).max() > SKY_LIN:
-            return None
-        h[r] = co[0]
-        for i, c in enumerate(var):
-            g[c][r] = co[i + 1]
+    def fit(var):
+        lvs = [dict(zip(var, bits)) for bits in itertools.product((0.0, 1.0), repeat=len(var))] + [{c: 0.5 for c in var}]
+        xm = np.array([[1.0] + [lv[c] for c in var] for lv in lvs])
+        h, g = {}, {c: {} for c in var}
+        for r in q:
+            ys = np.array([ev(lv, r)[:3] for lv in lvs], np.float64)
+            co = np.zeros((len(var) + 1, 3))
+            for k in range(3):
+                y = ys[:, k]
+                free = y < 254.5 / 255
+                for _ in range(6):  # the samples the clamps cut left out: 0 where the sum is below, 1 where it is above
+                    if np.linalg.matrix_rank(xm[free]) <= len(var):
+                        break
+                    co[:, k] = np.linalg.lstsq(xm[free], y[free], rcond=None)[0]
+                    pr = xm @ co[:, k]
+                    f2 = ~((y < 0.5 / 255) & (pr < -0.5 / 255) | (y > 254.5 / 255) & (pr > 254.5 / 255))
+                    if (f2 == free).all():
+                        break
+                    free = f2
+                if np.linalg.matrix_rank(xm[free]) <= len(var):  # mostly clamped: its slope at a low level
+                    co[0, k] = ys[0, k]
+                    for i, c in enumerate(var):
+                        co[i + 1, k] = (ev({**lvs[0], c: 0.125}, r)[k] - ys[0, k]) * 8
+            if np.abs(ys - np.clip(xm @ co, 0, 1)).max() > SKY_LIN:
+                return None
+            h[r] = co[0]
+            for i, c in enumerate(var):
+                g[c][r] = co[i + 1]
+        return h, g
+
+    # a TEV not linear in its textures (products of textures on coordinates of their own, which the GS cannot multiply:
+    # GreenPlanetOrbitSky's GreenPlanetMat_v lerp(lerp(T0, T2, T1), K, T3), VRSandwichSun's SunFaceMat_v lerp(C0,
+    # 2 K T0, T1)): the fewest textures held at their mean colour, the smoothest on the screen first (texel spread x
+    # the scale of their coordinates), the rest passes. ponytail: the held ones' pattern is lost (the masks' large
+    # blotches, a sun face's slow layer); exact would need a second frame to multiply in
+    def smooth(c):
+        gn = tex.coord_gen(b, m3, mat, c)
+        a = (np.array(tex.projmap(b, m3, mat, gn["slot"], True)) if gn and gn["proj"] is not None else
+             np.array(gn["mtx"]) if gn and gn["mtx"] else np.eye(2, 3))
+        return float(tex.texa(texs[coords[c]])[..., :3].std() / 255 * math.sqrt(abs(np.linalg.det(a[:, :2]))))
+    const0, all_var = dict(const), var
+    for held in [()] + sorted((s for n in range(1, len(all_var)) for s in itertools.combinations(all_var, n)),
+                              key=lambda s: (len(s), sum(map(smooth, s)))):
+        const = {**const0, **{c: tex.texa(texs[coords[c]]).reshape(-1, 4).mean(0) / 255 for c in held}}
+        var = [c for c in all_var if c not in held]
+        hg = fit(var)
+        if hg:
+            break
+    else:
+        return None
+    h, g = hg
     clip = lambda x: tuple(int(min(2.0, max(0.0, v)) * 255 + 0.5) for v in x)
     used = lambda f: f if max(map(max, f)) > 2 else None
     passes = []
@@ -387,7 +438,7 @@ EXTRA = {"ConcreteBlock": ("ConcreteBlockBreak",),  # SimpleBreakableObj: its br
          "UFOKinokoUnderConstruction": ("UFOKinokoLandingAstro",), "LargeChain": ("LargeChainFixPoint",),  # LargeChain: its fixed points
          "TicoGalaxy": ("TicoFatGoodsStarPiece", "Tico~5"),  # TicoFat's goods; its TicoStarRing (Tico::initBase(5): ColorChange 5)  # its init: that model once isUFOKinokoUnderConstruction is over (statics.inc)
          "Polta": ("PoltaLeftArm", "PoltaRightArm", "PoltaBodyBreak", "PoltaArmBreak", "PoltaFormationRock", "PoltaGroundRock", "PoltaGroundRockBreak", "PoltaRock#Color:0", "PoltaRock#Color:1", "PoltaRock#Color:2", "BombTeresa"),  # PoltaRock::setColorWhite / Black / Yellow (Color BVA frame 0 / 1 / 2); BombTeresaHolder
-         "SkeletalFishBaby": ("SnakeFish",), "ChildSkeletalFishBaby": ("SnakeFish",), "SkeletalFishBoss": ("SkeletalFishBossHeadA", "SkeletalFishGuard", "SkeletalFishBossBreak", "SkeletalFishBossScarFlash", "SkeletalFishBossLight"), "IceMerameraKing": ("IceManIce", "IceMerameraKingShock", "IceMerameraKingBreak"), "KoopaVs1": KOOPA_PARTS + ("KoopaBattleMapPlanet", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs2": KOOPA_PARTS + ("KoopaBattleMapPlanetVs2", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs3": KOOPA_PARTS + ("KoopaBattleMapPlanetVs3Lv1", "KoopaBattleMapPlanetVs3Lv2", "KoopaBattleMapPlanetVs3Lv3", "KoopaPlateDamage", "KoopaVS3HoleSunPlanet", "KoopaVS3HoleSunInsidePlanet", "KoopaRock", "KoopaRockBreak", "KoopaRollBall", "Peach", "KoopaJr", "KoopaJrShip"), "GhostPlayer": ("GhostMario", "GhostLuigi", "Koura"), "BegomanBabyLauncher": ("BegomanBaby",), "ElectricRailMoving": ("ElectricRailPoint",), "ElectricRail": ("ElectricRailPoint",), "NokonokoLand": ("Koura~0", "Koura~1"), "Penguin": ("Koura~0",), "PenguinStudent": ("KouraShine",), "Creeper": ("CreeperFlower", "CreeperLeaf"), "TripodBoss": ("TripodBossLow", "HomingKiller"), "Dodoryu": ("DodoryuHillA", "DodoryuHillB", "DodoryuHillC", "DodoryuLeadHill", "DodoryuRabbit"), "HoneyQueen": ("HoneyQueenWing",), "TicoFat": ("TicoFatGoodsStarPiece",), "TicoShop": ("TicoShopGoodsOneUp", "TicoShopGoodsLifeUp", "BenefitItemOneUp", "BenefitItemLifeUp"), "ShellfishYellowChip": ("YellowChip",), "BossKameck": ("BkDemo", "BossKameckFireBall", "Koura"), "BossKameck2": ("BkDemo", "BossKameckFireBall", "Koura", "BossKameckBarrier"), "FireBallBeamKameck": ("BossKameckFireBall",), "BreakableTrash": ("BreakableCageBreak",), "BreakableCage": ("BreakableCageBreak",), "BreakableCageRotate": ("BreakableCageBreak",), "BreakableCageL": ("BreakableCageBreak",), "KuriboChief": ("KeySwitchOwned",), "KeySwitch": ("KeySwitchOwned",), "Teresa": ("KeySwitchOwned",), "ExterminationKuriboKeySwitch": ("KeySwitchOwned",), "RunawayRabbit": ("TrickRabbitBaby",), "DemoRabbit": ("TrickRabbitBaby",), "RunawayTico": ("TicoBaby",),
+         "SkeletalFishBaby": ("SnakeFish",), "ChildSkeletalFishBaby": ("SnakeFish",), "SkeletalFishBoss": ("SkeletalFishBossHeadA", "SkeletalFishGuard", "SkeletalFishBossBreak", "SkeletalFishBossScarFlash", "SkeletalFishBossLight"), "IceMerameraKing": ("IceManIce", "IceMerameraKingShock", "IceMerameraKingBreak"), "KoopaVs1": KOOPA_PARTS + ("KoopaBattleMapPlanet", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs2": KOOPA_PARTS + ("KoopaBattleMapPlanetVs2", "KoopaPlateDamage", "KoopaPlateCoin", "KoopaPlate"), "KoopaVs3": KOOPA_PARTS + ("KoopaBattleMapPlanetVs3Lv1", "KoopaBattleMapPlanetVs3Lv2", "KoopaBattleMapPlanetVs3Lv3", "KoopaPlateDamage", "KoopaVS3HoleSunPlanet", "KoopaVS3HoleSunInsidePlanet", "KoopaRock", "KoopaRockBreak", "KoopaRollBall", "Peach", "KoopaJr", "KoopaJrShip"), "GhostPlayer": ("GhostMario", "GhostLuigi", "Koura"), "BegomanBabyLauncher": ("BegomanBaby",), "ElectricRailMoving": ("ElectricRailPoint",), "ElectricRail": ("ElectricRailPoint",), "NokonokoLand": ("Koura~0", "Koura~1"), "Penguin": ("Koura~0",), "PenguinStudent": ("KouraShine",), "Creeper": ("CreeperFlower", "CreeperLeaf"), "TripodBoss": ("TripodBossLow", "HomingKiller"), "Dodoryu": ("DodoryuHillA", "DodoryuHillB", "DodoryuHillC", "DodoryuLeadHill", "DodoryuRabbit"), "HoneyQueen": ("HoneyQueenWing",), "TicoFat": ("TicoFatGoodsStarPiece",), "TicoComet": ("TicoCometGoodsStar",), "TicoShop": ("TicoShopGoodsOneUp", "TicoShopGoodsLifeUp", "BenefitItemOneUp", "BenefitItemLifeUp"), "ShellfishYellowChip": ("YellowChip",), "BossKameck": ("BkDemo", "BossKameckFireBall", "Koura"), "BossKameck2": ("BkDemo", "BossKameckFireBall", "Koura", "BossKameckBarrier"), "FireBallBeamKameck": ("BossKameckFireBall",), "BreakableTrash": ("BreakableCageBreak",), "BreakableCage": ("BreakableCageBreak",), "BreakableCageRotate": ("BreakableCageBreak",), "BreakableCageL": ("BreakableCageBreak",), "KuriboChief": ("KeySwitchOwned",), "KeySwitch": ("KeySwitchOwned",), "Teresa": ("KeySwitchOwned",), "ExterminationKuriboKeySwitch": ("KeySwitchOwned",), "RunawayRabbit": ("TrickRabbitBaby",), "DemoRabbit": ("TrickRabbitBaby",), "RunawayTico": ("TicoBaby",),
          "Rosetta": ("LightDome", "DomeHalo"),  # RosettaDemoHeavensDoor1's parts (ライトドーム, ライト後光)
          "StarReturnDemoStarter": ("PStar", "GStar", "SpinTico", "MarioHair"), "GrandStarReturnDemoStarter": ("GStar",), "FireBar": ("FireBarBall",), "FlipPanel": ("#PanelA", "#PanelEnd"), "FlipPanelReverse": ("#PanelA", "#PanelEnd"),
          "IronCannonLauncher": ("KoopaJrShipCannonShell",),
@@ -407,7 +458,14 @@ EXTRA = {"ConcreteBlock": ("ConcreteBlockBreak",),  # SimpleBreakableObj: its br
          "WoodBox": ("#WoodBox", "WoodBoxBreak"), "HipDropRock": ("#BreakLevel", "HipDropRockBreak"), "KoopaStatue": ("#Break", "KoopaStatueBreak"), "CrystalCageS": ("#CrystalCageS", "CrystalCageSBreak"),
          "CrystalCageM": ("#CrystalCageM", "CrystalCageSBreak"), "CrystalCageL": ("#CrystalCageL:1", "#CrystalCageL", "CrystalCageLBreak"), "RingBeamer": ("JumpBeamerBeam",), "BallBeamer": ("JumpBeamerBeam",), "SubmarineVolcanoBigColumn": ("SubmarineVolcanoBigColumnBreak",), "Mogu": ("MoguStone", "MoguHole"), "Mogucchi": ("MogucchiHole", "MogucchiHillA", "MogucchiHillB", "MogucchiHillC"), "WaterPressure": ("WaterBullet",), "FirePressure": ("FireBullet",), "EyeBeamer": ("EyeBeamerBeam",), "BeamGoRoundPlanet": ("BeamGoRoundBeam",), "FishGroupA": ("FishA",), "FishGroupB": ("FishB",), "FishGroupC": ("FishC",), "FishGroupD": ("FishD",), "FishGroupE": ("FishE",), "FishGroupF": ("FishF",), "SeaGullGroup": ("SeaGull",), "SunakazeKun": ("SunakazeKunTrap",), "ChooChooTrain": ("ChooChooTrainBody",), "BigFan": ("BigFanWind",), "BigFanNoLeg": ("BigFanWind",), "BombHeiLauncher": ("BombHei",), "BombBird": ("BombBirdBomb",), "WaterBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "WaterBazookaBreak", "WaterBullet"), "ElectricBazooka": ("WaterBazookaCapsule", "MogucchiShooter", "ElectricBazookaBreak", "ElectricBullet"), "BombLauncher": ("BombHei",), "JumpBeamer": ("JumpBeamerBeam", "JumpBeamerHead"), "JumpGuarder": ("JumpGuarderHead", "BegomanBaby")}
 # MorphItemObjNeo::makeArchiveList: Mario's (and Luigi's: the packs serve both) model of the power-up, then the container by arg3 (0 ItemBubble, -1 CrystalBox + CrystalBoxBreak; none for BenefitItemInvincible).; IceMarioHandL / R, InvincibleMarioHandL / R (initHand: game.c hands)
+EXTRA["CocoNut"] = EXTRA.get("CocoNut", ()) + ("Watermelon",)  # CocoNut::getModelName: Watermelon once StarPieceCounterStop is on (game.c coco_spawn)
+EXTRA["MeteorStrike"] = EXTRA.get("MeteorStrike", ()) + ("MeteorStrikeBreak",)  # MeteorStrike::initModel: its broken model (game.c ms_move: a wreck)
+EXTRA["MeteorCannon"] = EXTRA.get("MeteorCannon", ()) + ("MeteorCannonBreak",)
+SKINNED_OBJ += ("MeteorCannonBreak",)  # its Break clip (MeteorStrikeBreak's is with Koopa's)
 EXTRA["RainCloud"] = ("RainCloudCylinder",)  # RainCloud::makeArchiveList: its rain's cylinder (game.c rc_draw); RainCloudLow / RainCloudVolume not used
+ANIM_ARC["KirairaRail"] = "Kiraira"  # Kiraira::init: initModelManagerWithAnm("Kiraira") for a KirairaRail too
+EXTRA["Kiraira"] = ("KirairaChain", "KirairaFixPointTop", "KirairaFixPointBottom")  # KirairaChain: its SimpleJ3DModelDrawer and fix point ModelObjs (game.c kc_draw)
+EXTRA["AstroCountDownPlate"] = tuple(CDN_PLATE)  # its digits (CDN_PLATE)
 SKINNED_OBJ += ("RainCloud",)  # RainCloud.cpp: Wait / Appear / Disappear / OnBee, the Shadow joint, its Splash / Line10 / Line20 effects (game.c update_rainclouds)
 MORPH_ARCS = {"MorphItemNeoHopper": ("HopperMario", "HopperLuigi"), "MorphItemNeoBee": ("BeeMarioWing", "BeeMario", "BeeLuigi"),
               "MorphItemNeoTeresa": ("TeresaMario", "TeresaLuigi"), "MorphItemNeoIce": ("IceMario", "IceLuigi", "IceMarioHandL", "IceMarioHandR"),
@@ -432,7 +490,7 @@ for _box, _item in (("TreasureBoxBlueChip", "BlueChip"), ("TreasureBoxYellowChip
 # WaterLeakPipe::init: its IceStepNoSlip (a ModelObj on its Top joint, its own collision, Start / End clips: game.c
 # update_leakpipes)
 EXTRA["WaterLeakPipe"] = EXTRA.get("WaterLeakPipe", ()) + ("IceStepNoSlip",)
-EXTRA.update({"TeresaMansionLightA": ("TeresaMansionGlaringLightA",), "TeresaMansionLightB": ("TeresaMansionGlaringLightB",),
+EXTRA.update({"TeresaMansionLightA": ("TeresaMansionGlaringLightA",), "TeresaMansionLightB": ("TeresaMansionGlaringLightB", "TeresaMansionGlaringLightBBloom"),
               "SandRiverLightA": ("SandRiverGlaringLightA",)})  # SwingLight::makeSubModels: its LightCylinder (statics.inc st_swlights_draw)
 SKINNED_OBJ += ("IceStepNoSlip",)
 SKINNED_OBJ += ("SandCapsulePressGround",)  # its MoveAway clip (DisappearDemo: game.c statics.inc st_scpress)
@@ -464,6 +522,24 @@ def ddm_arcs(o):
     return (DDM[k],) if k in DDM else ()
 
 
+# NPCData.arc KinopioItem.bcsv by mGoodsIndex (arg7): (goods, joint) x 2 (NPCActor::equipment: createNPCGoods)
+KINOPIO_ITEM = ((("KinopioGoodsRucksack", "body"), ("KinopioGoodsLight", "head")), (("KinopioGoodsSnorkel", "head"),),
+                (("KinopioGoodsPickel", "ArmL"),), (("KinopioGoodsMailBag", "body"),), (("KinopioGoodsWeapon", "body"),),
+                (("KinopioGoodsGlasses", "head"),), (("KinopioGoodsStarPiece", "ArmL"),))
+
+
+def kinopio_goods(o):
+    """A Kinopio / KinopioAstro row's goods (Kinopio::init equipment(getNPCItemData(arg7)); the messenger KinopioAstro,
+    arg1 2, item 3 as well)."""
+    if o["name"] not in ("Kinopio", "KinopioAstro"):
+        return ()
+    g = s32(o["args"][7])
+    out = [m for m, _ in KINOPIO_ITEM[g]] if 0 <= g < len(KINOPIO_ITEM) else []
+    if o["name"] == "KinopioAstro" and s32(o["args"][1]) == 2 and g != 3:
+        out += [m for m, _ in KINOPIO_ITEM[3]]
+    return tuple(out)
+
+
 def morph_arcs(o):
     """The extra models a placed MorphItemObjNeo / BenefitItemInvincible row loads (makeArchiveList), or its KINOKO;
     a cage's DummyDisplayModel (ddm_arcs)."""
@@ -473,7 +549,9 @@ def morph_arcs(o):
         a = [s32(v) for v in o["args"]]
         return () if o["name"] == "WoodBox" and a[4] in (0, -1) or o["name"] == "KoopaStatue" and a[3] != 1 else (KINOKO[o["name"]],)
     if o["name"] == "Kinopio" and s32(o["args"][2]) == 8:  # mIsSpawnPowerStarMode: its TakeOutStar's star model (game.c kinopio_nerve)
-        return ("PStar",)
+        return ("PStar",) + kinopio_goods(o)
+    if kinopio_goods(o):
+        return kinopio_goods(o)
     if o["name"] == "Caretaker" and s32(o["args"][0]) not in (-1, 1):  # the tidy-up mission's TakeOutStar (game.c care_takeout)
         return ("PStar",)
     if o["name"] not in MORPH_ARCS:
@@ -708,13 +786,14 @@ def scene(fs, galaxy, scenario):
         zid = zone_id.get(s, 0)
         for layer in act[s]:
             for f in ("objinfo", "planetobjinfo", "areaobjinfo", "soundinfo"):  # soundinfo: the SoundEmitter rows (LOGIC)
-                for r in rows(files.get(f"{root}/jmp/placement/{layer}/{f}", b"")):
-                    objs.append(dict(r, zone=zid, planet=f == "planetobjinfo", area=f == "areaobjinfo", info=1 if f == "objinfo" else -1))
+                for k, r in enumerate(rows(files.get(f"{root}/jmp/placement/{layer}/{f}", b""))):
+                    objs.append(dict(r, zone=zid, planet=f == "planetobjinfo", area=f == "areaobjinfo", info=1 if f == "objinfo" else -1,
+                                     src=(s, "placement", layer, f, k)))  # its jmp row (placeorder.py's key)
             for r in rows(files.get(f"{root}/jmp/childobj/{layer}/childobjinfo", b"")):
                 objs.append(dict(r, zone=zid, info=2))  # info: JMapLinkInfo's sInfoNameTable index (a follow target's)
             mp = files.get(f"{root}/jmp/mapparts/{layer}/mappartsinfo", b"")
-            for r in map_parts(mp, rows(mp)):
-                objs.append(dict(r, zone=zid, info=0))
+            for k, r in enumerate(map_parts(mp, rows(mp))):
+                objs.append(dict(r, zone=zid, info=0, src=(s, "mapparts", layer, "mappartsinfo", k)))
             gp = files.get(f"{root}/jmp/generalpos/{layer}/generalposinfo", b"")
             for r, pn, oid in zip(rows(gp), B.bcsv_column(gp, "PosName"), int_or(gp, "Obj_ID", len(B.bcsv_column(gp, "name")), -1)):
                 if pn == HOME_POS and oid >= 0:
@@ -769,10 +848,11 @@ BTK_NAME = {"HeavensDoorAppearStepA": "appear",
 # startBrk + setBrkFrameAndStop(argN): one model per frame its rows use, "<class>~<frame>" baked at that frame (game.c
 # brk_model picks it by the row's arg). Butterfly: startBrk Butterfly, frame mColorIndex = arg0 (NoInit: 0)
 BRK_ARG = {"Butterfly": ("butterfly", 0), "TicoReading": ("colorchange", 0),  # TicoReading::init: ColorChange at arg0
+           "TicoAstro": ("colorchange", 0),  # TicoAstro::init -> Tico::init: the Tico model (makeArchiveList), ColorChange at arg0
            "Tico": ("colorchange", 0), "Penguin": ("colorchange", 7),
            "PenguinRacer": ("colorchange", 7), "PenguinRacerLeader": ("colorchange", 7),  # PenguinRacer::initColor: ColorChange at arg7 (NoInit 0)
            "PenguinSkater": ("colorchange", 7),  # PenguinSkater::init: ColorChange at frame 0 (its arg7 is -1 in every placement: 0)
-           "NokonokoLand": ("nokonokoland", 0)}  # NokonokoLand::init: startBrk NokonokoLand, setBrkFrameAndStop(mTurtleType)  # Tico arg0, Penguin::init arg7
+           "NokonokoLand": ("nokonokoland", 0), "JetTurtle": ("koura", 0)}  # NokonokoLand::init: startBrk NokonokoLand, setBrkFrameAndStop(mTurtleType)  # Tico arg0, Penguin::init arg7
 # MR::initDLMakerMatColor0 per instance: one model per colour, "<class>@<k>" with material colour 0 = the k-th colour
 # (game.c picks it). StarPiece.cpp initColors (arg3 if 0..5, else random; StarPieceDirector's pieces in turn).
 # ponytail: GhostMario / GhostLuigi's materials take their BackG / Noizu / BackGStar textures on position texgens
@@ -804,9 +884,13 @@ ASTRO_REVIVAL = ("AstroBaseA", "AstroBaseB", "AstroBaseC", "AstroBaseKitchen", "
                  "AstroParking", "AstroLibrary") + tuple(f"Astro{k}{d}" for k in ("DomeEntrance", "StarPlate") for d in (
                      "Observatory", "Well", "Kitchen", "BedRoom", "Machine", "Tower"))
 BRKV_STEP = 15  # BRKV: frames between samples (game.c lerps between them)
+# skinned models whose BRKs colour each instance on its own (render.c render_skin_colours: a colour set a sample,
+# the nearest sample drawn): Kiraira's Wait / Down / RevivalStart / Revival
+BRKS_SKINNED = ("Kiraira",)
+BRKS_STEP = 10
 
 
-def brkv_table(b, bl, texs, gmat, brk):
+def brkv_table(b, bl, texs, gmat, brk, step=None, bind=False):
     """BRKV for a model baked at its bind registers (model_groups) and a BRK on it (AstroMapObj's Revival): per group
     per sample frame (S samples over the BRK's 0..L) its colour scale, the TEV at that frame over the TEV at its end,
     each at the textures' mean texel and summed over the group's CLR0 (vertex-coloured materials; else the material
@@ -815,7 +899,7 @@ def brkv_table(b, bl, texs, gmat, brk):
     scaling f, near otherwise (a clamp makes the darker vertices go first)"""
     t = brk.find(b"TRK1")
     L = tex.u16(brk, t + 0x0A)
-    S = -(-L // BRKV_STEP) + 1
+    S = -(-L // (step or BRKV_STEP)) + 1
     frames = [s * L / (S - 1) for s in range(S)]
     regs = [tex.brk(brk, f) for f in frames]
     mat3, tex1 = bl[b"MAT3"], bl.get(b"TEX1")
@@ -843,7 +927,7 @@ def brkv_table(b, bl, texs, gmat, brk):
                         o[name] = dict(o.get(name, {}), mat=[x / 255 for x in q] + [1.0])
                     tot += n * tex.tev(b, mat3, mat, tex1, tm, base, o).reshape(-1, 4)[0, :3]
                 return tot
-            den = ev(regs[-1])  # (its end: the bind registers baked are near it; over the bind, a TEV that adds
+            den = ev({} if bind else regs[-1])  # (bind: over the bind registers the model is baked at; its end: the bind registers baked are near it; over the bind, a TEV that adds
                                 # C0 - 0.5 to TEX x RAS made a scale of ~2 at the end out of 126 / 255 against 127)
             cache[key] = bytes(min(255, max(0, round(128 * num / d))) if d > 1e-3 else 0x80
                                for fr in regs for num, d in zip(ev(fr), den))
@@ -962,7 +1046,7 @@ def rim_fit(b, bl, mat, texs, over):
         return None
     mn = tex.material_name(b, m3, mat)
     rs = np.arange(AIR_STEPS) / (AIR_STEPS - 1)
-    gs = []
+    gs, top = [], None
     for lv in (0.0, 0.1):
         o = dict(over or {})
         o[mn] = dict(o.get(mn, {}), tex_level=lv, mat=[1.0, 1.0, 1.0, 1.0])  # RAS: rgb 1 (CLR0, vertex_colour), RASA = r
@@ -973,9 +1057,17 @@ def rim_fit(b, bl, mat, texs, over):
             v = tex.tev(b, m3, mat, bl.get(b"TEX1"), texs, None, o)[:3]
             one = v if one is None else one
             rows.append(v - one)
+            top = None if lv == 0.0 else (top or []) + [float(v.max()) * 255]
         gs.append(np.array(rows[::-1]) * 255)
-    g = gs[0].mean(1)
-    if g.max() < 2 or np.ptp(gs[0], 1).max() > 12:
+    g, tint = gs[0].mean(1), None
+    if np.ptp(gs[0], 1).max() > 12:  # tinted (FruitPeelPlanet kaditu's blue): the strongest channel's curve x a colour, if the rest
+        if not RIM_TINT:            # follow it (rim_tint_group: a second, additive pass)
+            return None
+        g = gs[0].max(1)
+        tint = np.array([max(0.0, float(gs[0][k, c] / g[k])) for c in range(3) for k in [int(np.argmax(g))]])
+        if np.abs(gs[0] - g[:, None] * tint).max() > 4:
+            return None
+    if g.max() < 2:
         return None
     ok = g < 250
     if not ok[:-1].any():
@@ -983,12 +1075,40 @@ def rim_fit(b, bl, mat, texs, over):
     s = max(float(g[k] / (1 - rs[k])) for k in range(len(rs) - 1) if ok[k])
     cap = float(min(255.0, g.max()))
     fit = np.minimum(s * (1 - rs), cap)
-    unsat = gs[1].mean(1) + 0.1 * 255 < 250
-    if s <= 0 or np.abs(fit - g)[ok].max() > 4 or (unsat.any() and np.abs(gs[1].mean(1) - g)[unsat].max() > 4):
+    g1 = gs[1].mean(1) if tint is None else gs[1].max(1)
+    unsat = np.array(top[::-1]) < 250  # the textures at 0.1 where the TEV's sum is not clamped (the material's own
+    # colour counts: DropOfWaterPlanet / BroadBeanPlanet lambert2_v, 2 (APREV + T C0 lerp), were left out)
+    if s <= 0 or np.abs(fit - g)[ok].max() > 4 or (unsat.any() and np.abs(g1 - g)[unsat].max() > 4):
         return None
     ac = tex.u16(b, e + 0x14)
     amb_a = float(b[off(0x2C) + 4 * ac + 3]) / 255 if ac != 0xFFFF else 0.0
-    return (s, amb_a, -127.0 if dfn == 1 else 0.0, cap, src)
+    return (s, amb_a, -127.0 if dfn == 1 else 0.0, cap, src, tint)
+
+
+# tinted planet rims (rim_fit's tint): off unless SMG_RIM_TINT=1 (with SMG_RIM=1): each such group drawn twice
+RIM_TINT = os.environ.get("SMG_RIM_TINT") == "1"
+RIM_WHITE = None  # rim_tint_group's 8 x 8 white texture (tex.to_ps2), made once
+
+
+def rim_tint_group(group, rim):
+    """A tinted rim's second pass (rim_fit's tint t: the TEV adds t x min(s (1 - R), cap)): its group's grey part, min t,
+    stays the HIGHLIGHT2 add (rim scaled by it) and this pass adds the rest, over the same strips with VU1RimStrip: a
+    white texture modulated by the vertex colour (t - min t) x 255, alpha its curve (s and cap x 0x80 / 255: As = Af),
+    blended Cs As + Cd (render.c blend_state: strip 4 blends by its vertex alpha), the colour normalised ((t - min t) /
+    (1 - min t)) and the curve x (1 - min t). -> (the base's rim, the pass's group,
+    its rim)"""
+    global RIM_WHITE
+    if RIM_WHITE is None:
+        RIM_WHITE = tex.to_ps2(np.full((8, 8, 4), 255, np.uint8), 1, 1)
+    s, amb_a, floor, cap, src, tint = rim
+    lo = float(tint.min())
+    verts, tri, uvs, t, slots, cols, blend, nrm, gain = group
+    col = tuple(int((c - lo) / (1 - lo) * 255 + 0.5) for c in tint)  # x (1 - lo) in its alpha
+    k = 0x80 / 255
+    return ((s * lo, amb_a, floor, cap * lo, src, None),
+            (verts, tri, uvs, dict(RIM_WHITE, u_scale=t["u_scale"], v_scale=t["v_scale"]), slots, [col] * len(nrm),
+             (2, 0, 255), nrm, gain),
+            (s * (1 - lo) * k, amb_a, floor, cap * (1 - lo) * k, src, None))
 
 
 # the lit actors' camera rims (lit_rim_fit, VU1LitRim / VU1SkinLitRim): off unless SMG_RIM_LIT=1 (VU1 ~+12 cycles a
@@ -1261,7 +1381,8 @@ def btp_tables(lfiles):
 LAYER_BLEND = {"add": 2, "sub": 7, "mul": 6, "lerp": 1}
 
 
-def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat=None, player=None, btp=None, drop=None):
+def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat=None, player=None, btp=None, drop=None,
+                 digits=None):
     """-> (groups [(verts, tris, uvs or None, texture or None, slots or None, colours or None, blend)], kcl bytes or
     None,
     skin chunk entry or None) for the first J3D model of an archive. texture = tex.to_ps2 dict of the group's material
@@ -1320,6 +1441,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             stats.pop("_rim", None)
             stats.pop("_amb", None)
             stats.pop("_lrim", None)
+            stats.pop("_nod", None)
             sky = arc.stem in SKY_ARCS or arc.stem.endswith("Sky")  # 8-bit textures (tex.to_ps2 hi)
             lfiles = {k.lower().rsplit("/", 1)[-1]: v for k, v in files.items()}
             bp = brk or BRK_POSE.get(arc.stem)  # a BRK_ARG variant's (name, frame) first
@@ -1426,7 +1548,7 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     tri_, n_ = [remap[v] for v in tri], len(used)
                     rep = lambda L: L * n_ if len(L) == 1 else L
                     mn_ = tex.material_name(b, bl[b"MAT3"], mat)
-                    first, todo = not sp["h"], []
+                    first, todo, g0 = not sp["h"], [], len(groups)
                     if sp["h"]:
                         groups.append((verts, tri_, None, None, None, rep(sp["h"]), (0, 1, 255), False, 1))
                         stats.setdefault("_shape", []).append(info["shape"])
@@ -1477,6 +1599,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                                        nrm_, gain_))
                         stats.setdefault("_shape", []).append(info["shape"])
                         first = False
+                    # all but the last pass not dithered (assets: byte 14 bit 4, render.c add_nodither): the 16-bit
+                    # frame's dither, once a pass, would pile up its bias and its columns' stripes
+                    stats.setdefault("_nod", set()).update(range(g0, len(groups) - 1))
                     stats["sky_passes"] = stats.get("sky_passes", 0) + 1
                     continue
                 # an environment-mapped texture (texgen from normals, tex.env_mtx): baked as any, its UVs made on VU1
@@ -1603,6 +1728,11 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                                     x[1] == mt["slot"]), None)
                         if hit:
                             m = btk_matrix(hit, btk_pose[1], mt.get("maya", 0))
+                    if digits is not None:  # MiniatureGalaxy::initPartsModel: the star count's digits as setTexMtx
+                        d_ = {"StarNumber1": digits % 10, "StarNumber01": digits % 10, "StarNumber10": digits // 10,  # (and AstroCountDownPlate:
+                              "StarNumber01_v_x": digits % 10, "StarNumber01_v_x(2)": digits // 10}  # setNumLeftStar)
+                        d_ = d_.get(tex.material_name(b, bl[b"MAT3"], mat))  # (translation Y = digit x 0.1 only)
+                        m = ((1.0, 0.0, 0.0), (0.0, 1.0, d_ * 0.1)) if d_ is not None else m
                     uvs = []
                     for v in used:
                         k = info["keys"][v]
@@ -1822,6 +1952,12 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
                     stats.setdefault("_cull", {})[len(groups)] = cm
                 groups.append((verts, [remap[v] for v in tri], uvs, t, slots, cols, blend, nrm, gain))
                 stats.setdefault("_shape", []).append(info["shape"])  # (bvas_entries: its shape's visibility)
+                if rim and rim[5] is not None:  # a tinted rim: its grey part here, the rest a pass after it
+                    r0, tg, r1 = rim_tint_group(groups[-1], rim)
+                    stats["_rim"][len(groups) - 1] = r0[:4]
+                    stats["_rim"][len(groups)] = r1[:4]
+                    groups.append(tg)
+                    stats["_shape"].append(info["shape"])
                 if layer and (t is not None or ind_layer) and layer["tex"] < len(texs):
                     lkey = ("layer", layer["tex"], mat)
                     if lkey not in ps2:
@@ -1893,6 +2029,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             gmat += [gcur] * (len(groups) - len(gmat))
             if arc.stem in ASTRO_REVIVAL and "revival.brk" in lfiles and not skinned:
                 stats["_brkv"] = brkv_table(b, bl, texs, gmat, lfiles["revival.brk"])
+            if arc.stem in BRKS_SKINNED and skinned:  # each of its BRKs (MR::startBrk), a sample every BRKS_STEP frames
+                stats["_brks"] = [(n[:-4], d[d.find(b"TRK1") + 8] in (2, 4), brkv_table(b, bl, texs, gmat, d, BRKS_STEP, bind=True))
+                                  for n, d in sorted(lfiles.items()) if n.endswith(".brk")]
             if skinned:
                 sk = skin_entry(b, bl, gtab, COLL_JOINT.get(arc.stem, "Move"))
         elif n.endswith(".kcl"):
@@ -2715,14 +2854,14 @@ def placement(fs, galaxy, scenario):
     keep = [o for o in objs if arcmap[o["name"]] or "Gravity" in o["name"] or o["name"] in LOGIC or o["name"] in jpa.AMBIENT or o["name"] in ("WaterPlant", "FallsCube", "PowerStarAppearPoint", "CollectTico", "OceanBowl", "ScenarioStarter", "StarPieceFollowGroup", "CoinReplica", "PoleNoModel", "PoleSquareNoModel", "WhirlPoolAccelerator", "ArrowSwitchTarget", "LightCtrlCube", "LightCtrlCylinder", "LensFlareArea") or o["name"].startswith(("FishGroup", "SeaGullGroup", "BloomCube", "BloomSphere", "BloomCylinder", "SimpleBloom", "ScreenBlur", "DepthOfField"))]
     for o in keep:  # MiniatureGalaxy::initPartsModel: its unknown / hatena / select ring / star number parts
         if o["name"].startswith("Mini") and o["name"].endswith("Galaxy"):
-            EXTRA.setdefault(o["name"], mini_extra(o["args"][0]))
+            EXTRA.setdefault(o["name"], mini_extra(o["args"][0], open_stars(str(fsp)).get(o["name"][4:])))
     for o in keep:
         for e in EXTRA.get(o["name"], ()) + morph_arcs(o):
             if e[0] == "#":
                 arcmap.setdefault(o["name"] + e, arcmap[o["name"]] + e if arcmap[o["name"]] else None)
             else:
                 ea = MODEL_ARC.get(e, e)  # an EXTRA model from another archive (PStar: a skinned PowerStar)
-                arcmap.setdefault(e, ea if (fsp / "ObjectData" / f"{ea.partition('#')[0].partition('~')[0].partition('^')[0].partition('!')[0]}.arc").exists() else None)
+                arcmap.setdefault(e, ea if (fsp / "ObjectData" / f"{ea.partition('#')[0].partition('~')[0].partition('^')[0].partition('!')[0].partition('$')[0]}.arc").exists() else None)
     sd = {n.lower(): d for n, d in B.rarc_files((fsp / "StageData" / galaxy / f"{galaxy}Scenario.arc").read_bytes())}
     sd = sd["scenariodata.bcsv"]
     names = next(B.rarc_files((fsp / "StageData" / "ObjNameTable.arc").read_bytes()))[1]
@@ -2747,11 +2886,17 @@ def placement(fs, galaxy, scenario):
            chunk(b"OBJS", struct.pack("<I", len(keep)) + b"".join(pack_row(r) for r in keep)),
            chunk(b"STRT", struct.pack("<I", len(starts)) + b"".join(pack_row(r) for r in starts)),
            chunk(b"PATH", struct.pack("<I", len(paths)) + b"".join(path_entry(p) for p in paths))]
+    # CORD: the OBJS rows in the order StageDataHolder::initPlacement makes them (placeorder.py), those it does not
+    # make (child objects, rows of no creator) after, in row order: game.c runs the rows' init draws in it
+    rank = {k: n for n, k in enumerate(placeorder.order(fs, galaxy, scenario))}
+    cord = sorted(range(len(keep)), key=lambda i: (rank.get(keep[i].get("src"), len(rank)), i))
+    out.append(chunk(b"CORD", struct.pack(f"<I{len(cord)}H", len(cord), *cord)))
     AUTO_SKINNED.update({t: arcmap[t] for t in types if (t not in planets or t in ANIM_PLANETS) and t not in SKINNED_OBJ
                          and arcmap.get(t) and "#" not in arcmap[t] and auto_anim(fs, arcmap[t])})
     out.append(obj_anim_chunk(Path(fs), set(types), galaxy))
     out.append(btp_chunk(Path(fs), set(types)))
     out.append(brkc_chunk(Path(fs)))
+    out.append(volume_chunk(Path(fs), set(types)))
     wire = []
     grav = [g for g in (grav_record(o, paths, wire, i) for i, o in enumerate(keep)) if g]
     out.append(chunk(b"GRAV", struct.pack("<I", len(grav)) + b"".join(grav) + struct.pack(f"<{len(wire)}f", *wire)))
@@ -2855,7 +3000,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
     KCL for planets when `collision`. Converted models are cached per process (one archive, many scenarios). fx: also
     the particle effects (PTCL, tools/jpa.py pack), their textures first in TEXT."""
     stats = stats if stats is not None else {}
-    models_, kcls, vumd, skins, btks, swaps, bvas, brkvs = [], [], [], [], [], [], [], []
+    models_, kcls, vumd, skins, btks, swaps, bvas, brkvs, brkss = [], [], [], [], [], [], [], [], []
     vu_seen = {}  # an entry's groups + BTK + BVAS -> its index: identical models stored once (alias)
     texts, tex_id, ptcl = [], {}, []
     if fx:
@@ -2873,6 +3018,10 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
         a, _, mk = a.partition("@")  # "<archive>@<k>": material colour k (MAT_COLOR)
         a, _, bt = a.partition("^")  # "<archive>^<BTP>": its texture pattern's frame 0 (startBtp)
         a, _, dm = a.partition("!")  # "<archive>!<material>,...": those materials' shapes left out (hideMaterial)
+        a, _, dg = a.partition("$")  # "<archive>$<n>": MiniatureGalaxyStarNumber showing n (star_number_digits)
+        dg = int(dg) if dg else None
+        if dg is not None:  # n < 10: StarNumber1 alone, else StarNumber10 and StarNumber01
+            dm = ",".join(x for x in (dm, "StarNumber01,StarNumber10" if dg < 10 else "StarNumber1") if x)
         mc = (MAT_COLOR[a][0], tuple(MAT_COLOR[a][1][int(mk)])) if mk else None
         cls = t.partition("~")[0]
         arc = fsp / "ObjectData" / f"{a}.arc"
@@ -2880,11 +3029,11 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             continue
         sk = cls in SKINNED or cls in SKINNED_OBJ or cls in AUTO_SKINNED or cls in MORPH_SKIN
         # one archive static and skinned (PowerStar / PStar): two entries; and per layer step (slice_all LAYER_STEPS)
-        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, tex.LAYER_MIN, tex.LAYER_MAX)
+        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, dg, tex.LAYER_MIN, tex.LAYER_MAX)
         if key not in _model_cache:
             st = {}
             _model_cache[key] = (model_groups(arc, ratio, st, sk,
-                                              pose or None, brk, mc, hp or None, bt or None, dm or None), st)
+                                              pose or None, brk, mc, hp or None, bt or None, dm or None, dg), st)
         (groups, kcl, sk), st = _model_cache[key]
         for k, v in st.items():
             if not k.startswith("_"):
@@ -2896,6 +3045,9 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             L_, S_, kb = st["_brkv"]
             e_ = name32(t) + struct.pack("<HBB", L_, S_, len(groups)) + kb
             brkvs.append(e_ + bytes(-len(e_) % 4))
+        for bn_, lp_, (L_, S_, kb) in st.get("_brks", []):  # BRKS: as BRKV's, by "<model>/<brk>" (lower case), its
+            e_ = name32(f"{t.lower()}/{bn_}") + struct.pack("<HBB", L_ | lp_ << 15, S_, len(groups)) + kb  # frames' bit 15 its loop
+            brkss.append(e_ + bytes(-len(e_) % 4))
         bvas += bva_e
         if sk:
             skins.append(name32(t) + sk)
@@ -2972,7 +3124,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             # 255 of its register, w the vertex colours' factor (ambSrc GX_SRC_VTX: GX's ambient is CLR0)
             amb = st.get("_amb", {}).get(gi) if nb and not env and not air and not rim else None
             lrim = st.get("_lrim", {}).get(gi) if amb else None  # bit 3: its camera rim (lit_rim_fit) after the ambient
-            b14 |= (4 if amb else 0) | (8 if lrim else 0)
+            b14 |= (4 if amb else 0) | (8 if lrim else 0) | (16 if gi in st.get("_nod", ()) else 0)  # bit 4: no dither
             vg += struct.pack("<IHHBBBBBBBB", len(tris), ti, nbt, *bl, 0 if rim else 2 if env else 3 if air else 1 if nb else 0,
                               4 if rim else 1 if strip else 2 if skstrip else 3 if envstrip else 0, gi - share.get(gi, gi), b14,
                               1 if cull else 0) + \
@@ -3035,7 +3187,8 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             chunk(b"BTK ", struct.pack("<I", len(btks)) + b"".join(btks)),
             chunk(b"SWAP", struct.pack("<I", len(swaps)) + b"".join(swaps)),
             chunk(b"BVAS", struct.pack("<I", len(bvas)) + b"".join(bvas)),
-            chunk(b"BRKV", struct.pack("<I", len(brkvs)) + b"".join(brkvs))] + ptcl
+            chunk(b"BRKV", struct.pack("<I", len(brkvs)) + b"".join(brkvs)),
+            chunk(b"BRKS", struct.pack("<I", len(brkss)) + b"".join(brkss))] + ptcl
 
 
 # the player's archive per player (GameSystemStationedArchiveLoader::createAndAddPlayerArchives: Mario.arc / Luigi.arc,
@@ -3156,6 +3309,52 @@ def brkc_chunk(fsp):
         if tr:
             out.append(name32(a) + struct.pack("<BBH", tr[0], 0, len(tr[1])) + b"".join(bytes(c) + b"\0" for c in tr[1]))
     return chunk(b"BRKC", struct.pack("<I", len(out)) + b"".join(out))
+
+
+# LightCylinder::initLightVolume: the placed class's "<class>LightVolume" model, VolumeModelDrawer's (render.c
+# render_light_volume)
+LIGHT_VOLUME = ("TeresaMansionLightA", "TeresaMansionLightB", "SandRiverLightA", "GravityLightA")
+
+
+def volume_mesh(bdl):
+    """a closed model's triangles (MR::drawSimpleModel: its shapes' positions as stored, the host's matrix alone) ->
+    (welded positions, triangles), wound outward (cross(b - a, c - a) out of the volume: its signed volume > 0)"""
+    import geom
+    col, pos, tris, ix = [], [], [], {}
+    geom.model(bdl, collect=col)
+    for p, tri, _ in col:
+        p = np.array(p, np.float64).reshape(-1, 3)
+        ids = []
+        for v in p:
+            k = tuple(np.round(v, 1))
+            if k not in ix:
+                ix[k] = len(pos)
+                pos.append(v)
+            ids.append(ix[k])
+        tris += [(ids[tri[i]], ids[tri[i + 1]], ids[tri[i + 2]]) for i in range(0, len(tri), 3)]
+    pos = np.array(pos)
+    vol = sum(np.dot(pos[a], np.cross(pos[b], pos[c])) for a, b, c in tris)
+    if vol < 0:
+        tris = [(a, c, b) for a, b, c in tris]
+    return pos, tris
+
+
+def volume_chunk(fsp, classes):
+    """VOLM: {u32 n}, n x {char model[32], u16 nv, u16 nt, f32 pos[nv][3], u16 idx[nt][3], padded to 4}"""
+    out = []
+    for c in LIGHT_VOLUME:
+        p = fsp / "ObjectData" / f"{c}LightVolume.arc"
+        if c not in classes or not p.exists():
+            continue
+        lfiles = {n.rsplit("/", 1)[-1].lower(): b for n, b in B.rarc_files(p.read_bytes())}
+        bdl = next((v for k, v in lfiles.items() if k.endswith((".bdl", ".bmd"))), None)
+        if bdl is None:
+            continue
+        pos, tris = volume_mesh(bdl)
+        e = name32(f"{c}LightVolume") + struct.pack(f"<HH{3 * len(pos)}f{3 * len(tris)}H", len(pos), len(tris),
+                                                    *pos.reshape(-1), *[i for t in tris for i in t])
+        out.append(e + bytes(-len(e) % 4))
+    return chunk(b"VOLM", struct.pack("<I", len(out)) + b"".join(out))
 
 
 def btp_chunk(fsp, classes):
@@ -3490,7 +3689,8 @@ def se_table():
 
 
 def blob_of(chunks):
-    blob = b"SMGS" + struct.pack("<II4x", 5, len(chunks)) + b"".join(chunks)
+    chunks = [c for c in chunks if c]  # (an optional chunk left out as b"": not counted)
+    blob =b"SMGS" + struct.pack("<II4x", 5, len(chunks)) + b"".join(chunks)
     return blob + b"\0" * (-len(blob) % 16)
 
 
@@ -3578,6 +3778,8 @@ def read_chunks(blob):
     n = struct.unpack_from("<I", blob, 8)[0]
     o, out = 16, {}
     for _ in range(n):
+        if o + 16 > len(blob):  # packs before blob_of left out empty chunks: their count one too many
+            break
         tag, size = blob[o:o + 4], struct.unpack_from("<I", blob, o + 4)[0]
         out[tag] = blob[o + 16:o + 16 + size]
         o += 16 + size

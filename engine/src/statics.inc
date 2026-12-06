@@ -2649,11 +2649,13 @@ place: {
  * (mSlideSpeed = 0.5: Petari's bug kept), else a push; Sliding pushes him; both blow the walkers they touch
  * (sendMsgToEnemyAttackBlow) and break on one. Mario standing on it: Wait. A hip drop, a death area, water: kill:
  * BREAK, STAR_PIECE_BURST, its 3 star pieces 50 up (10 / 40), Break.
- * ponytail: no 2P pointer (Pointed), no box-against-box reflection (AttributeGroupReflectSpinningBox), no electric
+ * The 2P pointer's A on it (110 at 80 up) waiting, sliding or spinning: Pointed (still, its turn x 0.8 a frame, Touch,
+ * SE_EM_LV_DPD_POINT; Wait once let go).
+ * ponytail: no box-against-box reflection (AttributeGroupReflectSpinningBox), no electric
  * floor (isBindedDamageElectric), no shadow volume, no black hole, the slide SE's level parameter, no map object
  * sensors (only walkers) hit */
 #define ST_SBOX_MAX 8
-enum { SB_FALL, SB_WAIT, SB_SLIDING, SB_SPINNING };
+enum { SB_FALL, SB_WAIT, SB_SLIDING, SB_SPINNING, SB_POINTED };
 typedef struct { int row, nrv, st, ground, onground, wall; float rot, slide, spin; V3 pos, vel, grav, gn, wn, slidedir, qy, qz; u32 lv; } StSb;
 static StSb st_sbs[ST_SBOX_MAX];
 static int st_nsbs;
@@ -2758,7 +2760,16 @@ static void st_sboxes_update(void)
         }
         /* its nerve */
         V3 n;
+        V3 sbt = vsub(b->pos, vmul(b->grav, 80.0f)); /* initStarPointerTarget(110, (0, 80, 0)) */
+        if (b->nrv != SB_FALL && b->nrv != SB_POINTED && p2_press(sbt, 110.0f)) { st_sb_nrv(b, SB_POINTED); st = ++b->st; }
         switch (b->nrv) {
+        case SB_POINTED:
+            if (st == 0) { b->vel = v3(0, 0, 0); dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); }
+            fx_named("SpinningBox", "Touch", in->m, NULL, &b->wall);
+            b->rot *= 0.8f; /* hPointedRotDamp */
+            b->lv = se_level(SE_EM_LV_DPD_POINT, &b->pos.x, b->lv);
+            if (!p2_press(sbt, 110.0f)) st_sb_nrv(b, SB_WAIT);
+            break;
         case SB_FALL:
             st_sb_rebound(b);
             st_sb_damp(b, b->grav, 3.0f, 0.6f, 0.6f, 0.6f, 10.0f);
@@ -3136,10 +3147,11 @@ static void st_bell_joints(Inst *in) /* polySurface2 (the bell, also its base) a
  * DashEnd (AttackEnd, 95 frames), killed (Death, EXPLOSION SE) at its end or out of water (its body: 100 at 60 up,
  * x its scale). Its body pushes Mario in Wait's first 82 frames, else hurts him (sendMsgEnemyAttackMaximum, a push if
  * not taken); a thrown shell kills it, a star piece starts its AnimScaleController's hit reaction (default
- * AnimScaleParam). ponytail: its binder (100) does not stop it on the map, the 2P pointer bind (StarPointerBind) left
- * out, no light control */
-enum { BF_DEAD, BF_WAIT, BF_DASH, BF_DASHEND, BF_GONE };
-typedef struct { int row, nrv, st, nbs, ascn, asct; float s, ascy, ascv; V3 pos, vel, x, y, z, g; u32 lv; } StBf;
+ * AnimScaleParam). The 2P pointer's A on it (110 at 80 up) waiting or dashing binds it (StarPointerBind: still, its clip
+ * held, its AnimScaleController's DpdVibration, Touch, SE_EM_LV_DPD_POINT), then back to that nerve where it was
+ * (mNerveBeforeBind). ponytail: its binder (100) does not stop it on the map, no light control */
+enum { BF_DEAD, BF_WAIT, BF_DASH, BF_DASHEND, BF_GONE, BF_BIND };
+typedef struct { int row, nrv, st, nbs, ascn, asct, prevn; float s, ascy, ascv; V3 pos, vel, x, y, z, g; u32 lv; } StBf; /* prevn: mNerveBeforeBind */
 #define ST_BFS 8
 static StBf st_bfs[ST_BFS];
 static int st_nbfs;
@@ -3220,7 +3232,15 @@ static void st_bfs_update(void)
         asc_core(&o->ascn, &o->asct, &o->ascy, &o->ascv, st_bf_asc); /* control */
         int st = ++o->st;
         o->g = vmul(up_at(o->pos, o->y), -1.0f);
-        if (o->nrv == BF_WAIT) {
+        V3 bft = vadd(o->pos, vmul(o->y, 80.0f)); /* initStarPointerTarget(110, (0, 80, 0)) */
+        if (o->nrv != BF_BIND && p2_press(bft, 110.0f)) { o->prevn = o->nrv; o->nrv = BF_BIND; o->st = st = 0; } /* (exeWait / exeDash's end) */
+        if (o->nrv == BF_BIND) { /* exeStarPointerBind */
+            if (st == 0) { dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); if (o->ascn == ASC_STOP) { o->ascy = 1.0f; o->ascv = 0.0f; } o->ascn = ASC_DPD; o->asct = -1; }
+            if (in) { fx_named("Balloonfish", "Touch", in->m, NULL, &o->prevn); if (in->anim) in->anim->speed = 0.0f; }
+            o->lv = se_level(SE_EM_LV_DPD_POINT, &o->pos.x, o->lv);
+            o->vel = v3(0, 0, 0);
+            if (!p2_press(bft, 110.0f)) { o->nrv = o->prevn; o->st = 1; o->ascn = ASC_ANIM; o->asct = -1; if (in && in->anim) in->anim->speed = 1.0f; } /* setNerve(mNerveBeforeBind): not its first step again */
+        } else if (o->nrv == BF_WAIT) {
             if (st == 0) { o->vel = v3(0, 0, 0); o->nbs = 0; if (in) obj_play(in, "appearance", 0, 0); se_start(SE_EM_BLNFISH_PRE_DASH, &o->pos.x); }
             V3 t = vsub(vadd(msens.c, vmul(vadd(mario->hvel, vmul(mario->up, mario->vup)), 10.0f)), o->pos);
             float ratio = (float)o->nbs / 120.0f;
@@ -3371,9 +3391,9 @@ static void st_mirror_draw(void)
 /* SwingLight.cpp after Petari (TeresaMansionLightA / B, SandRiverLightA): a MapObjActor with a rotator and a rail
  * mover (the instance's) whose SW_A does not hold them back (mp_running); its LightCylinder, the
  * "<...>GlaringLight<...>" model (getGlaringLightModelName; slice.py EXTRA) on the lamp's matrix (mHostMtx), dead
- * until appearLight (st_objs_update: g->on), then drawn with its own animations (tryStartAllAnim: the model's).
- * ponytail: no VolumeModelDrawer ("<class>LightVolume", colour 255 218 100 160: the destination-alpha light volume,
- * #790), no bloom model (TeresaMansionGlaringLightBBloom), drawn with the map objects */
+ * until appearLight (st_objs_update: g->on), then drawn with its own animations (tryStartAllAnim: the model's);
+ * TeresaMansionGlaringLightB's bloom model ("<model>Bloom", slice.py EXTRA) in the bloom pass; its light volume:
+ * st_light_volumes. ponytail: drawn with the map objects */
 static void st_swlights_draw(void)
 {
     for (int i = 0; i < ninsts; i++) {
@@ -3382,8 +3402,67 @@ static void st_swlights_draw(void)
         const char *n = sc->types + 32 * sc->objs[in->row].type;
         const Model *md = scene_model(sc, !strcmp(n, "TeresaMansionLightA") ? "TeresaMansionGlaringLightA" :
                                           !strcmp(n, "TeresaMansionLightB") ? "TeresaMansionGlaringLightB" : "SandRiverGlaringLightA");
-        if (md && !render_clip_judge(&in->m[12], 2000.0f, 1e9f)) render_model(md, in->m, 0x80, 0x80, 0x80); /* setupClippingRadius(2000) */
+        if (!md || render_clip_judge(&in->m[12], 2000.0f, 1e9f)) continue; /* setupClippingRadius(2000) */
+        render_model(md, in->m, 0x80, 0x80, 0x80);
+        const Model *bm = !strcmp(n, "TeresaMansionLightB") ? scene_model(sc, "TeresaMansionGlaringLightBBloom") : NULL;
+        if (bm) render_bloom_model(bm, in->m);
     }
+}
+/* LightCylinder::draw (DrawType_VolumeModel): its VolumeModelDrawer, "<class>LightVolume" (slice.py VOLM) on the
+ * host's matrix (its base matrix: the instance's, its scale taken out), a SwingLight's once its light appeared
+ * (colour Color8(0): 255 218 100 160), a GravityLight's always (170 170 255 140); the eye counts as inside within 100
+ * of every face (the near plane). Drawn after the opaque scene (game.c), ClipArea's pass long done (render.c
+ * render_light_volume). LIGHT_VOLUME_OFF: none (a box over the volume's screen extent set, then filled, a light) */
+static void st_light_volumes(V3 eye)
+{
+#ifndef LIGHT_VOLUME_OFF
+    u32 sz = 0;
+    const u8 *vb = scene_blob_g ? blob_chunk(scene_blob_g, "VOLM", &sz) : NULL;
+    if (!vb || sz < 4 || !*(const u32 *)vb) return;
+    static float w[320][3];
+    for (int i = 0; i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        int k = st_kind(sc->objs[in->row].type);
+        if ((k != 118 && k != 117) || in->invisible || !row_shown(in->row) || (k == 118 && !st_get(in->row)->on)) continue;
+        char key[40];
+        snprintf(key, sizeof key, "%sLightVolume", sc->types + 32 * sc->objs[in->row].type);
+        const u8 *e = vb + 4, *hit = NULL;
+        for (u32 j = 0; j < *(const u32 *)vb && !hit; j++) {
+            u32 nv = *(const u16 *)(e + 32), nt = *(const u16 *)(e + 34), len = 36 + 12 * nv + 6 * nt;
+            if (!strcmp((const char *)e, key)) hit = e;
+            else e += len + (-len & 3);
+        }
+        if (!hit) continue;
+        u32 nv = *(const u16 *)(hit + 32), nt = *(const u16 *)(hit + 34);
+        if (nv > 320) nv = 320;
+        const float *p = (const float *)(hit + 36);
+        const u16 *ix = (const u16 *)(hit + 36 + 12 * nv);
+        V3 ax[3];
+        for (int c = 0; c < 3; c++) ax[c] = vnorm(v3(in->m[4 * c], in->m[4 * c + 1], in->m[4 * c + 2]));
+        V3 cen = v3(0, 0, 0);
+        for (u32 v = 0; v < nv; v++) {
+            V3 q = vadd(v3(in->m[12], in->m[13], in->m[14]), vadd(vmul(ax[0], p[3 * v]), vadd(vmul(ax[1], p[3 * v + 1]), vmul(ax[2], p[3 * v + 2]))));
+            w[v][0] = q.x; w[v][1] = q.y; w[v][2] = q.z;
+            cen = vadd(cen, q);
+        }
+        cen = vmul(cen, 1.0f / (float)nv);
+        float rad = 0.0f;
+        for (u32 v = 0; v < nv; v++) { float d = vlen(vsub(v3(w[v][0], w[v][1], w[v][2]), cen)); if (d > rad) rad = d; }
+        if (!render_visible(&cen.x, rad)) continue;
+        int inside = 1;
+        for (u32 t = 0; t < nt && inside; t++) {
+            V3 a = v3(w[ix[3 * t]][0], w[ix[3 * t]][1], w[ix[3 * t]][2]), b = v3(w[ix[3 * t + 1]][0], w[ix[3 * t + 1]][1], w[ix[3 * t + 1]][2]),
+               c = v3(w[ix[3 * t + 2]][0], w[ix[3 * t + 2]][1], w[ix[3 * t + 2]][2]);
+            V3 n = vcross(vsub(b, a), vsub(c, a));
+            float l = vlen(n);
+            if (l > 1e-6f && vdot(vmul(n, 1.0f / l), vsub(eye, a)) > 100.0f) inside = 0;
+        }
+        static const u8 swing[4] = {255, 218, 100, 160}, grav[4] = {170, 170, 255, 140};
+        render_light_volume((const float (*)[3])w, (int)nv, ix, (int)nt, inside, k == 117 ? grav : swing);
+    }
+#else
+    (void)eye;
+#endif
 }
 static void st_draw(void)
 {
