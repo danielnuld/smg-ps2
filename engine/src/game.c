@@ -11848,9 +11848,9 @@ static int cocoon_update(Player *m)
  * the stick only across the wind; a spin within 30 frames of it lifts at 1.3). row_turn 0 on its leaf, 1 floating,
  * 2 gone; flf.phase 1 start, 2 fly, 3 spin up, 4 fly on the wind, 5 spin up on the wind; row_step its frames.
  * While he rides the camera follows its CameraTargetMtx (the CamTarget built before camera_update, cam_ground).
+ * An enemy's attack on its damage sensors while he rides lets him go (mario_attack: endBind(0)).
  * ponytail: no leaf model (FluffLeaf: Bloom / Wait / Spin), none of its own clips (WaitAir, Fly, Spin1st-3rd: not
- * packed), its damage sensors (DamageMario / Middle / Head) not kept (the walkers' attacks reach Mario only),
- * Mario hangs 130 under it */
+ * packed), Mario hangs 130 under it */
 /* JetTurtle.cpp (on land): a Koopa shell waiting at its home. Mario touching it takes it (TakenStart: held in front
  * of him); a spin throws it along his front (Throwing) at sThrowSpdStraight (30, arg1 0: 20) a frame; it blows away the
  * walkers it touches (JetTurtleAttack: Unizos too) and is gone (reset) on a wall, after sResetStep (300, arg1 0: 480)
@@ -22399,6 +22399,9 @@ static int mario_attack(int msg, V3 from)
     if (player_mode == PM_TERESA) { if (msg == ATK_HEATBEAM) { set_player_mode(PM_NORMAL, 1); return 1; } return 0; }
     if (tmk_riding()) return tmk_enemy_attack(msg, from); /* _934: sendArbitraryMsg to the rush host (Tamakoro) */
     pole_hit(); /* Pole::receiveMsgEnemyAttack on its bind sensor: endBindAndPlayerDamageMsg, then the damage below */
+    if (flf.inst >= 0) fluff_end(m, 0.0f); /* Fluff::receiveMsgEnemyAttack on DamageMario / DamageMiddle / DamageHead (round
+                                            * him and its stalk while he rides): endBind(0). ponytail: an attack reaching
+                                            * him stands for one on those three sensors */
     if (ml_bound()) { /* MarioLauncher::receiveMsgEnemyAttack on its Shell sensor (valid in flight): doLanding(msg) */
         if (!ml_flying()) return 0;
         ml_landing(1);
