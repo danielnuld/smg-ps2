@@ -1036,6 +1036,7 @@ AIR_STEPS = 14  # VU1Air's table: the TEV's factor at R = k / 13 (engine vu1_tex
 RIM_STRIP_MAX = 60  # VU1RimStrip: positions, UVs, normals, colours of 60 vertices and their output fit 496 qwords
 # the camera rim groups (rim_fit, VU1RimStrip): off unless SMG_RIM=1 (VU1 ~+34 cycles a vertex on them, +4 B a vertex)
 RIM = os.environ.get("SMG_RIM") == "1"
+RIM_ENV = RIM  # SMG_RIM / SMG_RIM_LIT / SMG_RIM_TINT=1: on everywhere; else per galaxy (RIM_ON, rim_galaxy)
 
 
 def rim_fit(b, bl, mat, texs, over):
@@ -1100,6 +1101,17 @@ def rim_fit(b, bl, mat, texs, over):
 # tinted planet rims (rim_fit's tint): off unless SMG_RIM_TINT=1 (with SMG_RIM=1): each such group drawn twice
 RIM_TINT = os.environ.get("SMG_RIM_TINT") == "1"
 RIM_WHITE = None  # rim_tint_group's 8 x 8 white texture (tex.to_ps2), made once
+RIM_TINT_ENV = RIM_TINT
+# the galaxies whose packs take the rims (pack RAM, scratch rimram.py against zone_fit's room: each zone keeps >= 256 KB
+# after them): "r" SMG_RIM's planet rims, "l" SMG_RIM_LIT's lit actors', "t" SMG_RIM_TINT's tinted rims (with "r")
+RIM_ON = {}
+
+
+def rim_galaxy(galaxy):
+    """RIM / RIM_LIT / RIM_TINT for a galaxy's packs: RIM_ON's letters, or the environment's flags everywhere"""
+    global RIM, RIM_LIT, RIM_TINT
+    f = RIM_ON.get(galaxy, "")
+    RIM, RIM_LIT, RIM_TINT = RIM_ENV or "r" in f, RIM_LIT_ENV or "l" in f, RIM_TINT_ENV or "t" in f
 
 
 def rim_tint_group(group, rim):
@@ -1126,6 +1138,7 @@ def rim_tint_group(group, rim):
 # the lit actors' camera rims (lit_rim_fit, VU1LitRim / VU1SkinLitRim): off unless SMG_RIM_LIT=1 (VU1 ~+12 cycles a
 # vertex on their groups (VU1Lit 79 -> ~91, VU1SkinLit 88 -> ~123 a pair), +16 B a group)
 RIM_LIT = os.environ.get("SMG_RIM_LIT") == "1"
+RIM_LIT_ENV = RIM_LIT
 LIT_RIM_RS = np.linspace(0, 1, 11)
 
 
@@ -3041,7 +3054,7 @@ def assets(fsp, models, planets, ratio=0.99, stats=None, collision=True, fx=Fals
             continue
         sk = cls in SKINNED or cls in SKINNED_OBJ or cls in AUTO_SKINNED or cls in MORPH_SKIN
         # one archive static and skinned (PowerStar / PStar): two entries; and per layer step (slice_all LAYER_STEPS)
-        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, dg, tex.LAYER_MIN, tex.LAYER_MAX)
+        key = (a, pose, ratio, brk, mc, sk, hp, bt, dm, dg, tex.LAYER_MIN, tex.LAYER_MAX, RIM, RIM_LIT, RIM_TINT)
         if key not in _model_cache:
             st = {}
             _model_cache[key] = (model_groups(arc, ratio, st, sk,
@@ -3708,6 +3721,7 @@ def blob_of(chunks):
 
 def build(fs, galaxy, scenario, ratio=0.99):
     """Everything in one blob: placement, every placed model in full, Mario and his clips (the phase 1 layout)."""
+    rim_galaxy(galaxy)
     out, info, ctx = placement(fs, galaxy, scenario)
     fsp, stats = Path(fs), {}
     types = info["types"]
@@ -3733,6 +3747,7 @@ def packs(fs, galaxy, scenario, resident, ratio=0.99):
     Models in `resident` (the resident pack: Mario, coins, ...) are left out.
     info["stream"] = {stage: bytes loaded while the player is in it}: scene + common + its chain in full + the other
     stages low. ponytail: shared models always resident in common.bin; per-zone dedup at run time if that is too big."""
+    rim_galaxy(galaxy)
     out, info, ctx = placement(fs, galaxy, scenario)
     fsp, planets, per, up, am = Path(fs), ctx["planets"], ctx["per_stage"], ctx["up"], ctx["arcmap"]
     count = {}
