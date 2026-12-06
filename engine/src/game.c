@@ -1304,6 +1304,7 @@ static struct {
 static struct { int on, n, left; V3 dest, axis, centre, start, dir; } pw;
 static int creeper_try(Player *m), creeper_hold(Player *m);
 static int creeper_ride;
+static char *fb_keys; /* update_firebars' fx_keep keys: 32 FireBars of up to 64 balls (game_init: with a FireBar) */
 static void pole_init(void), rbm_alloc(void), sbm_alloc(void), fat_alloc(void), hana_alloc(void);
 static void dossun_place(Inst *in);
 static int nfbubs = -1; /* the placed FireBubbles (update_fbubs) */
@@ -3166,6 +3167,7 @@ void game_init(const Scene *s, const unsigned char *blob)
     scene_blob_g = blob;
     npurple = count_type("PurpleCoin", 0) + count_type("CirclePurpleCoinGroup", 1) + count_type("PurpleRailCoin", 1);
     ngroup_wait = 0; ndone_shown = 0; ncgroups = 0;
+    fb_keys = count_type("FireBar", 0) ? mem_alloc(MEM_OBJECTS, 32 * 64 * 4) : NULL;
     nfats = 0; fat_alloc(); test_feed = 0; nsambos = 0; ndrings = -1;
     bnk_alloc();
     sambo_heads = row_table("CocoSambo", MAX_SAMBOS, sizeof(Anim));
@@ -51375,7 +51377,6 @@ static void update_rocks(void)
 static void update_firebars(void)
 {
     V3 c = msens.c;
-    static char fb_keys[32 * 64 * 4]; /* fx_keep keys: 32 FireBars of up to 64 balls */
     int nfb = 0;
     FOR_KIND(i, firebar) {
         Inst *in = &insts[i];
@@ -51384,7 +51385,7 @@ static void update_firebars(void)
         int sticks = r->arg[7] > 0 ? r->arg[7] : 1, balls = r->arg[0] > 0 ? r->arg[0] : 5;
         in->lv[0] = se_level(SE_OJ_LV_FIRE_BAR_CENTER, &in->m[12], in->lv[0]); /* exeWait */
         int fb = nfb++;
-        for (int j = 0; j < sticks && fb < 32; j++)
+        for (int j = 0; j < sticks && fb < 32 && fb_keys; j++)
             for (int k = 0; k < balls; k++) { /* FireBarBall::controlEmitEffect: its FireBarBall within 5000 */
                 V3 p = firebar_ball(in, j, k);
                 if (vlen(vsub(mario->pos, p)) >= 5000.0f || j * balls + k >= 64) continue;
@@ -64655,7 +64656,7 @@ static int lock_count(int kind)
     case LK_KMF: return KM_FIRES;
     case LK_BSB: return bsb.row >= 0 ? BSB_BOMBS : 0;
     case LK_DINO: return dino.row >= 0 ? 2 : 0;
-    case LK_POLROCK: return pol.row >= 0 ? POL_ROCKS : 0;
+    case LK_POLROCK: return pol_p && pol.row >= 0 ? POL_ROCKS : 0;
     case LK_SBP: return sbp.row >= 0 && !sbp.dead;
     case LK_TSPOT: case LK_PUNCH: return ninsts;
     case LK_RABBIT: return gw.on ? gw.nrr : 0;
@@ -69669,7 +69670,7 @@ static int cam_vecreg(unsigned reg, V3 *v)
     if (kp.row >= 0 && kp.vs >= 1 && kp.vs <= 3 && cam_reg_is(reg, koopa[kp.vs], 0)) { *v = kp.b.pos; return 1; } /* KoopaParts: mPosition */
     if (dd.row >= 0 && cam_reg_is(reg, "ドドリュウ", 0)) { *v = vsub(dd.pos, vmul(dd.grav, 150.0f)); return 1; } /* setMtx: _BC (_C8 is never set) */
     if (bsb.row >= 0 && cam_reg_is(reg, "ボスカメムシ", sc->objs[bsb.row].arg[7])) { *v = bsb.pos; return 1; } /* updateCamera: _F8 */
-    if (pol.row >= 0 && cam_reg_is(reg, "ポルタ", sc->objs[pol.row].arg[7])) { *v = pol.pos; return 1; }
+    if (pol_p && pol.row >= 0 && cam_reg_is(reg, "ポルタ", sc->objs[pol.row].arg[7])) { *v = pol.pos; return 1; }
     /* DinoPackun::updateCameraInfo: mCameraVec 300 up its base. ponytail: not blended to the tail's end (_108 by _104) */
     if (dino.row >= 0 && cam_reg_is(reg, dino.vs == 2 ? "ディノパックンVs2" : "ディノパックン", sc->objs[dino.row].arg[7])) {
         *v = vadd(dino.pos, vmul(dino.up, 300.0f));
