@@ -1275,6 +1275,7 @@ static struct {
     VPoint *info, *stalk; /* n each (PlantRailInfo, PlantStalk: as many as its rail needs) */
     VLeaf *leaf;          /* nleaves (initLeaf) */
     u32 lv; /* SE_OJ_LV_PLANT_GROW */
+    V3 cc; float cr; int clipped; /* initAndSetRailClipping(100, 500): its sphere; clipped (startClipped) */
 } *vines; /* (game_init: one a Plant row) */
 static int nvines, nvines_max, vine_ride = -1, vine_test_sq;
 static VPoint *vine_vp; static VLeaf *vine_lf; /* their points and leaves, sized in game_init (vine_need), taken in order */
@@ -29169,7 +29170,7 @@ static void m_punch(const void *id, V3 at, int how)
  * (endBindAndPlayerForceWeakGravityJump), at the foot he lets go; then it ignores him 60 frames or until he lands.
  * Leaves near him spring (0.02 x his speed). Taken while growing (no demo) he rides it up (HangWaitGrowUp /
  * HangUpGrowUp); its multi-actor cameras 掴まり and 出現デモ. Its Ride sensor takes items (ride_item_touch), a RushCancel
- * goes GrowthWaitInvalid (ride_rush_cancel). ponytail: no rail clipping (initAndSetRailClipping 100 / 500); the stalk's three faces each one colour (the mean of their two vertex colours), drawn
+ * goes GrowthWaitInvalid (ride_rush_cancel). Its rail clipping (initAndSetRailClipping 100 / 500: o->clipped); the stalk's three faces each one colour (the mean of their two vertex colours), drawn
  * through render_strips one segment a strip */
 static float frand(float a, float b) { return a + (b - a) * mr_random(); }
 
@@ -29836,6 +29837,20 @@ static void update_vines(void)
             else basis_matrix(o->seed_m, o->base, up, v3(0, 0, 1), 0);
         }
         if (o->seeded) memcpy(in->m, o->seed_m, 64);
+        if (o->cr == 0.0f && o->rail_n > 0) { /* calcRailClippingInfo: its rail every 100 (and its ends) boxed, 500 out */
+            V3 lo = rail_at(o->rail, (u32)o->rail_n, 0.0f), hi = lo;
+            for (int q = 1, nq = (int)(o->len / 100.0f); q <= nq + 1; q++) {
+                V3 p = rail_at(o->rail, (u32)o->rail_n, q > nq ? o->len : q * 100.0f);
+                lo = v3(fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)); hi = v3(fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z));
+            }
+            lo = vsub(lo, v3(500, 500, 500)); hi = vadd(hi, v3(500, 500, 500));
+            o->cc = vmul(vadd(lo, hi), 0.5f); o->cr = 0.5f * vlen(vsub(hi, lo));
+        }
+        /* its clipping valid in WaitFar / SeedWait and from GrowthWait (invalidated as it grows and while ridden):
+         * clipped (out of the view or past 10000), no movement and no draw */
+        o->clipped = (o->nrv == VN_WAITFAR || o->nrv == VN_SEEDWAIT || o->nrv == VN_GROWTHWAIT) && vine_ride != k &&
+                     render_clip_judge(&o->cc.x, o->cr, 10000.0f);
+        if (o->clipped) continue;
         if (!o->alive) {
             if (sw_on(r, SW_APPEAR)) { /* appear */
                 o->alive = 1; o->top_on = 1;
@@ -29970,7 +29985,7 @@ static void draw_vines(void)
     static const u32 face_rgba[3] = {0x80595959u, 0x80656565u, 0x803F3F3Fu};
     for (int k = 0; k < nvines; k++) {
         typeof(&vines[0]) o = &vines[k];
-        if (vlen(vsub(o->pos, cam_pos)) > 12000.0f) continue;
+        if (o->clipped || vlen(vsub(o->pos, cam_pos)) > 12000.0f) continue; /* (isValidDraw) */
         for (int i = 0; tex >= 0 && i + 1 < o->ngrown; i++) { /* drawGrowUp: three faces, one segment a strip */
             V3 e[2][3];
             for (int j = 0; j < 2; j++) {
