@@ -11630,8 +11630,9 @@ static int jbranch_update(Player *m)
  * at BindAim's first step, SE_OJ_LV_SPACE_COCOON_DRAG 100 or more off its neutral point (its level (off - 100) / 400:
  * pitch 1 + t x t, volume 0.7 + 0.3 t x t, AudSoundObject::modifySe_Kawamura), updateHang's DRAG3 at 500 off / DRAG2
  * from 100, SE_PV_JUMP_JOY and SE_OJ_SPACE_COCOON_LAUNCH at BindAttack's first step, SE_OJ_SPACE_COCOON_BOUND at a
- * pointer touch. coc.phase 1 wait, 2 aim, 3 flight; coc.wait the FreeInvalid inst. ponytail: no stalk drawn (the cocoon
- * model only, tilted along it; Mario's Cocoon* clips are his).
+ * pointer touch. coc.phase 1 wait, 2 aim, 3 flight; coc.wait the FreeInvalid inst. Its stalk: draw_cocoon_stalks.
+ * ponytail: the cocoon model tilted along the line to its base (not set on the stalk's top point); Mario's Cocoon*
+ * clips are his.
  * tryAttackMap: past step 20, faces that all take its Attack sensor's enemy attack (WoodBox, PunchBox, CrystalCage
  * S / M: enemy_attack_breaks) break and it flies on (BindAttackSuccess: stopScene(8) at its step 1, then BindAttack
  * from its first step); any other face ends the flight
@@ -46049,6 +46050,61 @@ static void tz_rope(Strip *st, V3 a, V3 b, V3 s, V3 f, u16 tex)
         st[k].rgba = col[k]; st[k].tex = tex; st[k].pad = 0;
     }
 }
+/* SpaceCocoon::draw: its stalk, six faces (drawPlane: sDrawScaleX 25, sDrawScaleZ0 10, sDrawScaleZ1 25 on its side /
+ * front x each point's thickness) from the cocoon (thickness sWidthBottom 1) through mNumPoints = height / 10 plant
+ * points (updateDrawPoints: eased twice from the cocoon to its neutral place, less (k + 1) x height / (n + 1) along its
+ * up; their thickness 1, the 3 lowest eased out to 2) to its base (sWidthTop 2): SpaceCocoon.bti (fx_cocoon_tex) x
+ * sColor C8 C8 D7. ponytail: each face's U the whole texture and its V one strip's (no texU / texY by point), drawn
+ * render_strips four points a strip */
+#define COC_PTS 64
+static void draw_cocoon_stalks(void)
+{
+    int tex = fx_cocoon_tex();
+    if (tex < 0) return;
+    static const float pl[6][4] = {{25, -10, 0, -25}, {25, 10, 25, -10}, {0, 25, 25, 10}, {-25, 10, 0, 25}, {-25, -10, -25, 10}, {0, -25, -25, -10}};
+    FOR_KIND(i, cocoon) {
+        Inst *in = &insts[i];
+        if (!in->cocoon || !row_shown(in->row) || vlen(vsub(in->head, cam_pos)) > 8000.0f) continue;
+        const Row *r = &sc->objs[in->row];
+        float h = r->arg[1] > 0 ? (float)r->arg[1] : 100.0f, dl;
+        int n = (int)(h / 10.0f), L;
+        if (n > COC_PTS - 2) n = COC_PTS - 2;
+        V3 side = vnorm(v3(in->m0[0], in->m0[1], in->m0[2])), up = vnorm(v3(in->m0[4], in->m0[5], in->m0[6])),
+           front = vnorm(v3(in->m0[8], in->m0[9], in->m0[10])), base = v3(in->m0[12], in->m0[13], in->m0[14]), nt = cocoon_neutral(in);
+        V3 P[COC_PTS], S[COC_PTS], F[COC_PTS], prev = in->head;
+        float T[COC_PTS];
+        dl = h / (float)(n + 1);
+        P[0] = in->head; S[0] = side; F[0] = front; T[0] = 1.0f; /* mCocoonPos, sWidthBottom */
+        for (int k = 0; k < n; k++) {
+            float t = sinf((k + 1) / (float)(n + 1) * 1.5707963f); /* getEaseOutValue, twice */
+            t = sinf(t * 1.5707963f);
+            V3 p = vsub(vadd(vmul(in->head, 1.0f - t), vmul(nt, t)), vmul(up, (k + 1) * dl)), u = vsub(prev, p), s = side, f = front;
+            u = vlen(u) > 1e-6f ? vnorm(u) : up;
+            if (fabsf(vdot(s, u)) < 1e-6f) { s = vnorm(vcross(u, f)); f = vnorm(vcross(s, u)); }
+            else { f = vnorm(vcross(s, u)); s = vnorm(vcross(u, f)); }
+            P[k + 1] = p; S[k + 1] = s; F[k + 1] = f;
+            T[k + 1] = (n - 1) - k < 3 ? 2.0f - sinf(((n - 1) - k) / 3.0f * 1.5707963f) : 1.0f; /* getEaseOutValue(x, sWidthTop, sWidthBottom) */
+            prev = p;
+        }
+        P[n + 1] = base; S[n + 1] = side; F[n + 1] = front; T[n + 1] = 2.0f; /* mBasePos, sWidthTop */
+        L = n + 2;
+        for (int f6 = 0; f6 < 6; f6++) {
+            Strip st[COC_PTS / 3 + 1];
+            int ns = 0;
+            for (int s0 = L - 1; s0 > 0 && ns < COC_PTS / 3 + 1; s0 -= 3, ns++) /* from the base (its bottom: V 1) up */
+                for (int l = 0; l < 4; l++) {
+                    int q = s0 - l < 0 ? 0 : s0 - l;
+                    for (int e = 0; e < 2; e++) {
+                        float x = pl[f6][2 * e] * T[q], y = pl[f6][2 * e + 1] * T[q];
+                        V3 v = vadd(P[q], vadd(vmul(S[q], x), vmul(F[q], y)));
+                        st[ns].p[l][e][0] = v.x; st[ns].p[l][e][1] = v.y; st[ns].p[l][e][2] = v.z;
+                    }
+                    st[ns].rgba = 0x806C6464u; st[ns].tex = (u16)tex; st[ns].pad = 0; /* sColor C8 C8 D7 (x 128 / 255) */
+                }
+            render_strips(st, ns);
+        }
+    }
+}
 static void draw_trapeze_ropes(void)
 {
     int tex = fx_rope_tex();
@@ -68200,6 +68256,7 @@ mario_model:
     draw_wbullets();
     draw_fbullets();
     draw_trapeze_ropes();
+    draw_cocoon_stalks();
     swr_draw();
     trs_draw();
     draw_eyebeams();

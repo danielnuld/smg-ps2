@@ -379,6 +379,9 @@ def pack(fs):
         wt[..., :3] = (w[..., :3] * w[..., :3] / 2 * 255 + 0.5).astype(np.uint8)
         wt[..., 3] = 255
         out_tex.append(tex.to_ps2(wt, 1, 1))
+        # SpaceCocoon::init's SpaceCocoon.bti (SpaceCocoon.arc) after it (fx_cocoon_tex): its stalk, TEXC x RASC
+        img = decode_bti({k.rsplit("/", 1)[-1].lower(): v for k, v in B.rarc_files((wp / "ObjectData" / "SpaceCocoon.arc").read_bytes())}["spacecocoon.bti"])
+        out_tex.append(tex.to_ps2(np.ascontiguousarray(img), 1, 1))
     flr = flare(wp, out_tex)
     head = struct.pack("<IIiI", len(used), len(defs), first, len(autos))
     return head + b"".join(defs) + b"".join(recs) + b"".join(autos) + flr, out_tex
