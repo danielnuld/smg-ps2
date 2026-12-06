@@ -289,6 +289,7 @@ static int st_kind_name(const char *n)
     if (!strcmp(n, "SandCapsulePressGround")) return ST_SCPRESS;
     if (!strcmp(n, "CrystalCageMoving")) return ST_CCM;
     if (!strcmp(n, "SpaceShipStep")) return 110; /* ST_SSTEP */
+    if (!strcmp(n, "HatchWaterPlanet")) return 125; /* ST_HATCH */
     if (!strncmp(n, "MechaKoopaParts", 15)) return !strcmp(n + 15, "Head") ? 113 : !strncmp(n + 15, "Arm", 3) ? 112 : ST_NONE; /* ST_MKHEAD, ST_MKARM */
     if (!strcmp(n, "DangerSignBoard")) return 115; /* ST_PUSH: SimpleMapObjPush */
     if (!strcmp(n, "TeresaMansionLightA") || !strcmp(n, "TeresaMansionLightB") || !strcmp(n, "SandRiverLightA")) return 118; /* ST_SWLIGHT: SwingLight */
@@ -1144,6 +1145,37 @@ static void st_wt_rebind(const Scene *s) /* game_rebind_: the lifts as instances
         }
     }
 }
+/* HatchWaterPlanet.cpp (smg-native MapObj; OceanFloaterLandGalaxy's WaterShellZone): Wait until its demo
+ * (水殻惑星開く, its cast's action nerve: st_cast_hook) sets Open: at its first step its BCK HatchWaterPlanet once and
+ * its BTK (looping), SE_OJ_HATCH_WATER_PNT_ST; SE_OJ_LV_HATCH_WATER_PNT_OP while the BCK plays; at its end
+ * SE_OJ_HATCH_WATER_PNT_ED and SE_SY_READ_RIDDLE_S, then WaitAfterOpen: its collision HatchWaterPlanetBefore swapped
+ * for HatchWaterPlanetAfter (slice.py KCL_MAIN / KCL_PARTS "HatchWaterPlanet#After"). g->n 0 Wait, 1 Open, 2 after;
+ * g->t2 the BTK's frame. ponytail: its LodCtrlPlanet's low model (HatchWaterPlanetLow at BCK frame 1) not switched */
+static void st_hatch(Inst *in, StSt *g)
+{
+    if (!in->md || in->kparent >= 0) return;
+    if (g->n == 0) { st_btk_set(in->md, 0.0f); return; }
+    if (g->n == 1 && g->st == 0) {
+        obj_start(in, "HatchWaterPlanet");
+        se_start(SE_OJ_HATCH_WATER_PNT_ST, &in->m[12]);
+    }
+    st_btk_set(in->md, (float)(g->t2++ % 1000)); /* its BTK: 1000 frames, repeating */
+    if (g->n == 1) {
+        g->lv[0] = se_level(SE_OJ_LV_HATCH_WATER_PNT_OP, &in->m[12], g->lv[0]);
+        if (g->st++ > 0 && (!in->anim || in->anim->done)) { /* isBckStopped */
+            se_start(SE_OJ_HATCH_WATER_PNT_ED, &in->m[12]);
+            se_start(SE_SY_READ_RIDDLE_S, NULL);
+            g->n = 2;
+            printf("hatch water planet %d: open%c", in->row, 10);
+        }
+    }
+    if (g->n == 2) { /* invalidateCollisionParts(this), validateCollisionParts(After): set each frame (a rebind remakes
+                      * the instance with its own KCL and clip) */
+        if (!g->kcl) g->kcl = scene_kcl(sc, "HatchWaterPlanet#After");
+        if (g->kcl) in->kcl = g->kcl;
+        if (in->anim && !in->anim->done) { obj_start(in, "HatchWaterPlanet"); in->anim->frame = (float)anim_length(in->anim); }
+    }
+}
 static void st_wtower(Inst *in, StSt *g, int i)
 {
     const Row *r = &sc->objs[in->row];
@@ -1236,6 +1268,11 @@ static int st_cast_hook(int row, int type, int part) /* dx_cast_hook: the demo a
     if (type == 3 && st_kind(sc->objs[row].type) == ST_FLOATERU) { /* registerDemoActionNerve: HostTypeMove */
         StSt *g = st_get(row);
         if (g->n != FU_MOVE) { g->n = FU_MOVE; g->st = 0; }
+        return 1;
+    }
+    if (type == 3 && st_kind(sc->objs[row].type) == 125) { /* ST_HATCH: registerDemoActionNerve Open */
+        StSt *g = st_get(row);
+        if (g->n == 0) { g->n = 1; g->st = 0; printf("hatch water planet %d: Open (demo)%c", row, 10); }
         return 1;
     }
     if (type == 3 && st_kind(sc->objs[row].type) == ST_WTOWER) { /* registerDemoActionNerve: MoveStart */
@@ -1532,6 +1569,7 @@ static void st_objs_update(void)
             }
             break;
         case 116: if (st_ufo(in, g, i)) return; break; /* ST_UFO */
+        case 125: st_hatch(in, g); break; /* ST_HATCH */
         case 118: { /* ST_SWLIGHT: SwingLight::initCaseNoUseSwitchA: appearLight at once; initCaseUseSwitchA:
                      * listenStageSwitchOnA: appearLight when its SW_A comes on (for good). g->on: the light is out */
             const Row *r = &sc->objs[in->row];
