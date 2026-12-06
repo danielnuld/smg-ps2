@@ -7247,6 +7247,11 @@ static void game_rebind_(void)
                     md = scene_model(s, bn);
                 }
         }
+        if (md && !strcmp(name, "Pole") && (r->arg[0] == -1 || r->arg[0] == 0)) { /* Pole::init: hideMaterial PoleTopStopMat_v unless
+                                                                                * mDisableHandstand (arg0) */
+            const Model *ns = scene_model(s, "PoleNoStop");
+            if (ns) md = ns;
+        }
         if (!md || (row_dead && !row_shown(i) && strcmp(name, "Plant"))) continue; /* Plant: its seed (a PartsModel) stays */
         if (row_step && (r->arg[2] == 1 || r->arg[2] == 2) && !row_step[i] && strcmp(name, "EarthenPipe") == 0)
             continue; /* a hidden pipe (EarthenPipeNrvHide) */
@@ -29769,7 +29774,8 @@ static void pole_demo_appear(int row) /* Pole::appear (a demo cast's appear acti
     for (int k = 0; k < npoles; k++)
         if (poles[k].row == row && k != pole_ride) { pole_set(k, PO_DEMOAPPEAR); printf("pole %d: demo appear%c", row, 10); }
 }
-static void pole_top(int k, float top) /* updateTopPos; the instance drawn that high (ponytail: scaled, not its top joint) */
+static void pole_top(int k, float top) /* updateTopPos; the instance drawn that high: its PoleTop joint (pole_joints; a
+                                          * model without the joints stretched by its scale) */
 {
     typeof(&poles[0]) o = &poles[k];
     const Row *r = &sc->objs[o->row];
@@ -60571,6 +60577,31 @@ static int obj_clipped(const Inst *in)
     return 0;
 }
 
+/* Pole::updateTopPos / init: its joints set by hand, unscaled (mScale 1): PoleTop (joint 1) its side / up / front at
+ * mTopPos (its height, PoleSquare 100 more), PoleBottom (joint 0) the same axes at its base; the model's envelopes
+ * between them stretch the stick (Pole.bdl: PoleBottom, PoleTop 300 up; PoleSquare.bdl: 100 up). 1 a pole's */
+static int pole_joints(Inst *in)
+{
+    static const Scene *ts;
+    static const Model *mp, *mq, *mn;
+    if (ts != sc) { ts = sc; mp = scene_model(sc, "Pole"); mq = scene_model(sc, "PoleSquare"); mn = scene_model(sc, "PoleNoStop"); }
+    if (!in->md || (in->md != mp && in->md != mq && in->md != mn) || !in->anim->skin || in->anim->skin->njoints < 2) return 0;
+    int k = 0;
+    while (k < npoles && poles[k].row != in->row) k++;
+    if (k == npoles) return 0;
+    const typeof(poles[0]) *o = &poles[k];
+    float mi[16] __attribute__((aligned(16))), w[16] __attribute__((aligned(16)));
+    anim_pose(in->anim);
+    mat_affine_inv(mi, in->m);
+    for (int j = 0; j < 2; j++) {
+        V3 p = j ? o->top : o->base;
+        float b[16] = {o->side.x, o->side.y, o->side.z, 0, o->up.x, o->up.y, o->up.z, 0, o->front.x, o->front.y, o->front.z, 0, p.x, p.y, p.z, 1};
+        memcpy(w, b, 64);
+        mat_mul(in->anim->world[j], mi, w);
+    }
+    anim_skin(in->anim);
+    return 1;
+}
 static void update_obj_anims(void)
 {
     /* the pose pool (MAX_OBJ_ANIM): a skinned instance whose pose was taken by another row (it went unused 30 frames)
@@ -60617,6 +60648,7 @@ static void update_obj_anims(void)
             if (insts[i].leaves) { anim_pose(insts[i].anim); leaf_joints(&insts[i]); anim_skin(insts[i].anim); continue; }
             if (insts[i].snowman) { anim_pose(insts[i].anim); snow_joints(&insts[i]); anim_skin(insts[i].anim); continue; }
             if (insts[i].leakpipe == 1) { anim_pose(insts[i].anim); leak_joints(&insts[i]); anim_skin(insts[i].anim); continue; }
+            if (pole_joints(&insts[i])) continue;
             if (insts[i].bell) { anim_pose(insts[i].anim); st_bell_joints(&insts[i]); anim_skin(insts[i].anim); continue; }
             if (insts[i].anim->done && !insts[i].anim->loop && !insts[i].vine && !obj_play(&insts[i], sc->types + 32 * sc->objs[insts[i].row].type, 1, 0))
                 obj_play(&insts[i], "wait", 1, 8); /* a one-shot clip over: back to its own clip (tryStartAllAnim), else Wait */
