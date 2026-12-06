@@ -958,6 +958,7 @@ static int p2_plane_dir(V3 base, V3 n, V3 *dir); /* MR::calcStarPointerWorldVelo
 static void p2_attack_sound(void);       /* MR::start2PAttackAssistSound */
 static int p2_world_dir(V3 *d);          /* MR::getStarPointerWorldVelocityDirection(.., 1): its stroke in the view's plane */
 static int cur_ch;                       /* the pointer cur_* holds: 0 the 1P one, 1 the 2P one (cur_swap) */
+static void cur_swap(void);
 static struct { int phase, t, target; V3 vel; float power, k; V3 pos, e4, f0, fc; Quat bc; float gap, cpx, cpy; } gcap; /* GCapture (gcap_update); k: _128 the ribbon's reach; pos its mPosition while bound, e4 / gap _E4 / _124 (the gap fill), bc / f0 / fc _BC / _F0 / _FC (Mario's pose and its spin), cpx / cpy the pointer last frame */
 static int test_r2; /* test builds: R2 held */
 static int test_noclip; /* test builds: the walkers move though clipped (game_test_unclip) */
@@ -1083,9 +1084,9 @@ static struct {
     int mseq, lseq[4], lt[4], lnrv[4], ldrawn[4], mdrawn; /* restart counters, the feet's nerve frames / nerve (0
                                       * hidden, 1 Wait, 2 Damage, 3 AppearDemo, 4 DownDemo) */
     V3 pos, up, f, f0;               /* f: its front now, f0: its placed front */
-    struct { V3 pos, vel, grav, up; int state, t, rally, alt; } ball[OTA_BALLS]; /* CocoNutBall: 0 dead, 1 Throw, 2
+    struct { V3 pos, vel, grav, up, fpos, fvel; int state, t, rally, alt, fc, fst; } ball[OTA_BALLS]; /* CocoNutBall: 0 dead, 1 Throw, 2
                                       * HitBackToHost, 3 HitBackToPlayer, 4 Rebound; rally _9C, alt _BD, grav _90 */
-    struct { V3 pos, vel, up; int alive; } fire[OTA_FIRES];                     /* FireBall (Throw) */
+    struct { V3 pos, vel, up; int alive, t, refl; } fire[OTA_FIRES];                     /* FireBall (Throw) */
     struct { V3 pos, vel, front; int state, t, act, chase; } bub[OTA_BUBBLES];  /* FireBubble: 0 dead, 1 Appear, 2
                                       * Wait, 3 Chase, 4 Down */
     int ascn[5], asct[5]; float ascy[5], ascv[5]; /* mScaleController of it [0] and of mLongFeet [1..4] (defaults) */
@@ -1210,8 +1211,8 @@ enum { OR_WAIT, OR_THROWCOCO, OR_THROWFIRE, OR_DOWN, OR_HIDE, OR_HIDEWAIT, OR_SH
 static struct {
     int row, nrv, t, wait, cnt;
     V3 pos, up, f;
-    struct { V3 pos, vel, grav, up; int state, t, rally; } ball[4]; /* CocoNutBall: 0 dead, 1 Throw, 2 HitBackToHost, 4 Rebound */
-    struct { V3 pos, vel, up; int alive; } fire[3];
+    struct { V3 pos, vel, grav, up, fpos, fvel; int state, t, rally, fc, fst; } ball[4]; /* CocoNutBall: 0 dead, 1 Throw, 2 HitBackToHost, 4 Rebound */
+    struct { V3 pos, vel, up; int alive, t, refl; } fire[3];
 } orocks[MAX_OROCKS];
 static int norocks;
 static int orock_of(int row);
@@ -13402,11 +13403,59 @@ static void coco_hitback(V3 pos, V3 up, V3 host, V3 body, V3 *vel, V3 *grav)
     }
 }
 
+/* FireBall::exeThrow's 2P reflect: past cReflectFrame 30, the 2P pointer's A on it (cStarWandRadius3d 150) swept faster
+ * than cReflectCursorSpeed 30: Reflect (its stroke, its up part killed, up x random 0..1, x cReflectSpeed 100;
+ * start2PAttackAssistSound, SE_EM_FIRE_BUBBLE_REFLECT), x cReflectReduceRate 0.96 a frame, killed at
+ * cReflectInvalidFrame 60. 1: kill it */
+static int fball_2p(V3 pos, V3 *vel, V3 up, int *t, int *refl)
+{
+    ++*t;
+    if (*refl) { *vel = vmul(*vel, 0.96f); return *t >= 60; }
+    if (*t > 30 && p2_press(pos, 150.0f) && p2_speed() > 30.0f) { /* calcReflectVelocity */
+        V3 d;
+        if (!p2_world_dir(&d)) d = up;
+        else {
+            d = vadd(vtangent(d, up), vmul(up, mr_random_f(0.0f, 1.0f)));
+            d = vlen(d) > 1e-6f ? vnorm(d) : up;
+        }
+        *vel = vmul(d, 100.0f);
+        *refl = 1; *t = 0;
+        p2_attack_sound(); se_start(SE_EM_FIRE_BUBBLE_REFLECT, &pos.x);
+    }
+    return 0;
+}
+/* CocoNutBall's Freeze (processApproachToPlayer: Throw / HitBackToPlayer past 20 frames, or just released): the 2P
+ * pointer's A on it (150): still at its place shaking along the camera's X (7.5 x cos(75 n) x (20 - step) / 20, its
+ * Touch effect, startDPDHitSound the first time, SE_EM_LV_DPD_POINT), the step back to 0 while pointed; 20 frames on
+ * FreezeRelease: its place and velocity back. fc: 0 not frozen, else _A0 + 1; fst its nerve step; 1 while frozen */
+static int coco_2p(V3 *pos, V3 *vel, V3 *fpos, V3 *fvel, int state, int *t, int *fc, int *fst, u32 *lv)
+{
+    if (!*fc) {
+        if ((state != 1 && state != 3) || *t <= 20 || !p2_press(*pos, 150.0f)) return 0;
+        *fpos = *pos; *fvel = *vel; *fc = 1; *fst = 0; /* freeze */
+        dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK);
+    }
+    V3 ce, cw, cu;
+    float fovy;
+    camera_pose(&ce, &cw, &cu, &fovy);
+    V3 camx = vnorm(vcross(vnorm(vsub(cw, ce)), cu));
+    float sh = 7.5f * cosf(fmodf(*fc * 75.0f, 360.0f) * 0.0174533f) * (20 - *fst) / 20.0f;
+    ++*fc;
+    *pos = vadd(*fpos, vmul(camx, sh));
+    float m[16];
+    mat_identity(m); m[12] = pos->x; m[13] = pos->y; m[14] = pos->z;
+    fx_named("CocoNut", "Touch", m, NULL, fc);
+    *lv = se_level(SE_EM_LV_DPD_POINT, &fpos->x, *lv);
+    if (p2_press(*fpos, 150.0f)) *fst = 0;
+    else if (++*fst >= 20) { *pos = *fpos; *vel = *fvel; *fc = 0; *t = 21; } /* FreezeRelease: refreezable at once */
+    return 1;
+}
 static void update_ota_balls(V3 c, V3 body, V3 face)
 {
     for (int b = 0; b < OTA_BALLS; b++) {
         typeof(&ota.ball[0]) k = &ota.ball[b];
         if (!k->state) continue;
+        { static u32 clv[OTA_BALLS]; if (coco_2p(&k->pos, &k->vel, &k->fpos, &k->fvel, k->state, &k->t, &k->fc, &k->fst, &clv[b])) continue; }
         k->t++;
         if (k->state == 2 && k->t >= 1) k->vel = vadd(k->vel, k->grav); /* exeHitBackToHost: + _90 */
         if (k->state == 4) k->vel = vadd(k->vel, vmul(k->up, -2.0f)); /* exeRebound: twice the gravity */
@@ -13459,6 +13508,7 @@ static void update_ota_fire(V3 c)
 {
     for (int i = 0; i < OTA_FIRES; i++) { /* FireBall::exeThrow: straight on, gone on the map or 5000 off; a touch burns */
         if (!ota.fire[i].alive) continue;
+        if (fball_2p(ota.fire[i].pos, &ota.fire[i].vel, ota.fire[i].up, &ota.fire[i].t, &ota.fire[i].refl)) { se_start(SE_OJ_FIRE_BALL_BREAK, &ota.fire[i].pos.x); ota.fire[i].alive = 0; continue; }
         ota.fire[i].pos = vadd(ota.fire[i].pos, ota.fire[i].vel);
         Hit h[1];
         if (kcl_query(ota.fire[i].pos, 60.0f, h, 1) > 0 || vlen(vsub(ota.fire[i].pos, mario->pos)) > 5000.0f) {
@@ -13470,7 +13520,20 @@ static void update_ota_fire(V3 c)
         if (!q->state) continue;
         q->t++;
         V3 up = up_at(q->pos, ota.up);
-        if (q->state == 1) q->vel = vadd(q->vel, vmul(up, -0.75f));
+        { /* the 2P reflect (FireBubble::tryReflect: 150, a stroke faster than 10): 5 Reflect, 6 ReflectLand, 7 ReflectWait */
+            int refl = p2_press(vadd(q->pos, vmul(up, 40.0f)), 150.0f) && p2_speed() > 10.0f;
+            if (q->state == 6 || q->state == 7) {
+                if (++q->chase > q->act) { q->state = 4; q->t = 0; se_start(SE_EM_FIRE_BUBBLE_DIE, &q->pos.x); } /* tryChaseEnd */
+                else if (refl) { q->state = 5; q->t = 0; }
+            } else if ((q->state == 3 || (q->state == 2 && vlen(vsub(mario->pos, q->pos)) < 2000.0f)) && refl) { q->state = 5; q->t = 0; }
+        }
+        if (q->state == 5) { /* exeReflect */
+            V3 to = vtangent(vsub(mario->pos, q->pos), up);
+            if (q->t == 0) { q->vel = vadd(vmul(up, 40.0f), vmul(vlen(to) > 1e-4f ? vnorm(to) : q->front, -15.0f)); se_start(SE_EM_FIRE_BUBBLE_REFLECT, &q->pos.x); p2_attack_sound(); }
+            if (vlen(to) > 1e-3f) turn_on_plane(&q->front, to, up, cosf(0.0174533f));
+            q->chase++;
+            q->vel = vadd(q->vel, vmul(up, -1.5f)); /* cReflectGravity */
+        } else if (q->state == 1) q->vel = vadd(q->vel, vmul(up, -0.75f));
         else if (q->state == 3 || q->state == 4) {
             V3 to = vtangent(vsub(vadd(mario->pos, vmul(mario->up, 40.0f)), q->pos), up);
             if (vlen(to) > 1e-3f) { /* updateChaseFrontVec: 1 degree a frame */
@@ -13485,7 +13548,10 @@ static void update_ota_fire(V3 c)
         int wall = 0, ground = collide_n(&cc, up, 40.0f, &gn, &wn, &wall);
         q->pos = vsub(cc, vmul(up, 40.0f));
         if (ground) q->vel = vtangent(q->vel, up);
-        if (q->state == 1 && ground && q->t > 2) { q->state = 2; q->t = 0; q->act = mr_random_i(600, 721); se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeAppear */
+        if (q->state == 5 && ground && q->t > 0) { q->state = 6; q->t = 0; q->vel = v3(0, 0, 0); } /* ReflectLand */
+        else if (q->state == 6 && q->t >= 30) { q->state = 7; q->t = 0; } /* (DPDHitDown 30) ReflectWait */
+        else if (q->state == 7 && q->t >= 60) { q->state = 3; q->t = 0; } /* cReflectWaitFrame: Chase */
+        else if (q->state == 1 && ground && q->t > 2) { q->state = 2; q->t = 0; q->act = mr_random_i(600, 721); se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeAppear */
         else if (q->state == 2) {
             if (q->t > 30 && vlen(vsub(q->pos, mario->pos)) < 2000.0f) { q->state = 3; q->t = 0; q->act = mr_random_i(300, 421); q->chase = 0; se_start(SE_EM_FIRE_BUBBLE_JUMP, &q->pos.x); } /* exeWait */
             else if (q->t >= q->act) { q->state = 4; q->t = 0; se_start(SE_EM_FIRE_BUBBLE_DIE, &q->pos.x); } /* exeDown */
@@ -13744,7 +13810,7 @@ static void update_orocks(void)
                     for (int b = 0; b < 4; b++) if (!o->ball[b].state) {
                         typeof(&o->ball[0]) q = &o->ball[b];
                         float a = mr_random_f(5.0f, 10.0f); a *= (mr_half() ? 1.0f : -1.0f) * 0.0174533f;
-                        q->pos = m; q->up = up_at(m, o->up); q->state = 1; q->t = 0; q->rally = 0;
+                        q->pos = m; q->up = up_at(m, o->up); q->state = 1; q->t = 0; q->rally = 0; q->fc = 0;
                         se_start(SE_OJ_COCONUT_BALL_SPIT_OUT, &m.x); /* CocoNutBall::exeThrow */
                         V3 tg = vadd(mario->pos, vmul(q->up, 120.0f)), d = rot_axis(vsub(tg, m), q->up, a);
                         q->vel = vmul(vnorm(d), 15.0f); /* setVelocityToPlayer(15, angle) */
@@ -13753,7 +13819,7 @@ static void update_orocks(void)
                     o->cnt++;
                 } else { /* throwFireBall: 15 at 120 over Mario */
                     for (int f = 0; f < 3; f++) if (!o->fire[f].alive) {
-                        o->fire[f].pos = m; o->fire[f].up = up_at(m, o->up); o->fire[f].alive = 1;
+                        o->fire[f].pos = m; o->fire[f].up = up_at(m, o->up); o->fire[f].alive = 1; o->fire[f].t = 0; o->fire[f].refl = 0;
                         o->fire[f].vel = vmul(vnorm(vsub(vadd(mario->pos, vmul(o->fire[f].up, 120.0f)), m)), 15.0f);
                         break;
                     }
@@ -13797,6 +13863,7 @@ static void update_orocks(void)
         for (int b = 0; b < 4; b++) { /* its CocoNutBalls */
             typeof(&o->ball[0]) q = &o->ball[b];
             if (!q->state) continue;
+            { static u32 clv[4]; if (coco_2p(&q->pos, &q->vel, &q->fpos, &q->fvel, q->state, &q->t, &q->fc, &q->fst, &clv[b])) continue; }
             q->t++;
             if (q->state == 2 && q->t >= 1) q->vel = vadd(q->vel, q->grav);
             if (q->state == 4) q->vel = vadd(q->vel, vmul(q->up, -2.0f));
@@ -13837,6 +13904,7 @@ static void update_orocks(void)
         }
         for (int f = 0; f < 3; f++) { /* its FireBalls */
             if (!o->fire[f].alive) continue;
+            if (fball_2p(o->fire[f].pos, &o->fire[f].vel, o->fire[f].up, &o->fire[f].t, &o->fire[f].refl)) { se_start(SE_OJ_FIRE_BALL_BREAK, &o->fire[f].pos.x); o->fire[f].alive = 0; continue; }
             o->fire[f].pos = vadd(o->fire[f].pos, o->fire[f].vel);
             Hit h[1];
             if (kcl_query(o->fire[f].pos, 60.0f, h, 1) > 0 || vlen(vsub(o->fire[f].pos, mario->pos)) > 5000.0f) {
@@ -13959,7 +14027,7 @@ static void update_ota(void)
             for (int b = 0; b < OTA_BALLS; b++) if (!ota.ball[b].state) {
                 typeof(&ota.ball[0]) k = &ota.ball[b];
                 k->pos = ota_joint(11, v3(-50.0f, 0, 0)); k->up = up_at(k->pos, ota.up);
-                k->alt = mr_half(); k->rally = 0; k->t = 0; k->state = 1;
+                k->alt = mr_half(); k->rally = 0; k->t = 0; k->state = 1; k->fc = 0;
                 float rnd = ota_rnd(2.5f, 5.0f);
                 ota_ball_aim(b, 15.0f, throw_ang + (ota.ec % 2 == ota.hits % 2 ? rnd : -rnd));
                 ota.ec++;
@@ -13991,7 +14059,7 @@ static void update_ota(void)
             for (int i = 0, n = 0; i < OTA_FIRES && n < 3; i++) if (!ota.fire[i].alive) {
                 float off = n == 0 ? 0.0f : (n % 2 == 0 ? 30.0f : -30.0f) * ((n + 1) / 2);
                 V3 up = up_at(tp, ota.up);
-                ota.fire[i].pos = tp; ota.fire[i].up = up; ota.fire[i].alive = 1;
+                ota.fire[i].pos = tp; ota.fire[i].up = up; ota.fire[i].alive = 1; ota.fire[i].t = 0; ota.fire[i].refl = 0;
                 ota.fire[i].vel = ota_rot(vmul(vnorm(vsub(vadd(mario->pos, vmul(up, 120.0f)), tp)), 15.0f), up, throw_ang + off);
                 n++;
             }
@@ -40230,7 +40298,7 @@ static void coin_to_velocity(V3 p, V3 vel)
  * (startActorBind); the SpiderAttachPoint's hang pulls its point (updateHang). Dead until appearSpiderThread. Drawn as
  * Petari's three strips a node (drawLine / drawPoints) in their mean grey. ponytail: no SpiderThread.bti / Indirect.bti
  * (the strips untextured, no indirect warp), no bloom pass (drawSpiderThreadBloom), the pull level SE without its
- * systemLevelParam, the 2P pointer (WPAD_CHAN1) left out; getPosZDiff (an inline Petari's headers keep) taken as the
+ * systemLevelParam (both pointers touch it: tryTouchPoint(WPAD_CHAN0 / 1)); getPosZDiff (an inline Petari's headers keep) taken as the
  * Z from the point to the pusher */
 #define STH_LINES 8                       /* mNumRadialLines */
 #define STH_LINE_PTS 8                    /* sMainRadialLinePointNum */
@@ -40248,8 +40316,8 @@ typedef struct { int a, b, still, cut, free, nhang, stop, touch, p0, n; V3 ptr, 
 typedef struct { int actor, part, idx, hanging, k14; V3 at; } SthHang;                            /* SpiderThreadHangInfo */
 static struct {
     int on, alive, bloom, pause_off, npt, nmain, npart, nrad, ncirc, nhang, shoot, ncut, cancel, pull;
-    V3 pos, front, wdir, wind, cprev;
-    float wtgt, wspd, wacc, sxp, syp;
+    V3 pos, front, wdir, wind, cprev, cprev2;
+    float wtgt, wspd, wacc, sxp, syp, sxp2, syp2; /* (2: the 2P pointer's) */
     u32 lv;
     int line[STH_LINES][STH_LINE_PTS], anchor[STH_LINES], cuts[STH_CUTS], rad[STH_PARTS], circ[STH_PARTS];
     SthPt *pt;     /* [STH_PTS] */
@@ -40686,29 +40754,34 @@ static void update_spider_thread(void) /* SpiderThread::movement */
     if (sth.wspd != sth.wtgt) /* SpiderThreadWindCtrl::update */
         sth.wspd = sth.wspd < sth.wtgt ? fminf(sth.wspd + sth.wacc, sth.wtgt) : fmaxf(sth.wspd - sth.wacc, sth.wtgt);
     sth.wind = vmul(sth.wdir, sth.wspd);
-    int in = cur_idle < 300; /* isStarPointerInScreen */
-    for (int i = 0; in && i < sth.ncirc; i++) { /* updatePointerInfo */
-        SthPart *pp = &sth.part[sth.circ[i]];
-        if (pp->cut || pp->free) continue;
-        sth_cursor_plane(vmul(vadd(STH_P(pp->a)->pos, STH_P(pp->b)->pos), 0.5f), v3(0, 0, 1), &pp->ptr);
-    }
-    for (int i = 0; i < sth.nhang; i++) /* updateHangedPoint: the first hanging one (SpiderThreadPart::updateHang) */
-        if (sth.hang[i].hanging) {
-            SthPart *pp = &sth.part[sth.hang[i].part];
-            sth.pt[pp->p0 + sth.hang[i].idx].pos = sth.hang[i].at; sth.pt[pp->p0 + sth.hang[i].idx].vel = v3(0, 0, 0);
-            sth_hanging_pos(pp, sth.hang[i].idx);
-            break;
+    for (int ch = 0; ch < 2; ch++) { /* tryTouchPoint(WPAD_CHAN0), then (WPAD_CHAN1): the 2P pointer in cur_* (cur_swap), its
+                                    * own last place / screen point (cprev2, sxp2 / syp2) */
+        if (ch) { cur_swap(); V3 t = sth.cprev; sth.cprev = sth.cprev2; sth.cprev2 = t; float f = sth.sxp; sth.sxp = sth.sxp2; sth.sxp2 = f; f = sth.syp; sth.syp = sth.syp2; sth.syp2 = f; }
+        int in = cur_idle < 300; /* isStarPointerInScreen */
+        for (int i = 0; in && i < sth.ncirc; i++) { /* updatePointerInfo */
+            SthPart *pp = &sth.part[sth.circ[i]];
+            if (pp->cut || pp->free) continue;
+            sth_cursor_plane(vmul(vadd(STH_P(pp->a)->pos, STH_P(pp->b)->pos), 0.5f), v3(0, 0, 1), &pp->ptr);
         }
-    { /* tryTouchPoint (WPAD_CHAN0): the pointer's screen speed (HUD units a frame) at least 5 */
-        float spd = sqrtf((cur_x - sth.sxp) * (cur_x - sth.sxp) + (cur_y - sth.syp) * (cur_y - sth.syp));
-        V3 now;
-        int on = in && sth_cursor_plane(STH_P(0)->pos, sth.front, &now);
-        if (on && spd >= 5.0f) { /* sTouchPointerSpeedMin */
-            V3 v = vmul(vnorm(vsub(now, sth.cprev)), fminf(spd * 2.0f, 50.0f)); /* sTouchPointerSpeedAccelRate, sTouchSpeedMax */
-            for (int i = 0; i < sth.ncirc; i++) sth_part_try_touch(&sth.part[sth.circ[i]], 100.0f, v); /* sPartPointRadius */
+        for (int i = 0; !ch && i < sth.nhang; i++) /* updateHangedPoint: the first hanging one (SpiderThreadPart::updateHang) */
+            if (sth.hang[i].hanging) {
+                SthPart *pp = &sth.part[sth.hang[i].part];
+                sth.pt[pp->p0 + sth.hang[i].idx].pos = sth.hang[i].at; sth.pt[pp->p0 + sth.hang[i].idx].vel = v3(0, 0, 0);
+                sth_hanging_pos(pp, sth.hang[i].idx);
+                break;
+            }
+        { /* tryTouchPoint (WPAD_CHAN0): the pointer's screen speed (HUD units a frame) at least 5 */
+            float spd = sqrtf((cur_x - sth.sxp) * (cur_x - sth.sxp) + (cur_y - sth.syp) * (cur_y - sth.syp));
+            V3 now;
+            int on = in && sth_cursor_plane(STH_P(0)->pos, sth.front, &now);
+            if (on && spd >= 5.0f) { /* sTouchPointerSpeedMin */
+                V3 v = vmul(vnorm(vsub(now, sth.cprev)), fminf(spd * 2.0f, 50.0f)); /* sTouchPointerSpeedAccelRate, sTouchSpeedMax */
+                for (int i = 0; i < sth.ncirc; i++) sth_part_try_touch(&sth.part[sth.circ[i]], 100.0f, v); /* sPartPointRadius */
+            }
+            if (on) sth.cprev = now;
+            sth.sxp = cur_x; sth.syp = cur_y;
         }
-        if (on) sth.cprev = now;
-        sth.sxp = cur_x; sth.syp = cur_y;
+        if (ch) { cur_swap(); V3 t = sth.cprev; sth.cprev = sth.cprev2; sth.cprev2 = t; float f = sth.sxp; sth.sxp = sth.sxp2; sth.sxp2 = f; f = sth.syp; sth.syp = sth.syp2; sth.syp2 = f; }
     }
     sth_main_vel(0);
     for (int l = 0; l < STH_LINES; l++) for (int i = 0; i < STH_LINE_PTS; i++) sth_main_vel(sth.line[l][i]);
@@ -41941,11 +42014,16 @@ static void break_boxes(void)
  * part): after 30 frames all killed, 2 star pieces from each Head / Body, the dead switch. Its walking parts hurt
  * Mario on the ground (EnemyAttack), its angry ones strongly (and WallHitEnd); else they push him. A star piece on a
  * walking one: WallHitEnd from it. Invincible Mario blows it apart (Blow: 30 out, 20 up, each part on its own angle
- * across pi - 0.4). ponytail: no Anger BRK colour or Anger BVA eyes (Normal ones drawn), no hit-reaction scale
- * (AnimScaleController), no 2P star pointer bind, move-limit walls taken as map walls, clipped (not moved or drawn)
+ * across pi - 0.4). The 2P pointer's A on a part (110 at 80 up) walking, pursuing or overturned binds it
+ * (StarPointerBind / BindOverturn: every part still, PointerTouch, startDPDHitSound, SE_EM_LV_DPD_POINT; at least 10
+ * frames, then StarPointerBindEnd / BindEndOverturn: WallHitEnd from the nearest part, then Walk / OverturnWait).
+ * ponytail: no Anger BRK colour or Anger BVA eyes (Normal ones drawn), no hit-reaction scale
+ * (AnimScaleController: its DpdVibration too), the bound parts' clips run on, the bind end's attack place the pointed
+ * part's (not the 1P pointer's depth), move-limit walls taken as map walls, clipped (not moved or drawn)
  * while walking beyond 5000 of Mario */
 enum { HN_WALK, HN_TRAMPLE, HN_BECOMEANGRY, HN_PURSUE, HN_ANGRYEND, HN_WALLHITEND, HN_OVERTURN, HN_OVERTURNBOUND,
-       HN_OVERTURNWAIT, HN_RECOVER, HN_HIPDROPPED, HN_OVERHIPDROPPED, HN_BLOW, HN_BINDEND, HN_DEAD };
+       HN_OVERTURNWAIT, HN_RECOVER, HN_HIPDROPPED, HN_OVERHIPDROPPED, HN_BLOW, HN_BINDEND, HN_DEAD, HN_BIND, HN_BINDOVER,
+       HN_BINDENDOVER };
 typedef struct { V3 pos, vel, push, fall, grav, y, z, wn; int nrv, next, step, start, landed, dead, ground, wall; char clip[16]; } HnPart;
 #define MAX_HANAS 8
 static struct {
@@ -42048,6 +42126,11 @@ static void hn_part_exe(int k, int i)
     int st = p->step;
     V3 g = hn_common_grav(k, i);
     switch (p->nrv) {
+    case HN_BIND: /* HanachanParts::exeStarPointerBind */
+        if (st == 0) { p->vel = v3(0, 0, 0); p->push = v3(0, 0, 0); }
+        { float m[16]; basis_matrix(m, p->pos, p->y, p->z, 0); fx_named("", "PointerTouch", m, NULL, p); }
+        p->vel = v3(0, 0, 0);
+        break;
     case HN_WALK:
         if (st == 0) { hn_act(k, i, "Walk"); hn_frame_rate(k, i, 8.0f * i, 1.0f); } /* hWalkStep 8, hWalkAnimRate */
         p->vel = vadd(p->fall, p->push);
@@ -42219,7 +42302,17 @@ static void hn_exe(int k)
 {
     typeof(&hanas[0]) h = &hanas[k];
     int st = h->step;
+    int pi = -1; /* isStarPointerPointing: its body parts' targets */
+    for (int i = 0; i < 5 && pi < 0; i++) if (!h->p[i].dead && p2_press(vadd(h->p[i].pos, vmul(h->p[i].y, 80.0f)), 110.0f)) pi = i;
+    if (pi >= 0 && (h->nrv == HN_WALK || h->nrv == HN_PURSUE || h->nrv == HN_OVERTURNWAIT)) /* control: after the nerve, as here (hn_set: next frame) */
+        hn_set(k, h->nrv == HN_OVERTURNWAIT ? HN_BINDOVER : HN_BIND);
     switch (h->nrv) {
+    case HN_BIND: case HN_BINDOVER: /* exeStarPointerBind */
+        if (st == 0) { hn_all(k, HN_BIND); dpd_hit_sound(); pad2_rumble(RUMBLE_WEAK); }
+        hn_se_lv(k, 0, SE_EM_LV_DPD_POINT);
+        if (pi >= 0) h->attack = h->p[pi].pos;
+        if (st > 10 && pi < 0) hn_set(k, h->nrv == HN_BINDOVER ? HN_BINDENDOVER : HN_BINDEND); /* hBindMinStep */
+        break;
     case HN_WALK:
         if (st == 0) hn_all(k, HN_WALK);
         hn_head_rail(k, 4.0f); /* hWalkSpeed */
@@ -42254,14 +42347,14 @@ static void hn_exe(int k)
         if (st > 60 && hn_landed_in(k, HN_ANGRYEND)) hn_set(k, HN_WALK);
         break;
     }
-    case HN_WALLHITEND: case HN_BINDEND:
+    case HN_WALLHITEND: case HN_BINDEND: case HN_BINDENDOVER:
         if (st == 0) {
             hn_se(k, SE_EV_HANACHAN_COOLDOWN);
             hn_all(k, HN_WALLHITEND);
-            if (h->nrv == HN_BINDEND) hn_delay(k, hn_nearest(k), 0, 3);
+            if (h->nrv != HN_WALLHITEND) hn_delay(k, hn_nearest(k), 0, 3);
             else { hn_delay(k, 0, 0, 3); hn_head_fx(k, "WallHit", 0); } /* hWallHitInterval */
         }
-        if (hn_landed_in(k, HN_WALLHITEND)) hn_set(k, HN_WALK);
+        if (hn_landed_in(k, HN_WALLHITEND)) hn_set(k, h->nrv == HN_BINDENDOVER ? HN_OVERTURNWAIT : HN_WALK);
         break;
     case HN_OVERTURN: case HN_OVERTURNBOUND:
         if (st == 0) {
@@ -42343,7 +42436,7 @@ static void hn_mario(int k) /* the parts' sensors and Mario: attackSensor / rece
         int msg = p->nrv == HN_HIPDROPPED || p->nrv == HN_OVERHIPDROPPED ? MSG_NONE : mario_offence(h, s, 85.0f, p->grav);
         if (msg == MSG_HIPDROP) {
             if (n != HN_HIPDROPPED && n != HN_OVERHIPDROPPED) {
-                hn_set(k, n == HN_OVERTURN || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || n == HN_RECOVER ? HN_OVERHIPDROPPED : HN_HIPDROPPED);
+                hn_set(k, n == HN_OVERTURN || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || n == HN_RECOVER || n == HN_BINDOVER || n == HN_BINDENDOVER ? HN_OVERHIPDROPPED : HN_HIPDROPPED);
                 h->attack = c;
                 printf("hanachan row %d hip dropped\n", h->row);
             }
@@ -42352,7 +42445,7 @@ static void hn_mario(int k) /* the parts' sensors and Mario: attackSensor / rece
         if (msg == MSG_TRAMPLE) {
             se_start(SE_EM_HANACHAN_TRAMPLE, &s.x);
             hn_trample_jump();
-            if ((n == HN_OVERTURN && h->step > 50) || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || (n == HN_RECOVER && h->step < 60)) {
+            if ((n == HN_OVERTURN && h->step > 50) || n == HN_OVERTURNBOUND || n == HN_OVERTURNWAIT || (n == HN_RECOVER && h->step < 60) || n == HN_BINDOVER || n == HN_BINDENDOVER) {
                 hn_set(k, HN_OVERHIPDROPPED); h->attack = c; /* hOverturnCanTrampleDeathTime, hRecoverCanTrampleDeathTime */
                 printf("hanachan row %d trampled over: pressed\n", h->row);
             } else if (n == HN_WALK) { hn_set(k, HN_TRAMPLE); h->attack = c; printf("hanachan row %d trampled\n", h->row); }
