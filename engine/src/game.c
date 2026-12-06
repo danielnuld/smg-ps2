@@ -31331,7 +31331,7 @@ static void draw_okeys(void)
         V3 f = vtangent(okeys[i].fz, okeys[i].up); /* calcMtxFromGravityAndZAxis: its front */
         if (vlen(f) < 1e-3f) f = vtangent(v3(1, 0, 0), okeys[i].up);
         basis_matrix(m, okeys[i].pos, okeys[i].up, vnorm(f), 0);
-        Anim *a = md->skin ? obj_anim((int)sc->nobjs * 3 + i, md, "KeySwitchOwned") : NULL;
+        Anim *a = md->skin ? obj_anim((int)sc->nobjs * 6 + i, md, "KeySwitchOwned") : NULL; /* (nobjs x 3 + i: the wrecks' poses) */
         if (a) {
             if (a->clip_id < 0 || strcmp(sc->clips[a->clip_id].name, "keyswitchowned/rotation")) anim_start(a, "keyswitchowned/rotation", 0);
             a->speed = okeys[i].rate; /* setBckRate */
