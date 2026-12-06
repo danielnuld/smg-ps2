@@ -2079,6 +2079,8 @@ void render_strips(const Strip *st, int n)
 #define MAX_BLOOM 32
 static struct { const Model *md; float m[16]; } bloom_list[MAX_BLOOM];
 static int nbloom;
+static void (*bloom_fn)(void); /* render_bloom_fn: immediate meshes into this frame's bloom pass */
+void render_bloom_fn(void (*fn)(void)) { bloom_fn = fn; }
 static u8 bloom_k, bloom_k1, bloom_k2;
 
 void render_bloom_model(const Model *md, const float world[16])
@@ -2196,7 +2198,7 @@ static void i8_state(void) /* set_tex(I8_TEX): the texture (bilinear, clamped), 
 
 static void bloom_pass(void)
 {
-    if (!bloom_k || !nbloom) { nbloom = 0; return; }
+    if (!bloom_k || (!nbloom && !bloom_fn)) { nbloom = 0; bloom_fn = NULL; return; }
     u32 fb = frame[back].address, fw = SCREEN_W >> 6;
     /* the frame's alpha to 0, then the bloom models into it alone */
     ad_open(8);
@@ -2213,10 +2215,12 @@ static void bloom_pass(void)
     bloom_drawing = 1;
     for (int i = 0; i < nbloom; i++)
         draw_model(bloom_list[i].md, bloom_list[i].m, NULL);
+    if (bloom_fn) bloom_fn(); /* (AstroDomeOrbit::drawBloom: game.c dm_orbits) */
     bloom_drawing = 0;
     const float aspect = 4.0f / 3.0f;
 #ifdef BLOOM_SCENE_COLOUR
     nbloom = 0;
+    bloom_fn = NULL;
     /* the frame x its alpha to a quarter: 4 bilinear taps 1 texel off each way (a 4 x 4 box) */
     ad_open(400);
     ad_target(bloom_q, 3, 160, 56);
@@ -2257,8 +2261,10 @@ static void bloom_pass(void)
     bloom_drawing = 1;
     for (int i = 0; i < nbloom; i++)
         draw_model(bloom_list[i].md, bloom_list[i].m, NULL);
+    if (bloom_fn) bloom_fn(); /* (AstroDomeOrbit::drawBloom: game.c dm_orbits) */
     bloom_drawing = 0;
     nbloom = 0;
+    bloom_fn = NULL;
     memcpy(proj, keep, sizeof keep);
     pv_ok = 0;
     ad_open(400);
@@ -2594,8 +2600,9 @@ static void mesh_draw(const float (*pos)[3], const float (*uv)[2], int nvert, co
         mok[v] = zv >= NEAR && zv <= FAR;
         if (!mok[v]) continue;
         float k = 2048.0f / zv;
-        float sx = 2048.0f + shake_x + proj[0] * xv * k;
-        float sy = 2048.0f + shake_y + proj[5] * yv * k;
+        float sx = 2048.0f + proj[8] * 2048.0f + proj[0] * xv * k; /* proj[8], [9]: the shake (render_set_fovy) or
+                                                                    * bloom_pass's quarter */
+        float sy = 2048.0f + proj[9] * 2048.0f + proj[5] * yv * k;
         mok[v] = sx >= 0 && sx <= 4095 && sy >= 0 && sy <= 4095;
         u32 sz = (u32)(((proj[10] * zv + proj[14]) / zv + 1.0f) * (float)(Z_MAX / 2));
         mxyz[v] = GS_SET_XYZ((int)(sx * 16), (int)(sy * 16), sz);

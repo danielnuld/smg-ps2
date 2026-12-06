@@ -51,6 +51,7 @@ void render_air_fade(const Model *md, int kind, int frame);
 /* BloomEffect (Petari): the frame's bloom models (DrawBufferType_BloomModel) and its strength this frame (BloomArea:
  * intensity 0 off, blur intensities 1 / 2), drawn at render_end */
 void render_bloom_model(const Model *md, const float world[16]);
+void render_bloom_fn(void (*fn)(void)); /* a function drawing immediate meshes (render_mesh_c) into this frame's bloom */
 void render_bloom(u8 intensity, u8 intensity1, u8 intensity2);
 /* a textured triangle list projected on the EE (OceanSphere): world positions, texture coordinates (0..1 over the
  * texture, repeating if it does), ntri x 3 indices; blend: 0 opaque writing depth, 1 alpha blended without depth
