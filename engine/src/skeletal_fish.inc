@@ -33,8 +33,8 @@ typedef struct {
     u32 lv;
     int ascn, asct; float ascy, ascv; /* mScaleController (defaults): nerve, step, _C.y, _18 */
 } SfBaby;
-static SfBaby sfb[SF_BABIES];
-static int nsfb;
+static SfBaby *sfb; /* [sfb_cap] (sf_init, from game_init) */
+static int nsfb, sfb_cap;
 static struct { int row, nrv, st; } sfx = {.row = -1}; /* ExterminationSkeletalFishBaby: 0 Watching, 1 TryStartDemoAppear, 2 AppearStar, 3 dead */
 
 /* --- SkeletalFishRailControl --- */
@@ -274,11 +274,12 @@ static void sf_init(const Scene *s, const unsigned char *blob)
     nsfb = 0; sfx.row = -1;
     sfk_init(s, blob);
     int t1 = scene_type(s, "SkeletalFishBaby"), t2 = scene_type(s, "ChildSkeletalFishBaby"), tx = scene_type(s, "ExterminationSkeletalFishBaby");
+    sfb = cap_table(count_type("SkeletalFishBaby", 0) + count_type("ChildSkeletalFishBaby", 0), SF_BABIES, sizeof *sfb, &sfb_cap);
     for (u32 i = 0; i < s->nobjs; i++) {
         const Row *r = &s->objs[i];
         if ((int)r->type == tx && tx >= 0) { sfx.row = (int)i; sfx.nrv = 0; sfx.st = -1; continue; }
         if (((int)r->type != t1 || t1 < 0) && ((int)r->type != t2 || t2 < 0)) continue;
-        if (nsfb >= SF_BABIES) break;
+        if (nsfb >= sfb_cap) break;
         SfBaby *b = &sfb[nsfb];
         Anim *a = mem_alloc(MEM_PLAYER, sizeof(Anim));
         memset(b, 0, sizeof *b); memset(a, 0, sizeof(Anim));
