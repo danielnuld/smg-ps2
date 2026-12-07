@@ -864,7 +864,12 @@ BRK_ARG = {"Butterfly": ("butterfly", 0), "TicoReading": ("colorchange", 0),  # 
            "Tico": ("colorchange", 0), "Penguin": ("colorchange", 7),
            "PenguinRacer": ("colorchange", 7), "PenguinRacerLeader": ("colorchange", 7),  # PenguinRacer::initColor: ColorChange at arg7 (NoInit 0)
            "PenguinSkater": ("colorchange", 7),  # PenguinSkater::init: ColorChange at frame 0 (its arg7 is -1 in every placement: 0)
-           "NokonokoLand": ("nokonokoland", 0), "JetTurtle": ("koura", 0)}  # NokonokoLand::init: startBrk NokonokoLand, setBrkFrameAndStop(mTurtleType)  # Tico arg0, Penguin::init arg7
+           "NokonokoLand": ("nokonokoland", 0), "JetTurtle": ("koura", 0),
+           # UFOKinoko::init: MapObjActorUtil::setupInitInfoColorChangeArg0 (MapObjActor::initialize: ColorChange at
+           # arg0 when > -1; Bonefin's is green). ponytail: the other SimpleMapObj / RotateMoveObj / SimpleBreakableObj
+           # classes that take it too are not listed yet (one model per used colour each)
+           "UFOKinoko": ("colorchange", 0)}
+BRK_ARG_SET = {"UFOKinoko"}  # MapObjActor's mColorChangeArg: an arg of -1 starts no BRK (the model as it is), not frame 0  # NokonokoLand::init: startBrk NokonokoLand, setBrkFrameAndStop(mTurtleType)  # Tico arg0, Penguin::init arg7
 # MR::initDLMakerMatColor0 per instance: one model per colour, "<class>@<k>" with material colour 0 = the k-th colour
 # (game.c picks it). StarPiece.cpp initColors (arg3 if 0..5, else random; StarPieceDirector's pieces in turn).
 # ponytail: GhostMario / GhostLuigi's materials take their BackG / Noizu / BackGStar textures on position texgens
@@ -2976,8 +2981,8 @@ def placement(fs, galaxy, scenario):
     per_stage = {st: [] for st in act}
     for o in keep:
         n = o["name"]
-        if n in BRK_ARG and arcmap.get(n):  # its colour's model instead (BRK_ARG)
-            v = o["args"][BRK_ARG[n][1]]
+        v = o["args"][BRK_ARG[n][1]] if n in BRK_ARG else 0
+        if n in BRK_ARG and arcmap.get(n) and not (n in BRK_ARG_SET and not 0 <= v < 0x80000000):  # its colour's model (BRK_ARG)
             n = f"{n}~{v if 0 <= v < 0x80000000 else 0}"  # (args are unsigned here: -1 is 0xFFFFFFFF, NoInit: 0)
             arcmap.setdefault(n, f"{arcmap[o['name']]}~{BRK_ARG[o['name']][0]}:{n.partition('~')[2]}")
         bn = n + "Bloom"  # PlanetMap::initBloomModel / a class's bloom model: "<name>Bloom" drawn in the bloom pass

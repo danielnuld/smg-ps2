@@ -7272,7 +7272,8 @@ static void game_rebind_(void)
         if (!md) { /* slice.py BRK_ARG: its colour BRK stopped at an arg (NoInit: 0): TicoReading / Tico ColorChange arg0,
                     * Penguin ColorChange arg7 */
             static const struct { const char *cls; int arg; } ba[] = {{"TicoReading", 0}, {"Tico", 0}, {"Penguin", 7}, {"PenguinRacer", 7}, {"PenguinRacerLeader", 7}, {"PenguinSkater", 7},
-                                                                      {"JetTurtle", 0}}; /* JetTurtle::init2: startBrk Koura at mShellType (arg0: 1 red, else 0 green) */
+                                                                      {"JetTurtle", 0}, /* JetTurtle::init2: startBrk Koura at mShellType (arg0: 1 red, else 0 green) */
+                                                                      {"UFOKinoko", 0}}; /* MapObjActor's ColorChange at arg0 (slice.py BRK_ARG_SET: -1 the plain model) */
             for (unsigned k = 0; k < sizeof ba / sizeof ba[0]; k++)
                 if (!strcmp(name, ba[k].cls)) {
                     char bn[40];
