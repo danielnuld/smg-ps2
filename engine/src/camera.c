@@ -12,6 +12,7 @@ const float *(*camera_rail)(int zone, int id, int *n, int *closed);
 int (*camera_gravity)(V3 p, V3 *g);
 int (*camera_map_poly)(V3 a, V3 d, V3 *hp);
 int (*camera_map_ball)(V3 c, float r, V3 *n, float *depth, int max);
+int (*camera_map_bind)(V3 c, V3 move, float r, V3 *res);
 int (*camera_repulsion)(V3 pos, V3 *rep);
 int (*camera_tripod_joint)(int id, float *m);
 int camera_reset_held;
@@ -1815,8 +1816,10 @@ static Q4 pose_quat(V3 e, V3 w, V3 u, float roll)
 }
 /* interpolateCameraSwitching at rate r (1: the pose as it is): the turn slerped, the watch point and the eye's distance
  * from it eased; then reduceOscillation (mRate 0.7) unless smooth is off (isInterpolationOff: antibluroff) */
+static int vi_coll_off; /* the current camera's collisionoff (CameraManGame::isCollisionOff: its chunk's flag) */
 static void view_interp(V3 e, V3 w, V3 u, float roll, float r, int smooth)
 {
+    V3 pe = i_eye; /* calcCollision's rMtx: last frame's target pose */
     pose_up = u;
     Q4 qn = pose_quat(e, w, u, roll);
     if (r >= 1.0f) { i_eye = e; i_watch = w; i_up = q_ydir(qn); }
@@ -1838,6 +1841,24 @@ static void view_interp(V3 e, V3 w, V3 u, float roll, float r, int smooth)
                 V3 ax = vcross(z0, z1);
                 float c = vdot(z0, z1);
                 if (!near_zero(ax)) i_up = rot_axis(i_up, vnorm(ax), acosf(c > 1.0f ? 1.0f : c < -1.0f ? -1.0f : c));
+            }
+        }
+    }
+    /* CameraViewInterpolator::calcCollision (not while interpolating a switch, nor with collisionoff): a ball (radius
+     * sqrt(sCollisionBallRadius 10000 + the near plane's half height^2 + half width^2 at sNearZ 100, 16:9), the
+     * Camera_through faces passed) bound from last frame's eye along the move to this one's (calcBinder; none past
+     * sCollisionThroughDistance 3400); when it meets the map the eye goes a quarter of the bound move from last
+     * frame's, the view turned back on the watch point (its up kept square to it) */
+    if (camera_map_bind && r >= 1.0f && !vi_coll_off && !near_zero(vsub(pe, i_watch))) {
+        V3 diff = vsub(i_eye, pe), res;
+        float nh = tanf(f_fovy * 0.5f * PI / 180.0f) * 100.0f, nw = nh * 16.0f / 9.0f;
+        if (vlen(diff) < 3400.0f && camera_map_bind(pe, diff, sqrtf(10000.0f + nh * nh + nw * nw), &res)) {
+            V3 np = vadd(pe, vmul(res, 0.25f)), f = vsub(i_watch, np);
+            if (!near_zero(f)) {
+                f = vnorm(f);
+                i_eye = np;
+                if (fabsf(vdot(i_up, f)) < 0.98f) i_up = vnorm(vcross(vcross(f, i_up), f)); /* ponytail: the up along
+                                                       * the view keeps the old one (Petari falls back on rMtx's up) */
             }
         }
     }
@@ -2032,6 +2053,7 @@ static void update(const CamTarget *t)
     float r = 1.0f;
     if (camint > 0 && timer < camint) { timer++; r = (float)timer / camint; r *= r; }
     float fovy = p->flags & 2 ? p->fovy : 45.0f;
+    vi_coll_off = (p->flags & 16) != 0;
     view_interp(e, w, u, p->roll, r, !(p->flags & 8)); /* CameraManGame::applyParameter: setRoll(mExParam.mRoll) */
     man_roll = p->roll;
     if (p->flags & 8) { f_fovy = fovy; return; } /* antibluroff */

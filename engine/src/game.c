@@ -2397,6 +2397,7 @@ static int kcl_each(V3 c, float radius, KclEach fn, void *ctx)
     return 0;
 }
 typedef struct { V3 c; float radius; Hit *out; int max, n; } KqCtx;
+static int kq_cam_through; /* kcl_query leaves out the Camera_through faces (cam_map_bind) */
 static int kq_each(void *ctx, int i, int sub, const float *m, float s)
 {
     KqCtx *q = ctx;
@@ -2413,6 +2414,7 @@ static int kq_each(void *ctx, int i, int sub, const float *m, float s)
                     vmul(v3(m[8], m[9], m[10]), fn[2]));
         Hit *o = &q->out[q->n];
         o->attr = kcl_attribute(in->kcl, h[j].prism);
+        if (kq_cam_through && (o->attr & 0x400)) continue; /* MR::isCameraCodeThrough (the view's binder) */
         if (ghost_through && KCL_WALL(o->attr) == 4) continue; /* Mario::isThroughWall: GhostThroughCode as vanished Teresa */
         o->n = vmul(w, 1.0f / in->s);
         o->inst = i;
@@ -2837,12 +2839,27 @@ static V3 bind_reaction(int from)
     }
     return v3(pos[0] + neg[0], pos[1] + neg[1], pos[2] + neg[2]);
 }
-static V3 m_bind(V3 center, V3 vel, float r) /* returns the center after the move */
+static V3 m_bind_(V3 center, V3 vel, float r, int skip0);
+static V3 m_bind(V3 center, V3 vel, float r) { return m_bind_(center, vel, r, 1); } /* returns the center after the move */
+/* camera.h camera_map_bind: CameraViewInterpolator's Binder (no host: its start place tested, Camera_through faces
+ * passed); b_n / b_dep / b_tri are Mario's binder's, so they are kept round it */
+static int cam_map_bind(V3 c, V3 move, float r, V3 *res)
+{
+    static int sn; static float sdep[BIND_MAX]; static Tri stri[BIND_MAX]; static V3 sfix;
+    sn = b_n; memcpy(sdep, b_dep, sizeof sdep); memcpy(stri, b_tri, sizeof stri); sfix = b_fix;
+    kq_cam_through = 1;
+    *res = vsub(m_bind_(c, move, r, 0), c);
+    kq_cam_through = 0;
+    int n = b_n;
+    b_n = sn; memcpy(b_dep, sdep, sizeof sdep); memcpy(b_tri, stri, sizeof stri); b_fix = sfix;
+    return n;
+}
+static V3 m_bind_(V3 center, V3 vel, float r, int skip0)
 {
     V3 pos = center, mv = vel;
     int rest;
     b_n = 0; b_fix = v3(0, 0, 0);
-    int first = bind_find(&pos, &mv, &rest, r, 1);
+    int first = bind_find(&pos, &mv, &rest, r, skip0);
     if (!first) return pos;
     V3 react = bind_reaction(0);
     pos = vadd(pos, react);
@@ -3846,7 +3863,7 @@ void game_init(const Scene *s, const unsigned char *blob)
         camera_switch = cam_switch;
         cam_blob = blob;
         camera_rail = cam_rail;
-        camera_gravity = cam_gravity; camera_map_poly = cam_map_poly; camera_map_ball = cam_map_ball;
+        camera_gravity = cam_gravity; camera_map_poly = cam_map_poly; camera_map_ball = cam_map_ball; camera_map_bind = cam_map_bind;
         camera_ground = cam_ground;
         camera_repulsion = cam_repulsion;
         camera_tripod_joint = tb_cam_joint;
