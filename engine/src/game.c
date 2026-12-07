@@ -10896,6 +10896,15 @@ static int update_launch(Player *m)
     /* endRush (ATYPE_SCENARIO_STARTER_BIND): _2C4 = -gravity x 70, his updateGravityVec then off the ground (the air
      * blend keeps it); the frame's bind ratio is not counted (_934) */
     if (L->starter) { m_2C4 = vmul(m->up, 70.0f); m_rush_end = 1; }
+    if (L->starter) { /* the free frame's bind tests the path's end itself (smg-native, IceVolcano 1: path 12 ends 38 under
+                       * the ice ring's face, Mario at g 0 stands on the face): pushed out of a face the sphere is in there,
+                       * before the move (the move's sweep from inside the ice finds no face: their depth passes the
+                       * KCL's thickness). (#832's HeavenlyBeach 2 / TamakoroExLv2 too.) Radius: the binder's 60 then */
+        V3 c = vadd(m->pos, m_2C4), mv = v3(0, 0, 0);
+        int rest;
+        b_n = 0;
+        if (bind_find(&c, &mv, &rest, 60.0f, 0)) m->pos = vadd(m->pos, bind_reaction(0));
+    }
     fly_on = fly_draw = 0;
     /* ScenarioStarter::exeRailMove: endBindAndSpinDriverJump(_9C), _9C the path's last step; MarioActor::endRush's mode 3:
      * tryForcePowerJump with it, from the path's end (smg-native, EggStar 1: y within 1 of the original at g 0; the step
