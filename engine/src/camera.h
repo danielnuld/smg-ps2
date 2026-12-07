@@ -62,6 +62,9 @@ extern const float *(*camera_rail)(int zone, int id, int *n, int *closed);
 extern int (*camera_gravity)(V3 p, V3 *g);
 extern int (*camera_map_poly)(V3 a, V3 d, V3 *hp);
 extern int (*camera_map_ball)(V3 c, float r, V3 *n, float *depth, int max);
+/* Binder::bind of the view's ball (CameraViewInterpolator::calcBinder): from c along move, the Camera_through faces
+ * passed; *res the move made, the planes met returned */
+extern int (*camera_map_bind)(V3 c, V3 move, float r, V3 *res);
 /* the CameraRepulsiveArea holding pos and its push on a camera there (CameraRepulsiveArea::getRepulsion); 0 none */
 extern int (*camera_repulsion)(V3 pos, V3 *rep);
 /* given by game.c: MR::isCreatedTripodBoss and getTripodBossJointMatrix (a JMap bone ID: convertBoneIDToIndex), the
