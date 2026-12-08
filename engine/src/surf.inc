@@ -684,7 +684,9 @@ static void pcs_player_pos(const char *name) /* MR::setPlayerPos */
     rm_player_at(v3(g[0], g[1], g[2]), v3(m[4], m[5], m[6]), v3(m[8], m[9], m[10]));
     mario->grounded = 0;
 }
-static void pcs_cam(Inst *in, const char *ev, int on) /* startMultiActorCameraTargetSelf / endMultiActorCamera */
+static void pcs_cam(Inst *in, const char *ev, int on) /* startMultiActorCameraTargetSelf / endMultiActorCamera (the target
+                                                       * its matrix as it is now: Petari's CameraTargetActor reads the actor's each
+                                                       * frame, so exeFade's setTutorialPos after the start still counts; move it first) */
 {
     if (on) pcs.cam = camera_actor_start("PenguinCoach", ev, (unsigned short)row_camset[pcs.row], in->nu, in->nf, v3(in->m[12], in->m[13], in->m[14]));
     else if (pcs.cam) { camera_event_stop(); pcs.cam = 0; }
@@ -710,9 +712,9 @@ static int pcs_talk(int k, Inst *in)
         menu_wipe(0, -1, 0); /* openWipeFade (endTalkingSequence) */
         if (pcs.beh == 2) {
             if (gd_flag_is_on("サーフィンチュートリアル")) {
-                if (tk_yesno == 1) { pcs_cam(in, "チュートリアル", 1); pcs_npc_pos(in, "コーチチュートリアル位置"); pcs_set(PCS_TUTORIAL); }
+                if (tk_yesno == 1) { pcs_npc_pos(in, "コーチチュートリアル位置"); pcs_cam(in, "チュートリアル", 1); pcs_set(PCS_TUTORIAL); }
                 else { pcs_npc_pos(in, "コーチレース終了後位置"); sr_msg(SRM_TUTORIAL_OMIT); pcs_set(PCS_RACE); }
-            } else if (tk_yesno == 1) { pcs_cam(in, "チュートリアル", 1); pcs_npc_pos(in, "コーチチュートリアル位置"); pcs_set(PCS_TUTORIAL); }
+            } else if (tk_yesno == 1) { pcs_npc_pos(in, "コーチチュートリアル位置"); pcs_cam(in, "チュートリアル", 1); pcs_set(PCS_TUTORIAL); }
             else { talkers[k].state = 0; pcs_player_pos("いいえ選択移動位置"); pcs_set(PCS_PREP); } /* clearTalkState */
         } else {
             pcs_player_pos("スタート位置（サーフィン）");
