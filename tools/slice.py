@@ -1476,6 +1476,9 @@ def model_groups(arc, ratio, stats=None, skinned=False, pose=None, brk=None, mat
             sky = arc.stem in SKY_ARCS or arc.stem.endswith("Sky")  # 8-bit textures (tex.to_ps2 hi)
             lfiles = {k.lower().rsplit("/", 1)[-1]: v for k, v in files.items()}
             bp = brk or BRK_POSE.get(arc.stem)  # a BRK_ARG variant's (name, frame) first
+            if not bp and sky and arc.stem.lower() + ".brk" in lfiles:  # Sky::init: tryStartAllAnim(objName), its BRK
+                bp = (arc.stem.lower(), 0)  # (FamicomMarioSky: A0 -1 shows the blue photo, the bind's 1023 the dark one).
+                # ponytail: baked at frame 0, the BRK's cycle not played (FamicomMarioSky's 10000-frame crossfade)
             # "<archive>~<BTK>:<frame>" (BRK_STEPS on a BTK): the texture matrices at that frame, baked in the UVs
             btk_pose = (tex.btk(lfiles[bp[0] + ".btk"]), bp[1]) if bp and bp[0] + ".btk" in lfiles else None
             over = tex.brk(lfiles[bp[0] + ".brk"], bp[1]) if bp and bp[0] + ".brk" in lfiles else None
