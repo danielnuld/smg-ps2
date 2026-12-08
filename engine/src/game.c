@@ -49757,7 +49757,7 @@ int game_test_bigbubble(int f)
  * bh_update. BlackHole's Disappear
  * (its demo's action nerve, dx_cast_hook; row_turn 1, row_step its step): SE_OJ_BLACK_HOLE_DISAPPEAR, the core's scale
  * eased in from _9C to 0 over steps 30 .. 90 (calcNerveEaseInValue), killed at 90; nothing inhaled meanwhile
- * (attackSensor: Wait only) and no hum. ponytail: the BlackHoleRange model (not drawn) shrinks over 0 .. 90 */
+ * (attackSensor: Wait only) and no hum; its BlackHoleRange model (draw_bh_ranges) eased in from _9C to 0 over 0 .. 90 */
 /* ACTMES_INHALE_BLACK_HOLE: only the classes with an isMsgInhaleBlackHole handler die (their kill, no item): Kuribo,
  * KuriboMini, KuriboChief (setTypeNone), Karon, KoteBug, MechanicKoopaMini, Metbo, Karikari; the rest stay */
 static void walker_inhale(Kuribo *e)
@@ -49884,6 +49884,22 @@ static void update_hazards(void)
             obj_play(in, "shake", 0, 0); se_start(SE_OJ_LEAVES_SWING, &in->m[12]);
         }
         if (in->hazard == 1) { mine_kill(in); game_rebind(); return; }
+    }
+}
+/* BlackHole::initModel: the actor's own model BlackHoleRange at mScale _9C (updateModelScale), its BTK scrolling as
+ * every model's (its BCK holds one still joint); exeDisappear: mScale calcNerveEaseInValue(90, _9C, 0) */
+static void draw_bh_ranges(void)
+{
+    const Model *md = scene_model(sc, "BlackHoleRange");
+    for (int i = 0; md && i < ninsts; i++) {
+        const Inst *in = &insts[i];
+        if (in->hazard < 3 || !row_shown(in->row)) continue;
+        const Row *rw = &sc->objs[in->row];
+        float a = rw->arg[0] > 0 ? rw->arg[0] / 1000.0f : in->hazard == 3 ? rw->scale[0] : 1.0f; /* _9C */
+        if (row_turn[in->row]) { int st = row_step[in->row]; a *= cosf(1.5707963f * (st >= 90 ? 1.0f : st / 90.0f)); }
+        float sk[3] = {a, a, a}, m[16];
+        mat_translate_rot_scale(m, rw->pos, rw->rot, sk);
+        render_model(md, m, 0x80, 0x80, 0x80);
     }
 }
 /* a star piece shot at p: SpaceMine's isMsgStarPieceAttack kills it (1), NeedlePlant's isMsgStarPieceReflect shakes it
@@ -68395,6 +68411,7 @@ void game_draw(void)
         render_model(md, m, kuribo[i].state == KURIBO_STUN ? 0x50 : 0x90, 0x50, 0x20);
     }
     draw_okeys();
+    draw_bh_ranges();
     draw_fluff_leaves();
     draw_bitems();
     draw_bbd_bombs();

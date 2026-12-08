@@ -478,6 +478,7 @@ EXTRA["RainCloud"] = ("RainCloudCylinder",)  # RainCloud::makeArchiveList: its r
 ANIM_ARC["KirairaRail"] = "Kiraira"  # Kiraira::init: initModelManagerWithAnm("Kiraira") for a KirairaRail too
 EXTRA["Kiraira"] = ("KirairaChain", "KirairaFixPointTop", "KirairaFixPointBottom")  # KirairaChain: its SimpleJ3DModelDrawer and fix point ModelObjs (game.c kc_draw)
 EXTRA["AstroCountDownPlate"] = tuple(CDN_PLATE)  # its digits (CDN_PLATE)
+EXTRA["BlackHole"] = EXTRA["BlackHoleCube"] = ("BlackHoleRange",)  # BlackHole::initModel: its own model (game.c draw_bh_ranges); the row's model is the core
 SKINNED_OBJ += ("RainCloud",)  # RainCloud.cpp: Wait / Appear / Disappear / OnBee, the Shadow joint, its Splash / Line10 / Line20 effects (game.c update_rainclouds)
 MORPH_ARCS = {"MorphItemNeoHopper": ("HopperMario", "HopperLuigi"), "MorphItemNeoBee": ("BeeMarioWing", "BeeMario", "BeeLuigi"),
               "MorphItemNeoTeresa": ("TeresaMario", "TeresaLuigi"), "MorphItemNeoIce": ("IceMario", "IceLuigi", "IceMarioHandL", "IceMarioHandR"),
