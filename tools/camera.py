@@ -20,7 +20,7 @@ draw states), 2 pad} (48 B), in selection order.
 
 Cameras (`camera/cameraparam.bcam`, a JMap table; field names CameraParamChunk.cpp:141-200, vectors as "name.X/Y/Z",
 DotCamParams.cpp:62-66). Kept: game cameras "c:%04x" (areas), "s:%04x" (start), "o:" (named defaults); event cameras
-("e:") and ground-triangle cameras ("g:") are not used yet. Missing fields take CameraParamChunk.hpp:12-55 defaults.
+("e:") likewise; ground-triangle cameras ("g:") never: no .pa in the game has a camera_id < 0xFF (camera.c update). Missing fields take CameraParamChunk.hpp:12-55 defaults.
 angleA / angleB are radians as stored (each type converts them its own way).
 CAMS: u32 n, u32 entry size (140; 136 in older blobs: no reg; 0: 132 B entries without roll), 8 pad; n x {u16 zone, u8 kind ('c', 's', 'o'), u8 type (TYPES index, 255 = other: the engine uses
 XZ_PARA like CameraHolder's default), u16 num (hex id, 0 for "o:"), u16 flags (bit i = flag.<FLAGS[i]>), f32 dist,

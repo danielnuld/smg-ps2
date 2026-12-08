@@ -1982,7 +1982,10 @@ static void update(const CamTarget *t)
     int a = -1;
     for (int i = nareas - 1; i >= 0; i--)
         if (!(i < AREA_MAX ? area_off[i] : areas[i].off) && inside(&areas[i], t->pos)) { a = i; break; }
-    /* no area: keep the current camera (the ground-triangle cameras are not ported), the default one at first */
+    /* no area: CameraManGame::updateNormal's ground triangle, "g:<host>:<camera_id>:0" if MR::getCameraID(tri) < 0xFF,
+       never taken in SMG1: all 1015 .pa files of the game hold camera_id 0xFF / 0xFFFFFFFF (NeoStarManFort 0x5F00),
+       so GameCameraCreator registers no "g:" chunk and the bcams' "g:" rows ("g:tripodplanet:Ice1:0", not "%s:%d:%d")
+       are unreachable. So: keep the current camera, the default one at first */
     int want = start_cam >= 0 ? start_cam : a >= 0 && areas[a].cam != 0xFFFF ? areas[a].cam : (cur == -2 || cur == -3 ? -1 : cur);
     V3 move = vsub(t->pos, last_target);
     last_target = t->pos;
