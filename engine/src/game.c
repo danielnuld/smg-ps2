@@ -3831,6 +3831,8 @@ void game_init(const Scene *s, const unsigned char *blob)
     mario->pos = start_pos;
     safe_reset(start_pos);
     mario->up = up_at(mario->pos, v3(0, 1, 0));
+    msens.c = vadd(mario->pos, vmul(mario->up, 60.0f)); /* his body sensor placed with him (initHitSensor), not left at the
+                                                     * origin until his first move (a BlackHole there inhaled him) */
     mario->face = vnorm(vtangent(v3(0, 0, 1), mario->up));
     mario->jump_kind = 0; mario->stand_neutral = 10;
     mario->slip_keep = 0; /* Mario::Mario: _41C 0 */
@@ -28460,6 +28462,7 @@ static void miss(void)
     mario->pos = start_pos; mario->hvel = v3(0, 0, 0); mario->vup = 0; mario->hurt_timer = 0; mario->hip = 0;
     safe_reset(start_pos);
     mario->up = up_at(mario->pos, v3(0, 1, 0)); /* placed anew, as at the start (not his up where he fell) */
+    msens.c = vadd(mario->pos, vmul(mario->up, 60.0f)); /* his body sensor with him (not where he fell) */
     mario->launch = -1; /* out of any launch star's flight (it would carry him back) */
     life = max_life = MAX_LIFE;
     menu_meter_init_count(life); /* the scene again: its MarioMeter anew (initLifeCount) */
